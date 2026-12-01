@@ -12,6 +12,7 @@ import type {
   DriverHandle,
 } from "../adapter/index.js";
 import { runConformance } from "../conformance/index.js";
+import { createSandboxClient } from "../index.js";
 import { memory } from "../memory/index.js";
 import {
   boat,
@@ -628,6 +629,22 @@ describe("Boat adapter", () => {
         ctx()
       )
     ).rejects.toMatchObject({ code: "Validation" });
+  });
+  it("emits one ready event for a public template build", async () => {
+    const p = provider();
+    const h = await p.create({}, ctx());
+    const snap = await h.snapshot!({ name: "event-base" }, ctx());
+    const client = createSandboxClient({ provider: p, telemetry: false });
+    const onEvent = vi.fn();
+    await client.templates!.build(
+      { source: { snapshot: snap.id } },
+      { onEvent }
+    );
+    expect(
+      onEvent.mock.calls.filter(
+        ([event]) => event.type === "status" && event.status === "ready"
+      )
+    ).toHaveLength(1);
   });
   it("creates usable SSH key material with the returned host and host key", async () => {
     const h = await provider().create({}, ctx());

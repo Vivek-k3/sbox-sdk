@@ -934,7 +934,6 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
           boatTemplateName(spec.cacheKey),
           bopts.signal
         );
-        bopts.onEvent({ type: "status", status: "ready" });
         return templateRef(s);
       } finally {
         await deleteVm(api, r.sandbox.id);
