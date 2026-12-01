@@ -65,6 +65,10 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     projectId: "TENSORLAKE_PROJECT_ID",
   },
   together: { apiKey: "TOGETHER_API_KEY", baseUrl: "TOGETHER_BASE_URL" },
+  "upstash-box": {
+    apiKey: "UPSTASH_BOX_API_KEY",
+    baseUrl: "UPSTASH_BOX_BASE_URL",
+  },
   vercel: {
     projectId: "VERCEL_PROJECT_ID",
     teamId: "VERCEL_TEAM_ID",
@@ -144,6 +148,11 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     caps: "TOGETHER_CAPS",
     factory: "together",
     pkg: "together-sandbox",
+  },
+  "upstash-box": {
+    caps: "UPSTASH_BOX_CAPS",
+    factory: "upstashBox",
+    pkg: "@upstash/box",
   },
 };
 

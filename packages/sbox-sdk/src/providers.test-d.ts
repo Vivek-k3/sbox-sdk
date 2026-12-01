@@ -33,6 +33,10 @@ import type { SPRITES_CAPS } from "./sprites/index.js";
 import type { SUPERSERVE_CAPS } from "./superserve/index.js";
 import type { TENSORLAKE_CAPS } from "./tensorlake/index.js";
 import type { TOGETHER_CAPS } from "./together/index.js";
+import type {
+  UPSTASH_BOX_CAPS,
+  UPSTASH_BOX_SSH_CAPS,
+} from "./upstash-box/index.js";
 import type { VERCEL_CAPS } from "./vercel/index.js";
 
 type SB<C> = C extends import("./internal/capabilities.js").CapabilityMap
@@ -101,6 +105,15 @@ export function _providerTypeChecks(): void {
   expectTypeOf<SB<typeof SUPERSERVE_CAPS>["pty"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof SPRITES_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
   expectTypeOf<SB<typeof TOGETHER_CAPS>["ports"]>().toEqualTypeOf<undefined>();
+  // SSH is opt-in (`experimentalSsh: true`) because it hands out the API key.
+  expectTypeOf<SB<typeof UPSTASH_BOX_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    SB<typeof UPSTASH_BOX_SSH_CAPS>["ssh"]
+  >().toEqualTypeOf<SshAPI>();
+  expectTypeOf<SB<typeof UPSTASH_BOX_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<
+    Client<typeof UPSTASH_BOX_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
 
   // The in-memory reference implements everything except the code interpreter.
   expectTypeOf<SB<MemoryCaps>["code"]>().toEqualTypeOf<undefined>();
