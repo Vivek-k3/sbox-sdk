@@ -186,6 +186,10 @@
     "./docker": {
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
+    },
+    "./buddy": {
+      "types": "./dist/buddy/index.d.ts",
+      "import": "./dist/buddy/index.js"
     }
   },
   "scripts": {
@@ -205,6 +209,7 @@
     "@aws-sdk/client-s3": "^3.1075.0",
     "@beamcloud/beam-js": "^1.1.6",
     "@blaxel/core": "^0.3.40",
+    "@buddy-works/sandbox-sdk": "0.3.0",
     "@cloudflare/sandbox": "^0.12.14",
     "@codesandbox/sdk": "*",
     "@daytona/sdk": "^2.1.0",
@@ -238,6 +243,7 @@
     "@aws-sdk/client-lambda-microvms": ">=3.1100.0",
     "@beamcloud/beam-js": ">=1.1.0",
     "@blaxel/core": ">=0.3.0",
+    "@buddy-works/sandbox-sdk": "0.3.0",
     "@cloudflare/sandbox": "~0.12.14",
     "@codesandbox/sdk": "^2.4.0",
     "@daytona/sdk": ">=2.0.0",
@@ -334,6 +340,9 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "@buddy-works/sandbox-sdk": {
       "optional": true
     }
   },

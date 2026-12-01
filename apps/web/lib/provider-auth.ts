@@ -114,6 +114,43 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  buddy: {
+    notes:
+      "Enable the API in Buddy workspace settings. Grant SANDBOX_READ, SANDBOX_WRITE and SANDBOX_MANAGE for deletion. Buddy's SDK requires Node ^20.19.0 or >=22.12.0.",
+    summary: "A personal access token, workspace and project.",
+    vars: [
+      {
+        description: "Buddy personal access token.",
+        env: "BUDDY_TOKEN",
+        option: "token",
+        required: true,
+      },
+      {
+        description: "Workspace slug.",
+        env: "BUDDY_WORKSPACE",
+        option: "workspace",
+        required: true,
+      },
+      {
+        description: "Project slug.",
+        env: "BUDDY_PROJECT",
+        option: "project",
+        required: true,
+      },
+      {
+        description: "API region: US (default), EU or AS.",
+        env: "BUDDY_REGION",
+        option: "region",
+        required: false,
+      },
+      {
+        description: "Self-hosted API URL, including /api where required.",
+        env: "BUDDY_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+    ],
+  },
   cloudflare: {
     notes:
       "Cloudflare runs inside a Worker; authorization is the binding configured in wrangler.toml, not an environment variable.",

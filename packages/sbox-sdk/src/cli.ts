@@ -35,6 +35,13 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   },
   beam: { token: "BEAM_TOKEN", workspaceId: "BEAM_WORKSPACE_ID" },
   blaxel: { apiKey: "BL_API_KEY", workspace: "BL_WORKSPACE" },
+  buddy: {
+    token: "BUDDY_TOKEN",
+    workspace: "BUDDY_WORKSPACE",
+    project: "BUDDY_PROJECT",
+    region: "BUDDY_REGION",
+    apiUrl: "BUDDY_API_URL",
+  },
   codesandbox: { apiKey: "CSB_API_KEY" },
   daytona: { apiKey: "DAYTONA_API_KEY", target: "DAYTONA_TARGET" },
   docker: { socketPath: "DOCKER_HOST" },
@@ -97,6 +104,11 @@ function optionsFromEnv(id: string): Record<string, unknown> {
 
 /** Registry of the network-backed adapters the CLI can drive by id. */
 const PROVIDERS: Record<string, ProviderMeta> = {
+  buddy: {
+    caps: "BUDDY_CAPS",
+    factory: "buddy",
+    pkg: "@buddy-works/sandbox-sdk",
+  },
   e2b: { caps: "E2B_CAPS", factory: "e2b", pkg: "@e2b/code-interpreter" },
   vercel: { caps: "VERCEL_CAPS", factory: "vercel", pkg: "@vercel/sandbox" },
   cloudflare: {

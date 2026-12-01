@@ -29,6 +29,12 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://docs.blaxel.ai", label: "Docs" },
     { href: "https://github.com/blaxel-ai/sdk-typescript", label: "GitHub" },
   ],
+  buddy: [
+    { href: "https://buddy.works/sandboxes", label: "Website" },
+    { href: "https://buddy.works/docs/sandboxes/sdk", label: "SDK docs" },
+    { href: "https://buddy.works/docs/api/sandboxes", label: "API reference" },
+    { href: "https://github.com/buddy/sandbox-sdk", label: "GitHub" },
+  ],
   cloudflare: [
     { href: "https://www.cloudflare.com", label: "Website" },
     { href: "https://developers.cloudflare.com/containers/", label: "Docs" },

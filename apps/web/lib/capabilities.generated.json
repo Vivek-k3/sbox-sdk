@@ -623,6 +623,43 @@
     },
     "name": "upstash-box"
   },
+  "buddy": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "emulated",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "unsupported",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "unsupported",
+      "stop": "native",
+      "streaming": "emulated",
+      "templateBuild": "emulated",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": false,
+      "previewModel": "tunnel",
+      "templateSources": ["snapshot"]
+    },
+    "name": "buddy"
+  },
   "blaxel": {
     "caps": {
       "background": "native",
