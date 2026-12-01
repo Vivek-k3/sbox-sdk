@@ -737,7 +737,23 @@ it("supports native volumes and Dockerfile image cache lookup", async () => {
   });
   expect((await p.templates!.lookup(key, ctx()))?.id).toBe(ref.id);
   expect((await p.templates!.lookup(ref.id, ctx()))?.id).toBe(ref.id);
-  expect(events).toHaveLength(2);
+  expect(events).toEqual([{ type: "status", status: "building" }]);
+});
+it("emits one ready event for a public template build", async () => {
+  const client = createSandboxClient({
+    provider: provider(),
+    telemetry: false,
+  });
+  const onEvent = vi.fn();
+  await client.templates!.build(
+    { source: { dockerfile: "FROM x" } },
+    { onEvent, force: true }
+  );
+  expect(
+    onEvent.mock.calls.filter(
+      ([event]) => event.type === "status" && event.status === "ready"
+    )
+  ).toHaveLength(1);
 });
 
 it("recovers a named create retry but preserves conflicts for other requests", async () => {

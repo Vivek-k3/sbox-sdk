@@ -815,7 +815,6 @@ export const baseten = defineProvider<BasetenCaps, BasetenRaw, BasetenOptions>(
           request = { ...common, files };
         }
         const built = await c.images.push(request);
-        bopts.onEvent({ type: "status", status: "ready" });
         return imageRef(built, spec.cacheKey);
       },
       async lookup(key, ctx) {
