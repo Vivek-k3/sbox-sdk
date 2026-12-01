@@ -42,6 +42,7 @@ import {
 import type {
   ExecRequest,
   RpcMethod,
+  SandboxEnvelope,
   SessionInfo,
   StreamFrame,
   WireError,
@@ -182,6 +183,16 @@ export async function cloud<const Req extends CapabilityName = never>(
   const caps = session.capabilities;
   const has = (cap: CapabilityName | null): boolean =>
     cap === null || caps[cap] !== "unsupported";
+  // The gateway may mask a capability the routes have but the wire can't
+  // carry (pty, stdin, ...): `requires` must hold for what we can serve.
+  const missing = (opts.requires ?? []).filter((c) => !has(c));
+  if (missing.length > 0) {
+    throw new SandboxError(
+      "Validation",
+      `the gateway cannot serve required capabilities [${missing.join(", ")}]`,
+      { provider: NAME }
+    );
+  }
 
   const asInfo = (i: SandboxInfo): SandboxInfo => ({
     ...i,
@@ -205,9 +216,12 @@ export async function cloud<const Req extends CapabilityName = never>(
     kill: (abort: () => void, signal?: string) => Promise<void>
   ): { exec: DriverExec; started: Promise<{ pid: string; id?: string }> } => {
     const ac = new AbortController();
-    ctxSignal?.addEventListener("abort", () => ac.abort(ctxSignal.reason), {
-      once: true,
-    });
+    const onAbort = (): void => ac.abort(ctxSignal?.reason);
+    if (ctxSignal?.aborted) {
+      onAbort();
+    } else {
+      ctxSignal?.addEventListener("abort", onAbort, { once: true });
+    }
     const q = new AsyncQueue<OutputEvent>();
     let resolveStart!: (v: { pid: string; id?: string }) => void;
     let rejectStart!: (e: unknown) => void;
@@ -218,7 +232,9 @@ export async function cloud<const Req extends CapabilityName = never>(
     started.catch(() => undefined);
     void (async () => {
       try {
+        ac.signal.throwIfAborted();
         const res = await open(ac.signal);
+        let exited = false;
         for await (const frame of readNdjson<StreamFrame>(
           res.body!,
           ac.signal
@@ -228,8 +244,15 @@ export async function cloud<const Req extends CapabilityName = never>(
           } else if (frame.type === "error") {
             throw fromWireError(frame.error);
           } else {
+            exited ||= frame.type === "exit";
             q.push(frame);
           }
+        }
+        // A clean end without `exit` is a cut connection, unless we hung up.
+        if (!exited && !ac.signal.aborted) {
+          throw new SandboxError("Provider", "exec stream ended without exit", {
+            provider: NAME,
+          });
         }
         q.close();
         rejectStart(
@@ -241,17 +264,24 @@ export async function cloud<const Req extends CapabilityName = never>(
         const err = SandboxError.wrap(error, NAME);
         rejectStart(err);
         q.fail(err);
+      } finally {
+        ctxSignal?.removeEventListener("abort", onAbort);
       }
     })();
+    const pid = started.then((s) => s.pid);
+    pid.catch(() => undefined); // awaiters still see the rejection
     const exec: DriverExec = {
       [Symbol.asyncIterator]: () => q.iterator(),
       kill: (signal?: string) => kill(() => ac.abort(), signal),
-      pid: started.then((s) => s.pid),
+      pid,
     };
     return { exec, started };
   };
 
-  const buildHandle = (info: SandboxInfo): DriverHandle<undefined> => {
+  const buildHandle = (
+    info: SandboxInfo,
+    methods?: readonly RpcMethod[]
+  ): DriverHandle<undefined> => {
     const id = info.id;
     const rpc = async (
       method: RpcMethod,
@@ -269,7 +299,16 @@ export async function cloud<const Req extends CapabilityName = never>(
       (processId: () => Promise<string | undefined>) =>
       async (abort: () => void, signal?: string): Promise<void> => {
         const pid = await processId().catch(() => undefined);
-        if (pid && has("killProcess")) {
+        if (pid) {
+          // The gateway leaves background processes running when the stream
+          // drops, so hanging up alone would not kill anything.
+          if (!has("killProcess")) {
+            throw new SandboxError(
+              "NotSupported",
+              "killing a background process needs the killProcess capability",
+              { provider: NAME }
+            );
+          }
           await rpc("killProcess", [pid, signal], {
             attempt: 1,
             fetch: fetchImpl,
@@ -322,6 +361,11 @@ export async function cloud<const Req extends CapabilityName = never>(
       if (m === "getInfo" || !has(cap)) {
         continue;
       }
+      // Omit what the routed sandbox lacks, so the core's exec fallbacks
+      // (files.list via `ls`, ...) kick in instead of a gateway NotSupported.
+      if (methods && !methods.includes(m)) {
+        continue;
+      }
       if (m === "resume" && !has("pause") && !has("stop")) {
         continue;
       }
@@ -330,7 +374,9 @@ export async function cloud<const Req extends CapabilityName = never>(
         const result = await rpc(m, stripCtx(args), ctx);
         switch (m) {
           case "fork": {
-            return (result as SandboxInfo[]).map((i) => buildHandle(asInfo(i)));
+            return (result as SandboxInfo[]).map((i) =>
+              buildHandle(asInfo(i), methods)
+            );
           }
           case "snapshot": {
             return asSnap(result as SnapshotRef);
@@ -394,14 +440,14 @@ export async function cloud<const Req extends CapabilityName = never>(
         json: { spec: wireSpec },
         signal: ctx.signal,
       });
-      const { info } = await getJson<{ info: SandboxInfo }>(res);
-      return buildHandle(asInfo(info));
+      const { info, methods } = await getJson<SandboxEnvelope>(res);
+      return buildHandle(asInfo(info), methods);
     },
 
     async connect(id: string, ctx: CallContext) {
       const res = await request("GET", sbPath(id), { signal: ctx.signal });
-      const { info } = await getJson<{ info: SandboxInfo }>(res);
-      return buildHandle(asInfo(info));
+      const { info, methods } = await getJson<SandboxEnvelope>(res);
+      return buildHandle(asInfo(info), methods);
     },
 
     async verify(ctx: CallContext) {

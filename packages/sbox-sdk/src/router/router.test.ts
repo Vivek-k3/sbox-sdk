@@ -330,3 +330,144 @@ describe("router: failover", () => {
     });
   });
 });
+
+describe("router: review regressions", () => {
+  it("proxies exec objects whose getters read #private fields", async () => {
+    class Exec {
+      #pid = Promise.resolve("42");
+      get pid() {
+        return this.#pid;
+      }
+      kill() {
+        return Promise.resolve();
+      }
+      async *[Symbol.asyncIterator]() {
+        yield { exitCode: 0, type: "exit" as const };
+      }
+    }
+    const base = memory();
+    const p: SandboxProvider = {
+      ...base,
+      async create(spec, ctx) {
+        const h = await base.create(spec, ctx);
+        return { ...h, exec: () => new Exec() };
+      },
+    };
+    const r = router({ candidates: [{ name: "x", provider: p }] });
+    const h = await r.create({}, { attempt: 1, fetch });
+    const ex = h.exec("true", {}, { attempt: 1, fetch });
+    expect(await ex.pid).toBe("42");
+  });
+
+  it("re-reads the inner id after it changes (resume)", async () => {
+    const base = memory();
+    const p: SandboxProvider = {
+      ...base,
+      async create(spec, ctx) {
+        const h = await base.create(spec, ctx);
+        const moving = Object.create(h) as typeof h & { id: string };
+        Object.defineProperty(moving, "id", {
+          value: h.id,
+          writable: true,
+        });
+        return Object.assign(moving, {
+          resume: () => {
+            moving.id = "new-id";
+          },
+        });
+      },
+    };
+    const r = router({ candidates: [{ name: "x", provider: p }] });
+    const h = await r.create({}, { attempt: 1, fetch });
+    await h.resume?.({ attempt: 1, fetch });
+    expect(h.id).toBe("x:new-id");
+  });
+
+  it("rejects a snapshot pin whose route can't serve the region", async () => {
+    const client = createSandboxClient({
+      provider: router({
+        candidates: [
+          { name: "us", provider: memory(), regions: ["us-east"] },
+          { name: "eu", provider: memory(), regions: ["eu-west"] },
+        ],
+      }),
+      telemetry: false,
+    });
+    const src = await client.create({ region: "us-east" });
+    const ref = await src.snapshots!.create();
+    await expect(
+      client.create({ fromSnapshot: ref, region: "eu-west" })
+    ).rejects.toMatchObject({ code: "Validation" });
+  });
+
+  it("orders without stats when the store's load fails", async () => {
+    const r = router({
+      candidates: [{ name: "ok", provider: memory() }],
+      statsStore: {
+        load: () => Promise.reject(new Error("redis down")),
+        save: () => undefined,
+      },
+    });
+    const sb = await createSandboxClient({
+      provider: r,
+      telemetry: false,
+    }).create();
+    expect(routeOf(sb)?.route).toBe("ok");
+  });
+
+  it("a throwing onRoute observer never fails over after a create", async () => {
+    let creates = 0;
+    const base = memory();
+    const counted: SandboxProvider = {
+      ...base,
+      create(spec, ctx) {
+        creates++;
+        return base.create(spec, ctx);
+      },
+    };
+    const sb = await createSandboxClient({
+      provider: router({
+        candidates: [
+          { name: "a", provider: counted },
+          { name: "b", provider: memory() },
+        ],
+        failover: "always",
+        onRoute: () => {
+          throw new Error("observer bug");
+        },
+      }),
+      telemetry: false,
+    }).create();
+    expect(routeOf(sb)?.route).toBe("a");
+    expect(creates).toBe(1);
+  });
+
+  it("a retried create sticks to the route that failed ambiguously", async () => {
+    let calls = 0;
+    const base = memory();
+    const flaky: SandboxProvider = {
+      ...base,
+      create(spec, ctx) {
+        calls++;
+        if (calls === 1) {
+          throw new SandboxError("Timeout", "slow", { retryable: true });
+        }
+        return base.create(spec, ctx);
+      },
+    };
+    const client = createSandboxClient({
+      provider: router({
+        candidates: [
+          { name: "a", provider: flaky },
+          { name: "b", provider: memory() },
+        ],
+        strategy: "round-robin",
+      }),
+      retry: { delayMs: () => 0, retries: 1 },
+      telemetry: false,
+    });
+    const sb = await client.create();
+    expect(calls).toBe(2);
+    expect(routeOf(sb)?.route).toBe("a");
+  });
+});

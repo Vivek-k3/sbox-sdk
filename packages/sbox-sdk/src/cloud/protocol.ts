@@ -9,9 +9,9 @@
  * capability map — on every call.
  *
  *   POST   /v1/session                          -> SessionInfo
- *   POST   /v1/sandboxes                {spec}   -> { info }
+ *   POST   /v1/sandboxes                {spec}   -> { info, methods }
  *   GET    /v1/sandboxes?filter=<json>          -> { items: info[] }
- *   GET    /v1/sandboxes/:id                    -> { info }
+ *   GET    /v1/sandboxes/:id                    -> { info, methods }
  *   DELETE /v1/sandboxes/:id                    -> 204
  *   POST   /v1/sandboxes/:id/exec       {cmd, opts}   -> NDJSON StreamFrame
  *   POST   /v1/sandboxes/:id/processes  {cmd, opts}   -> NDJSON StreamFrame
@@ -19,6 +19,10 @@
  *   GET    /v1/sandboxes/:id/files?path=...           -> bytes
  *   PUT    /v1/sandboxes/:id/files?path=...  (bytes)  -> 204
  *   POST   /v1/sandboxes/:id/rpc        {method, args} -> { result }
+ *
+ * `methods` lists the RPC methods the routed sandbox actually implements, so
+ * the client can omit uncapped ones (listDir, mkdir, ...) and let the core use
+ * its exec fallbacks. `fork` results inherit the parent's `methods`.
  *
  * Errors: non-2xx with `{ error: WireError }`, or an `{type:"error"}` frame
  * mid-stream. Previews are returned as provider URLs and are NOT proxied.
@@ -34,6 +38,7 @@ import type {
   DriverHandle,
   ExecOptions,
   OutputEvent,
+  SandboxInfo,
 } from "../internal/types.js";
 
 export const PROTOCOL_VERSION = 1;
@@ -87,6 +92,13 @@ export const RPC_METHODS = {
 
 export type RpcMethod = keyof typeof RPC_METHODS;
 
+/** A sandbox as returned by create/connect. */
+export interface SandboxEnvelope {
+  info: SandboxInfo;
+  /** RPC methods the sandbox implements. Absent: assume all capped ones. */
+  methods?: RpcMethod[];
+}
+
 export interface SessionInfo {
   protocol: number;
   capabilities: CapabilityMap;
@@ -135,20 +147,56 @@ export function wireFlags(flags: CapabilityFlags): CapabilityFlags {
 // Encoding
 // ---------------------------------------------------------------------------
 
-const DATE_KEYS = new Set(["createdAt", "expiresAt", "timestamp"]);
+/** Date-typed fields of the objects the protocol returns. */
+const DATE_KEYS = new Set(["createdAt", "expiresAt", "mtime", "timestamp"]);
 
-/** JSON.stringify that drops provider-native `raw` payloads. */
+/** Caller-controlled string maps: their values are never revived. */
+const USER_MAPS = new Set(["env", "headers", "metadata"]);
+
+/** JSON.stringify (Dates become ISO strings). */
 export function encode(value: unknown): string {
-  return JSON.stringify(value, (key, v: unknown) =>
-    key === "raw" ? undefined : v
-  );
+  return JSON.stringify(value);
 }
 
-/** JSON.parse that revives known date fields and restores `raw: undefined`. */
+/**
+ * Drop the provider-native `raw` payload from a response object (or each item
+ * of an array of them). Only the top level is touched, so caller data such as
+ * `metadata.raw` survives.
+ */
+export function stripRaw<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((v: unknown) => stripRaw(v)) as T;
+  }
+  if (value && typeof value === "object" && Object.hasOwn(value, "raw")) {
+    const { raw: _raw, ...rest } = value as Record<string, unknown>;
+    return rest as T;
+  }
+  return value;
+}
+
+/**
+ * JSON.parse that revives the protocol's declared date fields. Values inside
+ * caller-controlled maps (`metadata`, `env`, ...) stay strings even when their
+ * key looks like a date field.
+ */
 export function decode<T>(text: string): T {
-  return JSON.parse(text, (key, v: unknown) =>
-    DATE_KEYS.has(key) && typeof v === "string" ? new Date(v) : v
-  ) as T;
+  const original = new WeakMap<Date, string>();
+  return JSON.parse(text, (key, v: unknown) => {
+    if (DATE_KEYS.has(key) && typeof v === "string") {
+      const d = new Date(v);
+      original.set(d, v);
+      return d;
+    }
+    if (USER_MAPS.has(key) && v && typeof v === "object") {
+      const map = v as Record<string, unknown>;
+      for (const [k, x] of Object.entries(map)) {
+        if (x instanceof Date && original.has(x)) {
+          map[k] = original.get(x);
+        }
+      }
+    }
+    return v;
+  }) as T;
 }
 
 const PREFIX = /^\[sbox\](?: \[[^\]]*\])? /;

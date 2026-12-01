@@ -27,7 +27,9 @@ import type {
   DriverExec,
   DriverHandle,
   ListFilter,
+  OutputEvent,
   ResolvedSandboxSpec,
+  SandboxInfo,
   SandboxProvider,
 } from "../internal/types.js";
 import {
@@ -37,6 +39,7 @@ import {
   RPC_METHODS,
   encode,
   statusFor,
+  stripRaw,
   toWireError,
   wireCapabilities,
   wireFlags,
@@ -45,6 +48,7 @@ import type {
   ExecRequest,
   RpcMethod,
   RpcRequest,
+  SandboxEnvelope,
   SessionInfo,
   StreamFrame,
   WireError,
@@ -138,6 +142,37 @@ function redacted(
   };
 }
 
+/** RPC methods `h` actually implements (see `SandboxEnvelope.methods`). */
+function methodsOf(h: DriverHandle): RpcMethod[] {
+  return (Object.keys(RPC_METHODS) as RpcMethod[]).filter(
+    (m) => typeof h[m] === "function"
+  );
+}
+
+/**
+ * Info for a sandbox that now exists. If `getInfo` fails, fall back to what
+ * the handle knows so the caller still gets the id (and can destroy it)
+ * rather than an error that leaks a running VM.
+ */
+async function infoAfterCreate(
+  h: DriverHandle,
+  provider: SandboxProvider,
+  ctx: CallContext
+): Promise<SandboxInfo> {
+  try {
+    return stripRaw(await h.getInfo(ctx));
+  } catch {
+    return {
+      id: h.id,
+      metadata: {},
+      name: h.name,
+      provider: provider.name,
+      raw: undefined,
+      state: "unknown",
+    };
+  }
+}
+
 function bad(message: string): SandboxError {
   return new SandboxError("Validation", message, { provider: "gateway" });
 }
@@ -216,14 +251,15 @@ export function createGatewayHandler(
               spec ?? {},
               ctx(req.headers.get(IDEMPOTENCY_HEADER) ?? undefined)
             );
-            const info = await handle.getInfo(ctx());
+            const info = await infoAfterCreate(handle, provider, ctx());
             emit({
               ms: Date.now() - started,
               ok: true,
               sandboxId: handle.id,
               type: "sandbox.create",
             });
-            return json({ info }, 201);
+            const body: SandboxEnvelope = { info, methods: methodsOf(handle) };
+            return json(body, 201);
           } catch (error) {
             emit({
               error: toWireError(error).code,
@@ -246,7 +282,7 @@ export function createGatewayHandler(
           for await (const i of provider.list(filter, ctx())) {
             items.push(i);
           }
-          return json({ items });
+          return json({ items: stripRaw(items) });
         }
         throw bad(`method ${method} not allowed on /sandboxes`);
       }
@@ -256,7 +292,11 @@ export function createGatewayHandler(
       // ---- one sandbox ---------------------------------------------------
       if (sub === undefined) {
         if (method === "GET") {
-          return json({ info: await handle.getInfo(ctx()) });
+          const body: SandboxEnvelope = {
+            info: stripRaw(await handle.getInfo(ctx())),
+            methods: methodsOf(handle),
+          };
+          return json(body);
         }
         if (method === "DELETE") {
           const started = Date.now();
@@ -367,13 +407,16 @@ export function createGatewayHandler(
         try {
           let result = await fn.apply(handle, [...(args ?? []), ctx()]);
           if (m === "fork") {
-            // Handles can't cross the wire: return the forks' infos.
+            // Handles can't cross the wire: return the forks' infos. A
+            // failing getInfo must not lose the other forks' ids.
             result = await Promise.all(
-              (result as DriverHandle[]).map((h) => h.getInfo(ctx()))
+              (result as DriverHandle[]).map((h) =>
+                infoAfterCreate(h, provider, ctx())
+              )
             );
           }
           ok = true;
-          return json({ result: result ?? null });
+          return json({ result: stripRaw(result) ?? null });
         } finally {
           emit({
             method: m,
@@ -426,6 +469,9 @@ function streamExec(
       });
     }
   };
+  // Pull-paced: frames are read from the provider only as fast as the client
+  // consumes them, so a stalled reader can't buffer unbounded output here.
+  let it: AsyncIterator<OutputEvent> | undefined;
   const body = new ReadableStream<Uint8Array>({
     async cancel() {
       done(false);
@@ -433,35 +479,37 @@ function streamExec(
         await ex.kill().catch(() => undefined);
       }
     },
-    async start(controller) {
+    async pull(controller) {
       const send = (frame: StreamFrame): void => {
-        if (!finished) {
-          try {
-            controller.enqueue(enc.encode(`${encode(frame)}\n`));
-          } catch {
-            // client went away; cancel() handles cleanup
-          }
-        }
+        controller.enqueue(enc.encode(`${encode(frame)}\n`));
       };
       try {
-        const pid = await ex.pid.catch(() => "");
-        send({ id: meta.processId, pid, type: "start" });
-        for await (const ev of ex) {
-          if (ev.type === "exit") {
-            exitCode = ev.exitCode;
+        if (!it) {
+          const pid = await ex.pid.catch(() => "");
+          it = ex[Symbol.asyncIterator]();
+          send({ id: meta.processId, pid, type: "start" });
+          return;
+        }
+        const r = await it.next();
+        if (finished) {
+          return; // cancelled while waiting
+        }
+        if (!r.done) {
+          if (r.value.type === "exit") {
+            exitCode = r.value.exitCode;
           }
-          send(ev);
+          send(r.value);
+          return;
         }
         done(true);
       } catch (error) {
+        if (finished) {
+          return;
+        }
         send({ error: wireError(error), type: "error" });
         done(false);
       }
-      try {
-        controller.close();
-      } catch {
-        // already cancelled
-      }
+      controller.close();
     },
   });
   return new Response(body, {

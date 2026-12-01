@@ -348,11 +348,12 @@ function mapIterable<T>(
 function wrapExec<E extends DriverExec>(p: SandboxProvider, ex: E): E {
   const iter = mapIterable(p, ex);
   return new Proxy(ex, {
-    get(target, prop, receiver) {
+    get(target, prop) {
       if (prop === Symbol.asyncIterator) {
         return iter[Symbol.asyncIterator].bind(iter);
       }
-      const v = Reflect.get(target, prop, receiver) as unknown;
+      // Target as receiver: class getters may read #private fields.
+      const v = Reflect.get(target, prop) as unknown;
       return typeof v === "function" ? v.bind(target) : v;
     },
   });
@@ -360,11 +361,11 @@ function wrapExec<E extends DriverExec>(p: SandboxProvider, ex: E): E {
 
 function wrapPty(p: SandboxProvider, pty: DriverPty): DriverPty {
   return new Proxy(pty, {
-    get(target, prop, receiver) {
+    get(target, prop) {
       if (prop === "output") {
         return mapIterable(p, target.output);
       }
-      const v = Reflect.get(target, prop, receiver) as unknown;
+      const v = Reflect.get(target, prop) as unknown;
       return typeof v === "function" ? v.bind(target) : v;
     },
   });
@@ -411,9 +412,16 @@ function wrapHandle(
 ): DriverHandle {
   const p = route.provider;
   const out: Record<string, unknown> = {
-    id: `${route.name}${SEP}${inner.id}`,
-    name: inner.name,
-    raw: inner.raw,
+    // Getters: some providers change the id (and name) on resume().
+    get id() {
+      return `${route.name}${SEP}${inner.id}`;
+    },
+    get name() {
+      return inner.name;
+    },
+    get raw() {
+      return inner.raw;
+    },
   };
 
   const hidden = new Set<string>();
@@ -579,6 +587,26 @@ export function router<const Req extends CapabilityName = never>(
   const store = opts.statsStore ?? memoryStatsStore();
   let rr = 0;
 
+  /** Observers never affect routing: their errors are swallowed. */
+  const emit = (event: RouteEvent): void => {
+    try {
+      opts.onRoute?.(event);
+    } catch {
+      // ignore
+    }
+  };
+
+  /**
+   * Idempotency key -> route whose create failed ambiguously (a VM may exist).
+   * The client retries retryable create errors with the same key (generated
+   * when the caller passed none), so a retry sticks to that route instead of
+   * wherever the strategy or health would now send it, which could create a
+   * second VM. Per router instance: a router rebuilt per request (the gateway)
+   * can't see earlier attempts, so there retries follow the strategy again.
+   */
+  const sticky = new Map<string, string>();
+  const STICKY_MAX = 1024;
+
   const loadStats = async (
     names: readonly string[]
   ): Promise<Map<string, RouteStat>> => {
@@ -610,6 +638,17 @@ export function router<const Req extends CapabilityName = never>(
           { provider: ROUTER }
         );
       }
+      if (
+        spec.region &&
+        pinned.regions &&
+        !pinned.regions.includes(spec.region)
+      ) {
+        throw new SandboxError(
+          "Validation",
+          `router: snapshot '${spec.fromSnapshot}' is on route '${pinned.name}', which does not serve region '${spec.region}'`,
+          { provider: ROUTER }
+        );
+      }
       return [pinned];
     }
     const eligible = routes.filter(
@@ -622,7 +661,10 @@ export function router<const Req extends CapabilityName = never>(
         { provider: ROUTER }
       );
     }
-    const stats = await loadStats(eligible.map((r) => r.name));
+    // A failing store degrades to unranked health, never a failed create.
+    const stats = await loadStats(eligible.map((r) => r.name)).catch(
+      () => new Map<string, RouteStat>()
+    );
     const st = (r: Route): RouteStat => stats.get(r.name) ?? EMPTY_STAT;
     let ordered: Route[];
     if (typeof strategy === "function") {
@@ -725,11 +767,14 @@ export function router<const Req extends CapabilityName = never>(
     },
 
     async create(spec, ctx) {
-      const ordered = await order(spec);
-      opts.onRoute?.({ order: ordered.map((r) => r.name), type: "selected" });
+      const key = spec.idempotencyKey ?? ctx.idempotencyKey;
+      const stuck =
+        key === undefined ? undefined : byName.get(sticky.get(key)!);
+      const ordered = stuck ? [stuck] : await order(spec);
+      emit({ order: ordered.map((r) => r.name), type: "selected" });
       const attempts: ProviderAttempt[] = [];
       for (const r of ordered) {
-        opts.onRoute?.({ route: r.name, type: "attempt" });
+        emit({ route: r.name, type: "attempt" });
         const routed: ResolvedSandboxSpec = {
           ...spec,
           ...(spec.template === undefined && r.template !== undefined
@@ -740,27 +785,35 @@ export function router<const Req extends CapabilityName = never>(
             : {}),
         };
         const startedAt = Date.now();
+        let inner: DriverHandle;
         try {
-          const inner = await r.provider.create(routed, ctx);
-          const ms = Date.now() - startedAt;
-          await record(r, ms);
-          opts.onRoute?.({ ms, route: r.name, type: "success" });
-          return wrapHandle(r, inner, capabilities);
+          inner = await r.provider.create(routed, ctx);
         } catch (e) {
           const err = mapErr(r.provider, e);
           await record(r, undefined);
           const next = canFailover(err, spec);
-          opts.onRoute?.({
-            error: err,
-            failover: next,
-            route: r.name,
-            type: "failure",
-          });
+          if (key !== undefined && !next && !DEFINITELY_NO_VM.has(err.code)) {
+            sticky.delete(key);
+            sticky.set(key, r.name);
+            if (sticky.size > STICKY_MAX) {
+              sticky.delete(sticky.keys().next().value!);
+            }
+          }
+          emit({ error: err, failover: next, route: r.name, type: "failure" });
           attempts.push({ error: err, provider: r.name });
           if (!next) {
             break;
           }
+          continue;
         }
+        // The VM exists: nothing below may fail over or count as a failure.
+        if (key !== undefined) {
+          sticky.delete(key);
+        }
+        const ms = Date.now() - startedAt;
+        await record(r, ms);
+        emit({ ms, route: r.name, type: "success" });
+        return wrapHandle(r, inner, capabilities);
       }
       if (attempts.length === 1) {
         throw attempts[0]!.error;
