@@ -450,21 +450,47 @@ export function buddy(
   const make = (box: BuddySandbox): DriverHandle<BuddyRaw> => {
     const processes = new Map<string, DriverProcess>();
     const commands = new Map<string, Promise<Command>>();
-    const start = (cmd: string, options: ExecOptions): DriverProcess => {
+    const start = (
+      cmd: string,
+      options: ExecOptions,
+      ctx?: CallContext
+    ): DriverProcess => {
       if (options.user !== undefined)
         throw validation(
           "Buddy commands run as buddy; ExecOptions.user is unsupported"
         );
       assertEnvKeys(options.env);
+      const signal =
+        options.signal && ctx?.signal
+          ? AbortSignal.any([options.signal, ctx.signal])
+          : (options.signal ?? ctx?.signal);
+      const aborted = () =>
+        new SandboxError("Timeout", "Buddy command aborted", {
+          provider: PROVIDER,
+          aborted: true,
+          cause: signal?.reason,
+        });
+      if (signal?.aborted) throw aborted();
       const queue = new AsyncQueue<OutputEvent>();
-      const pending = commandRequest(cmd, options).then((command) =>
-        box.runCommand({
+      const pending = commandRequest(cmd, options).then((command) => {
+        if (signal?.aborted) throw aborted();
+        return box.runCommand({
           command,
           runtime: "BASH",
           detached: true,
           output: null,
-        })
-      );
+        });
+      });
+      let cancellation: Promise<void> | undefined;
+      const cancel = () =>
+        (cancellation ??= pending
+          .then((command) => command.kill())
+          .then(() => undefined));
+      const abort = () => {
+        queue.fail(aborted());
+        void cancel().catch(() => undefined);
+      };
+      signal?.addEventListener("abort", abort, { once: true });
       const pid = pending.then((command) => {
         commands.set(command.id, pending);
         return command.id;
@@ -480,7 +506,7 @@ export function buddy(
             throw validation(
               "Buddy cancellation accepts no custom signal; use SIGTERM or SIGKILL"
             );
-          await (await pending).kill();
+          await cancel();
         },
       };
       void (async () => {
@@ -551,10 +577,9 @@ export function buddy(
         } catch (error) {
           queue.fail(mapBuddyError(error) ?? error);
           // Losing or rejecting the log stream must not leave the remote job running.
-          await pending
-            .then((command) => command.kill())
-            .catch(() => undefined);
+          await cancel().catch(() => undefined);
         } finally {
+          signal?.removeEventListener("abort", abort);
           const id = await pid.catch(() => undefined);
           if (id) {
             processes.delete(id);
@@ -686,8 +711,8 @@ export function buddy(
         await box.destroy();
       },
       exec: start,
-      async spawn(cmd, options) {
-        const process = start(cmd, options);
+      async spawn(cmd, options, ctx) {
+        const process = start(cmd, options, ctx);
         const id = await process.pid;
         return { ...process, id };
       },

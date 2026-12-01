@@ -316,6 +316,56 @@ function checkFacade(
 }
 vi.mock("@buddy-works/sandbox-sdk", () => ({ Sandbox: FakeSandbox }));
 
+it.each([false, true])(
+  "cancels a command when aborted, pending startup %s",
+  async (pendingStartup) => {
+    const h = await buddy({
+      token: "fake",
+      workspace: "test",
+      project: "test",
+    }).create({}, ctx);
+    const box = boxes.get(h.id)!;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const run = box.runCommand.bind(box);
+    const kill = vi.spyOn(FakeCommand.prototype, "kill");
+    const start = vi
+      .spyOn(box, "runCommand")
+      .mockImplementationOnce(async (opts) => {
+        if (pendingStartup) await gate;
+        return run(opts);
+      });
+    const controller = new AbortController();
+    const exec = h.exec("sleep 30", {}, { ...ctx, signal: controller.signal });
+    const result = (async () => {
+      for await (const _event of exec) {
+        /* drain */
+      }
+    })().then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    try {
+      await vi.waitFor(() => expect(start).toHaveBeenCalled(), {
+        timeout: 500,
+      });
+      if (!pendingStartup) await exec.pid;
+      controller.abort();
+      release();
+      await vi.waitFor(() => expect(kill).toHaveBeenCalled(), { timeout: 500 });
+      expect(await result).toMatchObject({ code: "Timeout", aborted: true });
+    } finally {
+      release();
+      for (const command of box.commands) await command.kill();
+      await h.destroy(ctx);
+      kill.mockRestore();
+      start.mockRestore();
+    }
+  }
+);
+
 it("passes MiniShell live:true offline conformance without loading the optional SDK", async () => {
   const provider = buddy({
     token: "fake",
