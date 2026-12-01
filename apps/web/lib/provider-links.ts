@@ -119,6 +119,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
       label: "GitHub",
     },
   ],
+  "upstash-box": [
+    { href: "https://upstash.com/box", label: "Website" },
+    { href: "https://upstash.com/docs/box/overall/quickstart", label: "Docs" },
+    { href: "https://github.com/upstash/box", label: "GitHub" },
+  ],
   vercel: [
     { href: "https://vercel.com", label: "Website" },
     { href: "https://vercel.com/docs/vercel-sandbox", label: "Docs" },

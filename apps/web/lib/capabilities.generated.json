@@ -406,6 +406,43 @@
     },
     "name": "together"
   },
+  "upstash-box": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "native",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "emulated",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "native",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "unsupported",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "templateSources": []
+    },
+    "name": "upstash-box"
+  },
   "blaxel": {
     "caps": {
       "background": "native",

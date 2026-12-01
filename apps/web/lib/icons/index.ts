@@ -27,6 +27,7 @@ import { SpritesIcon } from "./sprites";
 import { SuperserveIcon } from "./superserve";
 import { TensorlakeIcon } from "./tensorlake";
 import { TogetherIcon } from "./together";
+import { UpstashBoxIcon } from "./upstash-box";
 import { VercelIcon } from "./vercel";
 
 export {
@@ -51,6 +52,7 @@ export {
   SpritesIcon,
   FreestyleIcon,
   TogetherIcon,
+  UpstashBoxIcon,
 };
 
 export type ProviderIcon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -76,5 +78,6 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   superserve: SuperserveIcon,
   tensorlake: TensorlakeIcon,
   together: TogetherIcon,
+  "upstash-box": UpstashBoxIcon,
   vercel: VercelIcon,
 };

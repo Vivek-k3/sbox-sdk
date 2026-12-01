@@ -112,6 +112,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Fly Sprites    | `sbox-sdk/sprites`     | `@fly/sprites`                    | ❌         | ❌                            |
 | Freestyle      | `sbox-sdk/freestyle`   | `freestyle`                       | ✅         | ❌                            |
 | Together       | `sbox-sdk/together`    | `together-sandbox`                | ✅         | n/a                           |
+| Upstash Box    | `sbox-sdk/upstash-box` | `@upstash/box`                    | ❌         | ❌ (header token)             |
 | Blaxel         | `sbox-sdk/blaxel`      | `@blaxel/core`                    | ✅         | ✅                            |
 | Beam           | `sbox-sdk/beam`        | `@beamcloud/beam-js`              | ✅         | n/a                           |
 | Railway        | `sbox-sdk/railway`     | `railway`                         | ❌         | n/a                           |

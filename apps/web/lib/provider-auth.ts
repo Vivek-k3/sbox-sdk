@@ -484,6 +484,26 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  "upstash-box": {
+    notes:
+      "SSH is opt-in (`experimentalSsh: true`) because Box SSH uses this API key as the password.",
+    summary: "An Upstash Box API key.",
+    vars: [
+      {
+        description: "Upstash Box API key (Upstash Console → Box).",
+        env: "UPSTASH_BOX_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description:
+          "API base URL. Defaults to https://us-east-1.box.upstash.com.",
+        env: "UPSTASH_BOX_BASE_URL",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   vercel: {
     notes:
       "When running on Vercel, the @vercel/sandbox SDK can resolve these from the standard environment (e.g. VERCEL_OIDC_TOKEN) automatically — pass them explicitly anywhere else.",

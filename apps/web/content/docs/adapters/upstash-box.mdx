@@ -1,0 +1,142 @@
+---
+title: Upstash Box
+icon: upstash-box
+description: Persistent Linux containers from Upstash that pause when idle and wake on the next request. Streamed exec over live sessions, PTY, native files, public URLs, filesystem snapshots and network policy (plus opt-in SSH), via @upstash/box.
+---
+
+<ProviderLinks provider="upstash-box" />
+
+## Installation
+
+`@upstash/box` is an optional peer dependency of `sbox-sdk`, imported lazily the first time you create or connect to a box. Commands run over WebSocket live sessions, so the adapter is **Node-only**.
+
+```package-install
+sbox-sdk @upstash/box
+```
+
+## Usage
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { upstashBox } from "sbox-sdk/upstash-box";
+
+const client = createSandboxClient({
+  provider: upstashBox({ apiKey: process.env.UPSTASH_BOX_API_KEY! }),
+});
+
+// Boxes can be named, so getOrCreate is native.
+const sandbox = await client.getOrCreate({
+  name: "agent-42",
+  template: "node",
+});
+
+for await (const ev of sandbox.commands.run("npm install", {
+  cwd: "/workspace/home",
+})) {
+  if (ev.type === "stdout") process.stdout.write(ev.data);
+}
+
+await sandbox.files.write("/workspace/home/state.json", '{"v":1}');
+const ref = await sandbox.snapshots!.create({ name: "after-install" });
+
+// Snapshots seed NEW boxes; they are not restored in place.
+const copy = await client.create({ fromSnapshot: ref });
+```
+
+`create()` without a `name` but with an idempotency key derives a deterministic name (`sbox-<hash>`) and reuses that box on retry, so a retried create never makes a second box.
+
+## Authentication
+
+| Option    | Env var                | Required | Notes                                           |
+| --------- | ---------------------- | :------: | ----------------------------------------------- |
+| `apiKey`  | `UPSTASH_BOX_API_KEY`  |   yes    | From the Upstash Console, Box section           |
+| `baseUrl` | `UPSTASH_BOX_BASE_URL` |    no    | Defaults to `https://us-east-1.box.upstash.com` |
+
+`client.verify()` lists your account-level Box env vars (values come back masked); it never creates anything.
+
+## Options
+
+<AutoTypeTable
+  path="../../packages/sbox-sdk/src/upstash-box/index.ts"
+  name="UpstashBoxOptions"
+/>
+
+## Spec mapping
+
+| `SandboxSpec` field                                                                                | Upstash Box                                                                     |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `name`                                                                                             | box name (`Box.get` resolves ids and names)                                     |
+| `template`                                                                                         | runtime: `node`, `python`, `golang`, `ruby`, `rust` or their `-alpine` variants |
+| `fromSnapshot`                                                                                     | `Box.fromSnapshot`                                                              |
+| `env`, `secrets` (inline `value`)                                                                  | box `env`                                                                       |
+| `metadata`                                                                                         | labels, encoded as `key:value` (at most 5, 20 characters each)                  |
+| `resources`                                                                                        | smallest fitting size: `small` 2 vCPU/4 GB, `medium` 4/8, `large` 8/16          |
+| `network`                                                                                          | network policy; `inject` becomes `attachHeaders`                                |
+| `region`                                                                                           | must be `us-east-1`                                                             |
+| `idempotencyKey`                                                                                   | deterministic box name when `name` is omitted                                   |
+| `lifecycle.idleTimeoutMs` / `onIdle: "pause"`                                                      | ignored: Box pauses idle boxes itself                                           |
+| `lifecycle.maxAgeMs`, `onIdle: "destroy"`, volumes, GPUs, built templates, secrets without a value | rejected with a `Validation` error                                              |
+
+## Lifecycle and states
+
+A box pauses itself when idle: the disk persists, running processes stop, and the next request (exec, file call or preview URL hit) wakes it. `sandbox.pause()` and `sandbox.resume()` do the same thing explicitly. Set `keepAlive: true` in the provider options to keep new boxes running (billed at a flat monthly rate by Upstash).
+
+| Box status        | `SandboxState` |
+| ----------------- | -------------- |
+| `creating`        | `creating`     |
+| `idle`, `running` | `running`      |
+| `paused`          | `paused`       |
+| `error`           | `error`        |
+| `deleted`         | `destroyed`    |
+
+## Previews and browser auth
+
+`ports.expose(port)` creates a public URL, `https://<box-id>-<port>.preview.box.upstash.com`. With `{ visibility: "private" }` the URL requires a bearer token, and the preview carries `auth: { type: "header", headers: { Authorization: "Bearer <token>" } }`. Browsers can't send that header on a WebSocket, so `previewBrowserAuth` is `false`. Box returns the token only when the URL is created, so `ports.list()` lists public URLs only. `ports.unexpose(port)` deletes the URL.
+
+## SSH (experimental, opt-in)
+
+SSH is **off by default**: the `ssh` capability is `unsupported` and `sandbox.ssh` is `undefined`. Box SSH logs in with your **account API key as the password**, so the credentials grant access to your whole Box account, not just one box. Turn it on only when the caller owns the key:
+
+```ts
+const provider = upstashBox({
+  apiKey: process.env.UPSTASH_BOX_API_KEY!,
+  experimentalSsh: true,
+});
+const { command, password } = await sandbox.ssh!.create();
+// command: ssh <box-id>@us-east-1.box.upstash.com, password: your API key
+```
+
+To avoid sharing the key, add an SSH key in the Upstash Console and connect with `ssh -i`.
+
+## Capabilities
+
+| Capability                                     |    Level    | Notes                                                            |
+| ---------------------------------------------- | :---------: | ---------------------------------------------------------------- |
+| `list`                                         |   native    | first metadata label filtered server-side, the rest client-side  |
+| `streaming` / `stdin`                          |   native    | live sessions, stdout and stderr kept separate                   |
+| `background` / `killProcess`                   |   native    | processes spawned from the same handle                           |
+| `pty`                                          |   native    | TTY live session; not reattachable                               |
+| `filesUpload`                                  |   native    | base64 file API, binary-safe                                     |
+| `codeInterpreter`                              |   native    | stateless `exec.code` for `python`, `js`, `ts`                   |
+| `exposePort` / `privatePreview`                |   native    | per-port public URLs; bearer-token auth                          |
+| `egressControl`                                |   native    | allow-all, deny-all, or domain/CIDR allow-list                   |
+| `ssh`                                          | unsupported | opt-in with `experimentalSsh: true`; the password is the API key |
+| `pause`                                        |   native    | disk kept, processes stopped                                     |
+| `snapshot`                                     |   native    | filesystem only; seeds new boxes, not restorable in place        |
+| `fork`                                         |  emulated   | snapshot, then boot N boxes from it                              |
+| `stop` / `setTimeout`                          | unsupported | use `pause`                                                      |
+| `filesWatch` / `statefulKernel`                | unsupported |                                                                  |
+| `templateBuild` / `volumes` / `gpu` / `region` | unsupported | fixed runtimes in `us-east-1`                                    |
+| `proxiedFetch` / `metrics` / `secretsVault`    | unsupported |                                                                  |
+
+Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause: false`, `preservesDiskOnStop: true`, `previewModel: "subdomain"`, `previewBrowserAuth: false`, `templateSources: []`.
+
+## Known limitations
+
+- Node-only, because live sessions authenticate on the WebSocket handshake.
+- `user` in `ExecOptions` / `PtyOptions` is rejected; commands run as `boxuser`, so prefix `sudo` when you need root.
+- `commands.run({ timeoutMs })` is enforced by the core, which kills the session.
+- `killProcess` and `commands.list()` only see processes spawned from the current handle; live sessions can't be reattached after a reconnect.
+- Pausing (manual or idle) stops running processes, including PTYs and background commands.
+- `snapshots.restore()` is not available; boot a new box with `fromSnapshot` instead.
+- `setEgressPolicy` cannot change injected headers after creation.

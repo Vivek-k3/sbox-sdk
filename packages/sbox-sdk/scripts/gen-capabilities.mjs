@@ -35,6 +35,7 @@ export const ADAPTERS = [
   "sprites",
   "freestyle",
   "together",
+  "upstash-box",
   "blaxel",
   "beam",
   "railway",
@@ -47,6 +48,11 @@ export const ADAPTERS = [
   "runloop",
 ];
 const DEPRECATED = new Set(["cloudflare", "codesandbox", "runloop"]);
+/** Factory export for adapter ids that aren't valid identifiers. */
+const FACTORY_NAMES = {
+  "aws-lambda": "awsLambda",
+  "upstash-box": "upstashBox",
+};
 
 // Silence one-time deprecation warnings from factories.
 const { warn } = console;
@@ -62,7 +68,7 @@ for (const id of ADAPTERS) {
   let provider;
   for (const opts of [{}, { apiKey: "x", binding: {}, token: "x" }]) {
     try {
-      provider = (mod[id === "aws-lambda" ? "awsLambda" : id] ?? factory)(opts);
+      provider = (mod[FACTORY_NAMES[id] ?? id] ?? factory)(opts);
       break;
     } catch {
       // try the next option shape
