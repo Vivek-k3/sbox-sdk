@@ -10,6 +10,9 @@ import type {
   BoxData,
   BoxGetOptions,
   CodeExecutionOptions,
+  EphemeralBox,
+  EphemeralBoxConfig,
+  EphemeralBoxData,
   ExecSessionHandle,
   ExecSessionOptions,
   FileEntry,
@@ -37,6 +40,8 @@ import {
   pickSize,
   toAttachHeaders,
   toBoxConfig,
+  toEphemeralBoxConfig,
+  UPSTASH_EPHEMERAL_BOX_CAPS,
   toCodeLanguage,
   toNetworkPolicy,
   UPSTASH_BOX_CAPS,
@@ -64,7 +69,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 interface BoxRecord {
-  data: BoxData;
+  data: BoxData | EphemeralBoxData;
   mem: DriverHandle;
   env: Record<string, string>;
   network: NetworkPolicy;
@@ -303,7 +308,7 @@ class FakeBox {
       return {
         exitCode,
         result: exitCode ? stderr : stdout,
-        status: exitCode ? "failed" : "completed",
+        status: exitCode ? ("failed" as const) : ("completed" as const),
         stderr,
         stdout,
       };
@@ -470,7 +475,7 @@ class FakeBox {
   static async create(config?: BoxConfig): Promise<FakeBox> {
     requireKey(config);
     record("Box.create", config);
-    return FakeBox.#make(config ?? {});
+    return FakeBox.make(config ?? {});
   }
 
   static async fromSnapshot(
@@ -487,10 +492,10 @@ class FakeBox {
     if (!snap) {
       throw new FakeBoxError(`snapshot ${snapshotId} not found`, 404);
     }
-    return FakeBox.#make(config ?? {}, snap);
+    return FakeBox.make(config ?? {}, snap);
   }
 
-  static async #make(config: BoxConfig, snap?: SnapRecord): Promise<FakeBox> {
+  static async make(config: BoxConfig, snap?: SnapRecord): Promise<FakeBox> {
     // Names are unique server-side; reserve before any await, like a DB would.
     if (config.name) {
       if (state.names.has(config.name)) {
@@ -558,7 +563,86 @@ class FakeBox {
   }
 }
 
-vi.mock("@upstash/box", () => ({ Box: FakeBox, BoxError: FakeBoxError }));
+/** Composition mirrors the real SDK, so unsupported Box methods cannot leak. */
+class FakeEphemeralBox implements Pick<
+  EphemeralBox,
+  | "id"
+  | "expiresAt"
+  | "delete"
+  | "snapshot"
+  | "listSnapshots"
+  | "deleteSnapshot"
+> {
+  readonly id: string;
+  readonly expiresAt: number;
+  readonly exec: {
+    session: EphemeralBox["exec"]["session"];
+    code: (
+      ...args: Parameters<EphemeralBox["exec"]["code"]>
+    ) => Promise<
+      Pick<
+        Awaited<ReturnType<EphemeralBox["exec"]["code"]>>,
+        "exitCode" | "stdout" | "stderr" | "status"
+      >
+    >;
+  };
+  readonly files: Pick<EphemeralBox["files"], keyof FakeBox["files"]>;
+  readonly #box: FakeBox;
+
+  constructor(box: FakeBox, expiresAt: number) {
+    this.#box = box;
+    this.id = box.id;
+    this.expiresAt = expiresAt;
+    this.exec = box.exec;
+    this.files = box.files;
+  }
+  delete() {
+    return this.#box.delete();
+  }
+  snapshot(options: Parameters<EphemeralBox["snapshot"]>[0]) {
+    return this.#box.snapshot(options);
+  }
+  listSnapshots() {
+    return this.#box.listSnapshots();
+  }
+  deleteSnapshot(id: string) {
+    return this.#box.deleteSnapshot(id);
+  }
+
+  static async create(config?: EphemeralBoxConfig): Promise<FakeEphemeralBox> {
+    requireKey(config);
+    record("EphemeralBox.create", config);
+    return FakeEphemeralBox.make(config ?? {});
+  }
+  static async fromSnapshot(
+    snapshotId: string,
+    config?: EphemeralBoxConfig
+  ): Promise<FakeEphemeralBox> {
+    requireKey(config);
+    record("EphemeralBox.fromSnapshot", { config, snapshotId });
+    const snap = state.snapshots.get(snapshotId);
+    if (!snap) throw new FakeBoxError("snapshot not found", 404);
+    return FakeEphemeralBox.make(config ?? {}, snap);
+  }
+  static async make(config: EphemeralBoxConfig, snap?: SnapRecord) {
+    const box = await FakeBox.make(config, snap);
+    const r = lookup(box.id);
+    const expiresAt = Math.floor(Date.now() / 1000) + (config.ttl ?? 259_200);
+    r.data = {
+      ...r.data,
+      ephemeral: true,
+      expires_at: expiresAt,
+      status: "idle",
+    };
+    return new FakeEphemeralBox(box, expiresAt);
+  }
+}
+
+vi.mock("@upstash/box", () => ({
+  Box: FakeBox,
+  BoxError: FakeBoxError,
+  EphemeralBox: FakeEphemeralBox,
+}));
 
 const ctx = (over: Partial<CallContext> = {}): CallContext => ({
   attempt: 1,
@@ -1203,5 +1287,262 @@ describe("upstash-box provider", () => {
       p.getOrCreate!({ name: "shared" }, ctx()),
     ]);
     expect(c.id).toBe(d.id);
+  });
+});
+
+describe("ephemeral Upstash Box", () => {
+  const provider = () => upstashBox({ apiKey: "box_test", ephemeral: true });
+
+  it("passes offline conformance with reduced capabilities", async () => {
+    const report = await runConformance(provider(), {
+      expectedCaps: UPSTASH_EPHEMERAL_BOX_CAPS,
+      live: true,
+    });
+    expect(report.checks.filter((c) => !c.ok)).toEqual([]);
+    console.log(
+      `Ephemeral offline conformance: ${report.checks.length} checks passed`
+    );
+  }, 60_000);
+
+  it("maps the rich create spec and returns immediately without readiness polling", async () => {
+    const h = await provider().create(
+      {
+        name: "throwaway",
+        template: "python",
+        region: "us-east-1",
+        resources: { vcpus: 4, memoryMB: 6000 },
+        lifecycle: { maxAgeMs: 1501, onIdle: "pause", autoResume: true },
+        env: { A: "b" },
+        secrets: [{ name: "TOKEN", value: "secret" }],
+        metadata: { team: "sdk" },
+        network: {
+          mode: "allow-list",
+          domains: ["api.example.com"],
+          inject: [
+            {
+              domains: ["api.example.com"],
+              headers: { Authorization: "secret" },
+            },
+          ],
+        },
+      },
+      ctx()
+    );
+    expect(callsOf("EphemeralBox.create")).toEqual([
+      {
+        apiKey: "box_test",
+        name: "throwaway",
+        runtime: "python",
+        size: "medium",
+        ttl: 2,
+        env: { A: "b", TOKEN: "secret" },
+        labels: ["team:sdk"],
+        networkPolicy: { mode: "custom", allowedDomains: ["api.example.com"] },
+        attachHeaders: { "api.example.com": { Authorization: "secret" } },
+      },
+    ]);
+    expect(callsOf("_request")).toEqual([]);
+    expect(callsOf("Box.get")).toEqual([]);
+    expect(h.raw.expiresAt).toBeGreaterThan(Date.now() / 1000);
+    expect((await h.getInfo(ctx())).state).toBe("running");
+  });
+
+  it.each([
+    [1, 1],
+    [1000, 1],
+    [1001, 2],
+    [259_200_000, 259_200],
+    [999_999_999, 259_200],
+  ])("maps %i ms to TTL %i seconds", (maxAgeMs, ttl) => {
+    expect(toEphemeralBoxConfig({ lifecycle: { maxAgeMs } }, {}).ttl).toBe(ttl);
+  });
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "rejects invalid max-age %s",
+    (maxAgeMs) => {
+      expect(() =>
+        toEphemeralBoxConfig({ lifecycle: { maxAgeMs } }, {})
+      ).toThrow(/finite and greater/);
+    }
+  );
+  it("uses the default TTL and supports the legacy ttlMs alias", () => {
+    expect(toEphemeralBoxConfig({}, {})).not.toHaveProperty("ttl");
+    expect(toEphemeralBoxConfig({ ttlMs: 4500 }, {}).ttl).toBe(5);
+    expect(
+      toEphemeralBoxConfig({ ttlMs: 9000, lifecycle: { maxAgeMs: 1000 } }, {})
+        .ttl
+    ).toBe(1);
+  });
+  it.each([
+    { ports: [3000] },
+    { previewVisibility: "private" as const },
+    { lifecycle: { onIdle: "destroy" as const } },
+    { lifecycle: { idleTimeoutMs: 1000 } },
+    { lifecycle: { autoResume: false } },
+    { resources: { shmMB: 128 } },
+    { resources: { gpu: "H100" } },
+    { region: "eu-west-1" },
+    { volumes: [{ id: "volume", mountPath: "/mnt" }] },
+    { templateRef: { id: "image", provider: "upstash-box", raw: null } },
+    { secrets: [{ name: "MISSING" }] },
+    { template: "custom-image" },
+  ])(
+    "rejects unsupported create spec before any API call: %j",
+    async (spec) => {
+      await expect(provider().create(spec, ctx())).rejects.toMatchObject({
+        code: "Validation",
+      });
+      expect(state.calls).toEqual([]);
+    }
+  );
+  it.each([{ keepAlive: true }, { experimentalSsh: true }])(
+    "rejects incompatible options: %j",
+    (options) => {
+      expect(() =>
+        upstashBox({ apiKey: "k", ephemeral: true, ...options })
+      ).toThrow(/do not support/);
+    }
+  );
+  it("omits unsupported driver methods on create and connect", async () => {
+    const p = provider();
+    const h = await p.create({}, ctx());
+    const connected = await p.connect(h.id, ctx());
+    for (const handle of [h, connected]) {
+      for (const name of [
+        "pause",
+        "resume",
+        "createPty",
+        "createSsh",
+        "fork",
+        "setEgressPolicy",
+        "exposePort",
+        "unexposePort",
+        "listPorts",
+        "setTimeout",
+        "getMetrics",
+      ]) {
+        expect(handle).not.toHaveProperty(name);
+      }
+      expect(handle.raw).toBeInstanceOf(FakeEphemeralBox);
+      expect(handle.raw.expiresAt).toBe(h.raw.expiresAt);
+    }
+    expect(p.flags.previewModel).toBe("none");
+  });
+  it("reads changing live status and metadata, including provider auto-pause", async () => {
+    const h = await provider().create({ metadata: { team: "sdk" } }, ctx());
+    for (const status of [
+      "creating",
+      "idle",
+      "running",
+      "paused",
+      "error",
+      "deleted",
+    ] as const) {
+      lookup(h.id).data.status = status;
+      expect((await h.getInfo(ctx())).state).toBe(mapBoxStatus(status));
+    }
+    lookup(h.id).data.labels = ["team:changed"];
+    expect((await h.getInfo(ctx())).metadata).toEqual({ team: "changed" });
+  });
+  it("isolates listing by mode before metadata/state/limit filtering", async () => {
+    const p = provider();
+    const regular = upstashBox({ apiKey: "k" });
+    const a = await regular.create({ metadata: { team: "sdk" } }, ctx());
+    const b = await p.create({ metadata: { team: "sdk" } }, ctx());
+    await p.create({ metadata: { team: "other" } }, ctx());
+    const ids = async (
+      p: ReturnType<typeof provider> | ReturnType<typeof upstashBox>
+    ) => {
+      const out: string[] = [];
+      for await (const info of p.list!(
+        { metadata: { team: "sdk" }, state: "running", limit: 1 },
+        ctx()
+      ))
+        out.push(info.id);
+      return out;
+    };
+    expect(await ids(p)).toEqual([b.id]);
+    expect(await ids(regular)).toEqual([a.id]);
+    const zero = [];
+    for await (const info of p.list!({ limit: 0 }, ctx())) zero.push(info);
+    expect(zero).toEqual([]);
+  });
+  it("rejects connections and name reuse across modes", async () => {
+    const p = provider();
+    const regular = upstashBox({ apiKey: "k" });
+    const a = await regular.create({ name: "persistent" }, ctx());
+    const b = await p.create({ name: "ephemeral" }, ctx());
+    await expect(p.connect(a.id, ctx())).rejects.toMatchObject({
+      code: "Conflict",
+    });
+    await expect(regular.connect(b.id, ctx())).rejects.toMatchObject({
+      code: "Conflict",
+    });
+    await expect(
+      p.getOrCreate!({ name: "persistent" }, ctx())
+    ).rejects.toMatchObject({ code: "Conflict" });
+    await expect(
+      regular.getOrCreate!({ name: "ephemeral" }, ctx())
+    ).rejects.toMatchObject({ code: "Conflict" });
+    expect(state.boxes.size).toBe(2);
+  });
+  it("reuses idempotent creates and named boxes without extending the TTL", async () => {
+    const p = provider();
+    const [a, b] = await Promise.all([
+      p.create({}, ctx({ idempotencyKey: "ephemeral-retry" })),
+      p.create({}, ctx({ idempotencyKey: "ephemeral-retry" })),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(a.raw.expiresAt).toBe(b.raw.expiresAt);
+    const [c, d] = await Promise.all([
+      p.getOrCreate!({ name: "temporary-worker" }, ctx()),
+      p.getOrCreate!({ name: "temporary-worker" }, ctx()),
+    ]);
+    expect(c.id).toBe(d.id);
+    expect(state.boxes.size).toBe(2);
+  });
+  it("boots snapshots through EphemeralBox.fromSnapshot and preserves files", async () => {
+    const p = provider();
+    const h = await p.create({}, ctx());
+    await h.writeFile("/tmp/saved", enc.encode("saved"), ctx());
+    const snap = await h.snapshot!({ name: "saved" }, ctx());
+    const copy = await p.create(
+      { fromSnapshot: snap.id, lifecycle: { maxAgeMs: 60_000 } },
+      ctx()
+    );
+    expect(callsOf("EphemeralBox.fromSnapshot")).toEqual([
+      {
+        snapshotId: snap.id,
+        config: { apiKey: "box_test", ttl: 60 },
+      },
+    ]);
+    expect(callsOf("Box.fromSnapshot")).toEqual([]);
+    expect(dec.decode(await copy.readFile("/tmp/saved", ctx()))).toBe("saved");
+    expect(snap.includesMemory).toBe(false);
+    await expect(h.snapshot!({ mode: "memory" }, ctx())).rejects.toMatchObject({
+      code: "Validation",
+    });
+  });
+  it("keeps stdout/stderr and nonzero exit codes separate through ephemeral sessions", async () => {
+    const h = await provider().create({}, ctx());
+    const events = [];
+    for await (const ev of h.exec("echo out; echo err >&2; exit 3", {}, ctx()))
+      events.push(ev);
+    expect(events).toEqual([
+      { type: "stdout", data: "out\n" },
+      { type: "stderr", data: "err\n" },
+      { type: "exit", exitCode: 3 },
+    ]);
+  });
+  it("destroys already-expired boxes idempotently and propagates auth errors", async () => {
+    const p = provider();
+    const h = await p.create({}, ctx());
+    await h.destroy(ctx());
+    await expect(h.destroy(ctx())).resolves.toBeUndefined();
+    await expect(p.connect(h.id, ctx())).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(
+      upstashBox({ apiKey: "bad", ephemeral: true }).create({}, ctx())
+    ).rejects.toMatchObject({ statusCode: 401 });
   });
 });

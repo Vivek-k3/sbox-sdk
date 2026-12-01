@@ -249,7 +249,7 @@
     "@openai/agents": ">=0.12.0",
     "@runloop/api-client": ">=1.24.0",
     "@superserve/sdk": ">=0.13.0",
-    "@upstash/box": ">=0.8.0",
+    "@upstash/box": ">=0.8.1",
     "@vercel/sandbox": ">=4.0.0",
     "ai": "^5.0.0 || ^6.0.0",
     "freestyle": ">=0.2.20",

@@ -1,14 +1,14 @@
 ---
 title: Upstash Box
 icon: upstash-box
-description: Persistent Linux containers from Upstash that pause when idle and wake on the next request. Streamed exec over live sessions, PTY, native files, public URLs, filesystem snapshots and network policy (plus opt-in SSH), via @upstash/box.
+description: Persistent and TTL-bound ephemeral Linux containers from Upstash, with streamed exec, native files and filesystem snapshots via @upstash/box.
 ---
 
 <ProviderLinks provider="upstash-box" />
 
 ## Installation
 
-`@upstash/box` is an optional peer dependency of `sbox-sdk`, imported lazily the first time you create or connect to a box. Commands run over WebSocket live sessions, so the adapter is **Node-only**.
+`@upstash/box` >= 0.8.1 is an optional peer dependency of `sbox-sdk`, imported lazily the first time you create or connect to a box. Commands run over WebSocket live sessions, so the adapter is **Node-only**.
 
 ```package-install
 sbox-sdk @upstash/box
@@ -44,6 +44,66 @@ const copy = await client.create({ fromSnapshot: ref });
 ```
 
 `create()` without a `name` but with an idempotency key derives a deterministic name (`sbox-<hash>`) and reuses that box on retry, so a retried create never makes a second box.
+
+## Ephemeral boxes
+
+Use `upstashBox({ ephemeral: true })` for disposable boxes that delete themselves after a TTL. They use the same API key and import as ordinary boxes. Creation and snapshot boots return immediately without readiness polling.
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { upstashBox } from "sbox-sdk/upstash-box";
+
+const client = createSandboxClient({
+  provider: upstashBox({
+    apiKey: process.env.UPSTASH_BOX_API_KEY!,
+    ephemeral: true,
+  }),
+});
+const sandbox = await client.create({
+  template: "python",
+  lifecycle: { maxAgeMs: 30 * 60_000 },
+  network: { mode: "allow-list", domains: ["pypi.org"] },
+});
+try {
+  const result = await sandbox.commands.run("echo hello");
+  console.log(result.stdout);
+  const snapshot = await sandbox.snapshots!.create({ name: "ephemeral-state" });
+  const copy = await client.create({ fromSnapshot: snapshot });
+  await copy.destroy();
+  console.log(sandbox.raw().expiresAt); // Unix seconds, from EphemeralBox
+} finally {
+  await sandbox.destroy(); // Deletes early; repeated destruction is safe.
+}
+```
+
+`lifecycle.maxAgeMs` maps to `EphemeralBoxConfig.ttl`, rounded up to whole seconds and capped at 259200 seconds, or three days. Omit it for Upstash's three-day default. Values must be finite and greater than zero. The legacy `ttlMs` field also works; `lifecycle.maxAgeMs` takes precedence. TTL is fixed at creation. Reusing a named or idempotent box does not extend its expiry, and `setTimeout` remains unsupported.
+
+| Capability                                           | Ordinary Box | Ephemeral mode                                                                  |
+| ---------------------------------------------------- | ------------ | ------------------------------------------------------------------------------- |
+| `streaming`, `stdin`, `background`, `killProcess`    | native       | native, using non-TTY live sessions with separate stdout/stderr                 |
+| `filesUpload`, `codeInterpreter`, `snapshot`, `list` | native       | native                                                                          |
+| `exposePort`, `privatePreview`                       | native       | unsupported, no public URLs                                                     |
+| `pause`                                              | native       | unsupported, no manual pause/resume                                             |
+| `egressControl`                                      | native       | unsupported for updates; `network` and injected headers still apply at creation |
+| `pty`                                                | native       | unsupported by this adapter in ephemeral mode                                   |
+| `fork`                                               | emulated     | unsupported; use snapshots and `client.create({ fromSnapshot })`                |
+| `ssh`                                                | opt-in       | unsupported, including `experimentalSsh`                                        |
+
+The remaining unsupported capabilities stay unsupported, including metrics, timeout changes, logs, volumes, GPU and template builds. Unsupported driver methods are absent, and the public types gate their APIs. Ephemeral flags use `previewModel: "none"` and `preservesDiskOnStop: false`.
+
+Runtime, size/resources, env and inline secrets, metadata labels, region validation and deterministic names map the same way as ordinary boxes. `keepAlive: true`, `experimentalSsh: true`, ports and preview visibility are rejected in ephemeral mode. Ephemeral mode also rejects configurable shared memory. Both modes reject idle timeouts, `autoResume: false` and destroy-on-idle. Ephemeral boxes may still auto-pause after the provider's idle period, then wake on exec or file requests before their TTL expires.
+
+`getInfo()` fetches current metadata and status through the SDK's `Box` GET API, since `EphemeralBox` only exposes `getStatus()`. It maps the same six provider states below, including idle to running and provider auto-pause to paused. Unknown states map to unknown. `raw()` returns `EphemeralBox`, with `expiresAt` in Unix seconds and the vendor schedule API available directly.
+
+Listings include only boxes belonging to the selected mode. `connect()` and `getOrCreate()` reject a box from the other mode with `Conflict`; a matching name never silently changes the provider's capabilities.
+
+Run the optional live conformance variant with existing credentials:
+
+```sh
+SBOX_LIVE=upstash-box-ephemeral pnpm --filter sbox-sdk test:live
+```
+
+The live runner uses a ten-minute TTL and destroys its test boxes. This command creates billable resources; offline tests use a typed fake SDK and do not contact Upstash.
 
 ## Authentication
 

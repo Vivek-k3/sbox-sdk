@@ -16,3 +16,23 @@ export const live: LiveConfig = {
     }),
   name: "upstash-box",
 };
+
+/** Select explicitly with SBOX_LIVE=upstash-box-ephemeral. */
+export const ephemeralLive: LiveConfig = {
+  ...live,
+  name: "upstash-box-ephemeral",
+  make: () =>
+    upstashBox({
+      apiKey: process.env.UPSTASH_BOX_API_KEY!,
+      ephemeral: true,
+      ...(process.env.UPSTASH_BOX_BASE_URL
+        ? { baseUrl: process.env.UPSTASH_BOX_BASE_URL }
+        : {}),
+    }),
+  conformance: {
+    ...live.conformance,
+    spec: { lifecycle: { maxAgeMs: 600_000 } },
+  },
+};
+
+export const liveVariants: LiveConfig[] = [ephemeralLive];
