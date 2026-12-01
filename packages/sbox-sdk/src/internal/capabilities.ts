@@ -69,6 +69,8 @@ export interface CapabilityFlags {
   perCommandEnvCwd: boolean;
   /** false => core synthesizes exit code via `; echo __sbox_rc=$?`. */
   exitCodeNative: boolean;
+  /** Pass fixed stdin directly to exec/spawn instead of shell-piping it. */
+  stdinNative?: boolean;
   previewModel: PreviewModel;
   /**
    * true when a PRIVATE preview can be opened from a browser, including a
@@ -262,6 +264,7 @@ const ALL_CAPABILITY_NAMES: readonly CapabilityName[] = [
 
 const DEFAULT_FLAGS: ResolvedCapabilityFlags = {
   exitCodeNative: true,
+  stdinNative: false,
   perCommandEnvCwd: true,
   preservesDiskOnStop: false,
   preservesMemoryOnPause: false,

@@ -623,6 +623,43 @@
     },
     "name": "upstash-box"
   },
+  "instabox": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "emulated",
+      "gpu": "native",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "native",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "unsupported",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": true,
+      "previewModel": "subdomain",
+      "templateSources": []
+    },
+    "name": "instabox"
+  },
   "blaxel": {
     "caps": {
       "background": "native",
