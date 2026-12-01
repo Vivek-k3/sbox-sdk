@@ -38,6 +38,11 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   codesandbox: { apiKey: "CSB_API_KEY" },
   daytona: { apiKey: "DAYTONA_API_KEY", target: "DAYTONA_TARGET" },
   docker: { socketPath: "DOCKER_HOST" },
+  archil: {
+    apiKey: "ARCHIL_API_KEY",
+    region: "ARCHIL_REGION",
+    baseUrl: "ARCHIL_BASE_URL",
+  },
   e2b: { apiKey: "E2B_API_KEY", domain: "E2B_DOMAIN" },
   fly: {
     apiToken: "FLY_API_TOKEN",
@@ -97,6 +102,7 @@ function optionsFromEnv(id: string): Record<string, unknown> {
 
 /** Registry of the network-backed adapters the CLI can drive by id. */
 const PROVIDERS: Record<string, ProviderMeta> = {
+  archil: { caps: "ARCHIL_CAPS", factory: "archil", pkg: "disk" },
   e2b: { caps: "E2B_CAPS", factory: "e2b", pkg: "@e2b/code-interpreter" },
   vercel: { caps: "VERCEL_CAPS", factory: "vercel", pkg: "@vercel/sandbox" },
   cloudflare: {

@@ -48,6 +48,43 @@
     },
     "name": "memory"
   },
+  "archil": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "native",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "unsupported",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "emulated",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "templateSources": ["image"]
+    },
+    "name": "archil"
+  },
   "docker": {
     "caps": {
       "background": "native",

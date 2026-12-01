@@ -111,6 +111,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Superserve     | `sbox-sdk/superserve`  | `@superserve/sdk`                 | ✅         | ✅                            |
 | Fly Sprites    | `sbox-sdk/sprites`     | `@fly/sprites`                    | ❌         | ❌                            |
 | Freestyle      | `sbox-sdk/freestyle`   | `freestyle`                       | ✅         | ❌                            |
+| Archil         | `sbox-sdk/archil`      | `disk` >=1.15.1                   | OCI image  | ❌ (header token)             |
 | Together       | `sbox-sdk/together`    | `together-sandbox`                | ✅         | n/a                           |
 | Upstash Box    | `sbox-sdk/upstash-box` | `@upstash/box`                    | ❌         | ❌ (header token)             |
 | Blaxel         | `sbox-sdk/blaxel`      | `@blaxel/core`                    | ✅         | ✅                            |

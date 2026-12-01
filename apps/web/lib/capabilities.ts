@@ -168,6 +168,11 @@ const META: [id: string, name: string, note: string][] = [
     "Docker",
     "Local containers via the Engine API: OrbStack, Docker Desktop, Colima, Podman.",
   ],
+  [
+    "archil",
+    "Archil",
+    "Persistent Firecracker VMs with Archil disks, PTY and header-auth previews.",
+  ],
   ["e2b", "E2B", "Firecracker microVMs, code interpreter, Template builds."],
   [
     "daytona",

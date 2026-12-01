@@ -40,7 +40,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Archil → `disk` (Node >=22.19), Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
@@ -167,3 +167,7 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+### Archil
+
+Import `archil` from `sbox-sdk/archil`. Auth resolves `ARCHIL_API_KEY` and `ARCHIL_REGION`. Persistent Firecracker VMs support pause/resume, fork, PTY, native binary files and disk volumes. Private previews use `X-Archil-Token` headers and cannot authenticate browser WebSockets directly. OCI image preparation is emulated: cache-key/name lookup lasts for the provider instance, while image IDs remain usable across instances. No standalone snapshots or programmatic SSH credentials. Destroy children before their parent. Custom egress requires a paid Archil plan; verify only lists one disk and never creates resources.

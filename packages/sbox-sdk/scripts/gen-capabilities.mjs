@@ -25,6 +25,7 @@ const out = join(
 
 export const ADAPTERS = [
   "memory",
+  "archil",
   "docker",
   "e2b",
   "daytona",
