@@ -203,6 +203,7 @@
     "@aws-sdk/client-lambda": "^3.1075.0",
     "@aws-sdk/client-lambda-microvms": "^3.1175.0",
     "@aws-sdk/client-s3": "^3.1075.0",
+    "@basetenlabs/sandbox": "0.5.0",
     "@beamcloud/beam-js": "^1.1.6",
     "@blaxel/core": "^0.3.40",
     "@cloudflare/sandbox": "^0.12.14",
@@ -230,6 +231,7 @@
     "tensorlake": "^0.5.165",
     "together-sandbox": "^4.1.1",
     "typescript": "5.9.2",
+    "undici": "7.24.4",
     "vitest": "^3.2.4",
     "zod": "^4.0.0"
   },

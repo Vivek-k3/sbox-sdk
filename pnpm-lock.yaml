@@ -170,6 +170,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1075.0
         version: 3.1075.0
+      '@basetenlabs/sandbox':
+        specifier: 0.5.0
+        version: 0.5.0
       '@beamcloud/beam-js':
         specifier: ^1.1.6
         version: 1.1.6(bufferutil@4.1.0)(typescript@5.9.2)(utf-8-validate@6.0.6)
@@ -251,6 +254,9 @@ importers:
       typescript:
         specifier: 5.9.2
         version: 5.9.2
+      undici:
+        specifier: 7.24.4
+        version: 7.24.4
       vitest:
         specifier: ^3.2.4
         version: 3.2.6(@types/debug@4.1.13)(@types/node@25.9.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.4)(yaml@2.9.0)
@@ -541,6 +547,14 @@ packages:
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
+
+  '@basetenlabs/client@0.5.0':
+    resolution: {integrity: sha512-5Ubj1fWD8GxCXfymSjF50tBQ9sZj/G+0r2JVpMZk148+oW+hlnWGHPnaRAIWVvvBh4vhFaNQeYOMpmuUT3xQmw==}
+    engines: {node: '>=22'}
+
+  '@basetenlabs/sandbox@0.5.0':
+    resolution: {integrity: sha512-GOtEBCcj/a3dEOd8GKN6cPebvLB5N2UTjTUYnWjKToz6qPcaMLvgva1o2d2jNZX8yZlsRkd1aRUWBVI52gtUTg==}
+    engines: {node: '>=22'}
 
   '@beamcloud/beam-js@1.1.6':
     resolution: {integrity: sha512-Cy+0hd9hztfH647yDYD/5f0rA3TdVe0DHRZhniMYn3K+THZkzhESz8HCY6CW2HsMuZH3DMce/JGVv7uhs5yOmQ==}
@@ -6436,8 +6450,8 @@ packages:
   undici-types@7.24.6:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
-  undici@7.28.0:
-    resolution: {integrity: sha512-cRZYrTDwWznlnRiPjggAGxZXanty6M8RV1ff8Wm4LWXBp7/IG8v5DnOm74DtUBp9OONpK75YlPnIjQqX0dBDtA==}
+  undici@7.24.4:
+    resolution: {integrity: sha512-BM/JzwwaRXxrLdElV2Uo6cTLEjhSb3WXboncJamZ15NgUURmvlXvxa6xkwIOILIjPNo9i8ku136ZvWV0Uly8+w==}
     engines: {node: '>=20.18.1'}
 
   undici@7.30.2:
@@ -7318,6 +7332,12 @@ snapshots:
   '@babel/runtime@7.29.7': {}
 
   '@balena/dockerignore@1.0.2': {}
+
+  '@basetenlabs/client@0.5.0': {}
+
+  '@basetenlabs/sandbox@0.5.0':
+    dependencies:
+      '@basetenlabs/client': 0.5.0
 
   '@beamcloud/beam-js@1.1.6(bufferutil@4.1.0)(typescript@5.9.2)(utf-8-validate@6.0.6)':
     dependencies:
@@ -9743,7 +9763,7 @@ snapshots:
       formdata-node: 4.4.1
       node-fetch: 2.7.0
       tar: 7.5.16
-      undici: 7.28.0
+      undici: 7.30.2
       uuidv7: 1.2.1
       zod: 3.25.76
     transitivePeerDependencies:
@@ -11367,7 +11387,7 @@ snapshots:
       ws: 8.21.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       yargs: 17.7.3
     optionalDependencies:
-      undici: 7.28.0
+      undici: 7.24.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -12595,7 +12615,7 @@ snapshots:
     dependencies:
       ignore: 7.0.5
       node-ssh: 13.2.1
-      undici: 7.28.0
+      undici: 7.24.4
       uuid: 11.1.1
 
   motion-dom@12.42.0:
@@ -13905,7 +13925,7 @@ snapshots:
 
   undici-types@7.24.6: {}
 
-  undici@7.28.0: {}
+  undici@7.24.4: {}
 
   undici@7.30.2: {}
 
