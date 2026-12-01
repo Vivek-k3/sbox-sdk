@@ -64,6 +64,31 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  baseten: {
+    notes:
+      "Node 22+. Install the pinned experimental @basetenlabs/sandbox@0.5.0 SDK. An injected fetch bypasses the optional undici loader.",
+    summary: "Baseten API key; multi-team accounts also need a team ID.",
+    vars: [
+      {
+        description: "Baseten API key.",
+        env: "BASETEN_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Required when your account belongs to several teams.",
+        env: "BASETEN_TEAM_ID",
+        option: "teamId",
+        required: false,
+      },
+      {
+        description: "Default sandbox and volume region.",
+        env: "BASETEN_REGION",
+        option: "region",
+        required: false,
+      },
+    ],
+  },
   beam: {
     notes:
       "Token and workspace fall back to the standard Beam environment when the options are omitted.",

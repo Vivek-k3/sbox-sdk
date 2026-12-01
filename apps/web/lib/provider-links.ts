@@ -19,6 +19,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
       label: "Docs",
     },
   ],
+  baseten: [
+    { href: "https://www.baseten.co", label: "Website" },
+    { href: "https://docs.baseten.co/sandboxes/overview", label: "Docs" },
+    { href: "https://github.com/basetenlabs/baseten-js", label: "GitHub" },
+  ],
   beam: [
     { href: "https://www.beam.cloud", label: "Website" },
     { href: "https://docs.beam.cloud/v2/sandbox/overview", label: "Docs" },

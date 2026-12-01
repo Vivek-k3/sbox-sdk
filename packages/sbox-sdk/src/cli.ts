@@ -33,6 +33,13 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     imageIdentifier: "AWS_LAMBDA_MICROVM_IMAGE_ARN",
     region: "AWS_REGION",
   },
+  baseten: {
+    apiKey: "BASETEN_API_KEY",
+    teamId: "BASETEN_TEAM_ID",
+    region: "BASETEN_REGION",
+    image: "BASETEN_IMAGE",
+    baseUrl: "BASETEN_BASE_URL",
+  },
   beam: { token: "BEAM_TOKEN", workspaceId: "BEAM_WORKSPACE_ID" },
   blaxel: { apiKey: "BL_API_KEY", workspace: "BL_WORKSPACE" },
   codesandbox: { apiKey: "CSB_API_KEY" },
@@ -97,6 +104,12 @@ function optionsFromEnv(id: string): Record<string, unknown> {
 
 /** Registry of the network-backed adapters the CLI can drive by id. */
 const PROVIDERS: Record<string, ProviderMeta> = {
+  baseten: {
+    caps: "BASETEN_CAPS",
+    factory: "baseten",
+    pkg: "@basetenlabs/sandbox",
+  },
+
   e2b: { caps: "E2B_CAPS", factory: "e2b", pkg: "@e2b/code-interpreter" },
   vercel: { caps: "VERCEL_CAPS", factory: "vercel", pkg: "@vercel/sandbox" },
   cloudflare: {

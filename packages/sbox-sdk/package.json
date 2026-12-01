@@ -1,10 +1,11 @@
 {
   "name": "sbox-sdk",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
     "ai",
+    "baseten",
     "cloudflare-sandbox",
     "code-interpreter",
     "daytona",
@@ -186,6 +187,10 @@
     "./docker": {
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
+    },
+    "./baseten": {
+      "types": "./dist/baseten/index.d.ts",
+      "import": "./dist/baseten/index.js"
     }
   },
   "scripts": {
@@ -231,13 +236,14 @@
     "tensorlake": "^0.5.165",
     "together-sandbox": "^4.1.1",
     "typescript": "5.9.2",
-    "undici": "7.24.4",
+    "undici": "8.11.2",
     "vitest": "^3.2.4",
     "zod": "^4.0.0"
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": ">=0.40.0",
     "@aws-sdk/client-lambda-microvms": ">=3.1100.0",
+    "@basetenlabs/sandbox": "0.5.0",
     "@beamcloud/beam-js": ">=1.1.0",
     "@blaxel/core": ">=0.3.0",
     "@cloudflare/sandbox": "~0.12.14",
@@ -336,6 +342,9 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "@basetenlabs/sandbox": {
       "optional": true
     }
   },

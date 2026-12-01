@@ -623,6 +623,43 @@
     },
     "name": "upstash-box"
   },
+  "baseten": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "native",
+      "fork": "unsupported",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "unsupported",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "unsupported",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "templateSources": ["dockerfile", "image"]
+    },
+    "name": "baseten"
+  },
   "blaxel": {
     "caps": {
       "background": "native",

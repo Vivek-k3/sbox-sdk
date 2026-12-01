@@ -4,7 +4,7 @@
 `Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
 and the rest of your code stays the same.
 
-> Status: **alpha** (`0.x`). 20 provider adapters plus a built-in in-memory
+> Status: **alpha** (`0.x`). 22 provider adapters plus a built-in in-memory
 > provider. Every adapter passes the shared conformance suite offline against a
 > fake of its real SDK. `docker` also passes it live; the cloud adapters need
 > live verification with real accounts (see `pnpm test:live`).
@@ -112,6 +112,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Fly Sprites    | `sbox-sdk/sprites`     | `@fly/sprites`                    | ❌         | ❌                            |
 | Freestyle      | `sbox-sdk/freestyle`   | `freestyle`                       | ✅         | ❌                            |
 | Together       | `sbox-sdk/together`    | `together-sandbox`                | ✅         | n/a                           |
+| Baseten        | `sbox-sdk/baseten`     | `@basetenlabs/sandbox@0.5.0`      | ✅         | ⚠️ query; WS unverified       |
 | Upstash Box    | `sbox-sdk/upstash-box` | `@upstash/box`                    | ❌         | ❌ (header token)             |
 | Blaxel         | `sbox-sdk/blaxel`      | `@blaxel/core`                    | ✅         | ✅                            |
 | Beam           | `sbox-sdk/beam`        | `@beamcloud/beam-js`              | ✅         | n/a                           |

@@ -7,6 +7,7 @@
 import { expectTypeOf } from "vitest";
 
 import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
+import type { BASETEN_CAPS } from "./baseten/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
 import type { BLAXEL_CAPS } from "./blaxel/index.js";
 import type { CLOUDFLARE_CAPS } from "./cloudflare/index.js";
@@ -47,6 +48,18 @@ type Client<C> = C extends import("./internal/capabilities.js").CapabilityMap
   : never;
 
 export function _providerTypeChecks(): void {
+  expectTypeOf<
+    Client<typeof BASETEN_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    Client<typeof BASETEN_CAPS>["volumes"]
+  >().toEqualTypeOf<VolumesAPI>();
+  expectTypeOf<SB<typeof BASETEN_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<SB<typeof BASETEN_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    SB<typeof BASETEN_CAPS>["snapshots"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof BASETEN_CAPS>["network"]>().toEqualTypeOf<undefined>();
   // Borat's targets: templates + PTY + previews
   expectTypeOf<
     Client<typeof DOCKER_CAPS>["templates"]

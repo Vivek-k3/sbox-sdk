@@ -3,7 +3,7 @@ name: sbox-sdk
 description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
-  Together, Upstash Box, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
+  Together, Upstash Box, Baseten, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
   Docker, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
   files, executing code, building templates from a Dockerfile, exposing ports
@@ -40,7 +40,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Baseten → `@basetenlabs/sandbox@0.5.0` (Node 22+), Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
@@ -62,6 +62,14 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
      lifecycle: { maxAgeMs: 60_000 },
    });
    ```
+
+Baseten uses `import { baseten } from "sbox-sdk/baseten"` with
+`{ apiKey: process.env.BASETEN_API_KEY!, teamId: process.env.BASETEN_TEAM_ID }`.
+Its pinned experimental SDK requires Node 22+. It supports native streamed exec,
+stdin, binary files, query-token previews, image builds, volumes and metrics.
+It has automatic standby, but no explicit pause/resume, PTY, snapshots or
+strict egress enforcement. Expiration only deletes. Private browser WebSocket
+auth remains unverified; consult the Baseten adapter docs before relying on it.
 
 ## Core API
 
