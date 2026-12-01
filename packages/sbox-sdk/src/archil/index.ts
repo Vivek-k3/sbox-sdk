@@ -19,6 +19,7 @@ import {
   SandboxError,
 } from "../adapter/index.js";
 import type {
+  CallContext,
   CapabilityFlags,
   CapabilityMap,
   DriverExec,
@@ -213,7 +214,12 @@ export function toArchilNetwork(policy: EgressPolicy): SandboxNetwork {
       );
     if (
       policy.mode === "allow-list" &&
-      injection.domains.some((d) => !policy.domains?.includes(d))
+      injection.domains.some(
+        (d) =>
+          !policy.domains?.some(
+            (allowed) => allowed.toLowerCase() === d.toLowerCase()
+          )
+      )
     )
       throw validation(
         "injection domains must be explicitly included in the allow-list"
@@ -227,7 +233,8 @@ export function toArchilNetwork(policy: EgressPolicy): SandboxNetwork {
         );
       else headers[name] = secret.value;
     }
-    for (const target of injection.domains) {
+    for (const domain of injection.domains) {
+      const target = domain.toLowerCase();
       for (const previous of transforms.keys()) {
         if (
           previous !== target &&
@@ -410,12 +417,53 @@ function exitCode(result: SandboxProcessResult): number {
 }
 function processDriver(
   start: Promise<SandboxProcess>,
-  id: string
+  id: string,
+  signal?: AbortSignal,
+  onSettled?: (process: SandboxProcess) => void
 ): DriverProcess {
   const output = new AsyncQueue<OutputEvent>();
+  let native: SandboxProcess | undefined;
+  let cancellation: Promise<void> | undefined;
+  let abortError: SandboxError | undefined;
+  let interrupt!: (error: SandboxError) => void;
+  const interrupted = new Promise<SandboxError>((resolve) => {
+    interrupt = resolve;
+  });
+  const cleanup = () => signal?.removeEventListener("abort", abort);
+  const cancel = (process: SandboxProcess) => {
+    cancellation ??= (async () => {
+      try {
+        await process.kill();
+      } finally {
+        await process.disconnect();
+      }
+    })();
+    // Cancellation is already delivered through output. Observe cleanup errors too.
+    void cancellation.catch(() => {});
+    return cancellation;
+  };
+  const abort = () => {
+    abortError = new SandboxError("Timeout", "Archil command aborted", {
+      provider: "archil",
+      aborted: true,
+      retryable: false,
+      cause: signal?.reason,
+    });
+    interrupt(abortError);
+    output.fail(abortError);
+    cleanup();
+    if (native) void cancel(native);
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
   const pump = async () => {
     try {
       const process = await start;
+      native = process;
+      if (abortError) {
+        await cancel(process);
+        return;
+      }
       const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
       for await (const chunk of process.output) {
         const text = decoders[chunk.stream].decode(chunk.data, {
@@ -430,13 +478,23 @@ function processDriver(
       output.push({ type: "exit", exitCode: exitCode(await process.wait()) });
       output.close();
     } catch (error) {
-      output.fail(mapArchilError(error) ?? error);
+      if (!abortError) output.fail(mapArchilError(error) ?? error);
+    } finally {
+      cleanup();
+      if (native) onSettled?.(native);
     }
   };
   void pump();
   return {
     id,
-    pid: start.then((p) => p.id),
+    get pid() {
+      const cancelled = interrupted.then((error) => {
+        throw error;
+      });
+      return abortError
+        ? cancelled
+        : Promise.race([start.then((p) => p.id), cancelled]);
+    },
     [Symbol.asyncIterator]: () => output.iterator(),
     async kill(signal) {
       if (signal)
@@ -544,18 +602,38 @@ const makeArchil = defineProvider<
     }
     return cached;
   }
-  const templates = new Map<string, TemplateRef>();
+  const templateIds = new Map<string, TemplateRef>();
+  const templateCache = new Map<string, TemplateRef>();
+  const templateAliases = new Map<string, TemplateRef>();
   function handle(sandbox: Sandbox): DriverHandle<ArchilRaw> {
     const tokens = new Map<number, { id: string; preview: Preview }>();
     const processes = new Map<string, SandboxProcess>();
+    const portMutations = new Map<number, Promise<unknown>>();
+    function mutatePort<T>(
+      port: number,
+      operation: () => Promise<T>
+    ): Promise<T> {
+      const prior = portMutations.get(port) ?? Promise.resolve();
+      const next = prior.catch(() => {}).then(operation);
+      portMutations.set(port, next);
+      const cleanup = () => {
+        if (portMutations.get(port) === next) portMutations.delete(port);
+      };
+      void next.then(cleanup, cleanup);
+      return next;
+    }
+    function evict(process: SandboxProcess) {
+      if (processes.get(process.id) === process) processes.delete(process.id);
+    }
     const ownedForks = new Set<DriverHandle<ArchilRaw>>();
-    function start(cmd: string, opts: ExecOptions): Promise<SandboxProcess> {
+    function command(cmd: string, opts: ExecOptions): DriverProcess {
       const mapped = runOptions(opts);
       opts.signal?.throwIfAborted();
-      return sandbox.run(cmd, mapped).then((p) => {
+      const start = sandbox.run(cmd, mapped).then((p) => {
         processes.set(p.id, p);
         return p;
       });
+      return processDriver(start, "pending", opts.signal, evict);
     }
     const driver: DriverHandle<ArchilRaw> = {
       id: sandbox.id,
@@ -580,16 +658,16 @@ const makeArchil = defineProvider<
         }
       },
       exec(cmd, opts): DriverExec {
-        return processDriver(start(cmd, opts), "pending");
+        return command(cmd, opts);
       },
       async spawn(cmd, opts) {
-        const p = await start(cmd, opts);
-        return processDriver(Promise.resolve(p), p.id);
+        const process = command(cmd, opts);
+        return Object.assign(process, { id: await process.pid });
       },
       async connectProcess(id) {
         const p = await sandbox.attach(id, { collectOutput: false });
         processes.set(id, p);
-        return processDriver(Promise.resolve(p), id);
+        return processDriver(Promise.resolve(p), id, undefined, evict);
       },
       async killProcess(id, signal) {
         if (signal)
@@ -644,49 +722,56 @@ const makeArchil = defineProvider<
           timeoutSeconds: seconds(ms, 60, 86_400, "timeout"),
         });
       },
-      async exposePort(port, opts) {
-        if (!opts.private && sandbox.labels[PRIVATE_LABEL] !== "true")
-          return {
+      exposePort(port, opts) {
+        return mutatePort(port, async () => {
+          if (!opts.private && sandbox.labels[PRIVATE_LABEL] !== "true")
+            return {
+              port,
+              url: `https://${await sandbox.exposePort(port)}`,
+              auth: { type: "public" },
+            };
+          await sandbox.unexposePort(port);
+          // Services can publish ports separately. Do not promise privacy while one does.
+          await sandbox.refresh();
+          if (sandbox.endpoints?.some((e) => e.port === port))
+            throw new SandboxError(
+              "Conflict",
+              "Disable the service publishing this port before requesting a private preview",
+              { provider: "archil" }
+            );
+          const prior = tokens.get(port);
+          if (prior) await sandbox.deletePortToken(prior.id);
+          const access = await sandbox.createPortToken(port, {
+            ttl: options.portTokenTtl ?? "1h",
+          });
+          const preview: Preview = {
             port,
-            url: `https://${await sandbox.exposePort(port)}`,
-            auth: { type: "public" },
+            url: `https://${access.hostname}`,
+            expiresAt: access.expiresAt,
+            auth: {
+              type: "header",
+              headers: { "X-Archil-Token": access.token },
+            },
           };
-        await sandbox.unexposePort(port);
-        // Services can publish ports separately. Do not promise privacy while one does.
-        await sandbox.refresh();
-        if (sandbox.endpoints?.some((e) => e.port === port))
-          throw new SandboxError(
-            "Conflict",
-            "Disable the service publishing this port before requesting a private preview",
-            { provider: "archil" }
-          );
-        const prior = tokens.get(port);
-        if (prior) await sandbox.deletePortToken(prior.id);
-        const access = await sandbox.createPortToken(port, {
-          ttl: options.portTokenTtl ?? "1h",
+          tokens.set(port, { id: access.id, preview });
+          return preview;
         });
-        const preview: Preview = {
-          port,
-          url: `https://${access.hostname}`,
-          expiresAt: access.expiresAt,
-          auth: { type: "header", headers: { "X-Archil-Token": access.token } },
-        };
-        tokens.set(port, { id: access.id, preview });
-        return preview;
       },
-      async unexposePort(port) {
-        await sandbox.unexposePort(port);
-        // Revoke all port tokens, including tokens created by earlier connections.
-        for (const token of await sandbox.listPortTokens())
-          if (token.port === port) await sandbox.deletePortToken(token.id);
-        tokens.delete(port);
-        await sandbox.refresh();
-        if (sandbox.endpoints?.some((e) => e.port === port))
-          throw new SandboxError(
-            "Conflict",
-            "This port is still published by a service; disable that service to remove public access",
-            { provider: "archil" }
-          );
+      unexposePort(port) {
+        return mutatePort(port, async () => {
+          await sandbox.unexposePort(port);
+          // Revoke all port tokens, including tokens created by earlier connections.
+          for (const token of await sandbox.listPortTokens())
+            if (token.port === port) await sandbox.deletePortToken(token.id);
+          tokens.delete(port);
+          await sandbox.refresh();
+          if (sandbox.endpoints?.some((e) => e.port === port))
+            throw new SandboxError(
+              "Conflict",
+              "This port is still published by a service; disable that service to remove public access",
+              { provider: "archil" }
+            );
+        });
       },
       async listPorts() {
         await sandbox.refresh();
@@ -748,49 +833,61 @@ const makeArchil = defineProvider<
     };
     return driver;
   }
+  async function createSandbox(
+    spec: ResolvedSandboxSpec,
+    ctx: CallContext,
+    byName = false
+  ): Promise<DriverHandle<ArchilRaw>> {
+    const request = toArchilRequest(spec, options);
+    ctx.signal?.throwIfAborted();
+    const c = await client(spec.region);
+    const key = ctx.idempotencyKey ?? spec.idempotencyKey;
+    if (key) {
+      const retry = await retryName(key);
+      request.name ??= retry;
+      request.labels = { ...request.labels, [RETRY_LABEL]: retry };
+      if (Object.keys(request.labels).length > 32)
+        throw validation(
+          "Archil allows 32 labels including adapter retry/privacy labels"
+        );
+    }
+    const reusable = (s: Sandbox) =>
+      s.name === request.name &&
+      (byName || s.labels[RETRY_LABEL] === request.labels?.[RETRY_LABEL]) &&
+      s.status !== "deleting" &&
+      s.status !== "deleted" &&
+      (!byName || s.status !== "failed");
+    async function reuse(s: Sandbox) {
+      const driver = handle(s);
+      if (byName && ["paused", "stopped", "exited"].includes(s.status))
+        await driver.resume!(ctx);
+      return driver;
+    }
+    if (key || byName) {
+      const existing = (await c.sandboxes.list({ name: request.name })).find(
+        reusable
+      );
+      if (existing) return reuse(existing);
+    }
+    try {
+      return handle(await c.sandboxes.create(request));
+    } catch (error) {
+      if ((key || byName) && mapArchilError(error)?.code === "Conflict") {
+        const winner = (await c.sandboxes.list({ name: request.name })).find(
+          reusable
+        );
+        if (winner) return reuse(winner);
+      }
+      throw error;
+    }
+  }
   return {
     name: "archil",
     capabilities: ARCHIL_CAPS,
     flags: ARCHIL_FLAGS,
     mapError: mapArchilError,
-    async create(spec, ctx) {
-      const request = toArchilRequest(spec, options);
-      ctx.signal?.throwIfAborted();
-      const c = await client(spec.region);
-      const key = ctx.idempotencyKey ?? spec.idempotencyKey;
-      if (key) {
-        const retry = await retryName(key);
-        request.name ??= retry;
-        request.labels = { ...request.labels, [RETRY_LABEL]: retry };
-        if (Object.keys(request.labels).length > 32)
-          throw validation(
-            "Archil allows 32 labels including adapter retry/privacy labels"
-          );
-      }
-      if (key) {
-        const existing = (await c.sandboxes.list({ name: request.name })).find(
-          (s) =>
-            s.name === request.name &&
-            s.labels[RETRY_LABEL] === request.labels?.[RETRY_LABEL] &&
-            s.status !== "deleted"
-        );
-        if (existing) return handle(existing);
-      }
-      try {
-        return handle(await c.sandboxes.create(request));
-      } catch (error) {
-        if (key && mapArchilError(error)?.code === "Conflict") {
-          const winner = (await c.sandboxes.list({ name: request.name })).find(
-            (s) =>
-              s.name === request.name &&
-              s.labels[RETRY_LABEL] === request.labels?.[RETRY_LABEL] &&
-              s.status !== "deleted"
-          );
-          if (winner) return handle(winner);
-        }
-        throw error;
-      }
-    },
+    create: (spec, ctx) => createSandbox(spec, ctx),
+    getOrCreate: (spec, ctx) => createSandbox(spec, ctx, true),
     async connect(id) {
       return handle(await (await client()).sandboxes.get(id));
     },
@@ -852,22 +949,23 @@ const makeArchil = defineProvider<
           name: spec.name,
           cacheKey: spec.cacheKey,
         });
-        templates.set(spec.cacheKey, ref);
-        templates.set(spec.name, ref);
-        templates.set(ref.id, ref);
-        opts.onEvent({ type: "status", status: "ready" });
+        templateCache.set(spec.cacheKey, ref);
+        templateAliases.set(spec.name, ref);
+        templateIds.set(ref.id, ref);
         return ref;
       },
       async lookup(id) {
-        const cached = templates.get(id);
+        // Native image IDs always win, including IDs built by another instance.
+        if (!/^[a-f\d]{64}$/.test(id))
+          return templateCache.get(id) ?? templateAliases.get(id);
+        const cached = templateIds.get(id);
         if (cached) return cached;
-        if (!/^[a-f\d]{64}$/.test(id)) return undefined;
         try {
           const image = await (await client()).images.get(id);
           return image.status === "ready" ? template(image) : undefined;
         } catch (error) {
-          if (mapArchilError(error)?.code === "NotFound") return undefined;
-          throw error;
+          if (mapArchilError(error)?.code !== "NotFound") throw error;
+          return templateCache.get(id) ?? templateAliases.get(id);
         }
       },
     },

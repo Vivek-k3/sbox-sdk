@@ -67,7 +67,7 @@ The default image is explicitly `node:24-bookworm`, so it does not depend on cha
 | `idempotencyKey`                                            | Deterministic name when unnamed, with a retry label to distinguish retries from unrelated named creates. Concurrent name conflicts converge on the same sandbox. |
 | `fromSnapshot`, GPU, `diskMB`, `shmMB`, named vault secrets | Reject before creation.                                                                                                                                          |
 
-The internal `_sbox_archil_private` and `_sbox_archil_retry` labels are reserved and omitted from returned metadata. `getOrCreate()` uses the core's name lookup. `list()` relies on the SDK's complete cursor pagination, then applies state, metadata and result limits. `getInfo()` refreshes live state.
+The internal `_sbox_archil_private` and `_sbox_archil_retry` labels are reserved and omitted from returned metadata. `getOrCreate()` looks up the exact native name in the requested region, reuses sandboxes created with `create()`, resumes paused or stopped matches, and reconnects to a concurrent name-conflict winner. Deleting sandboxes keep the name reserved and return `Conflict`. Ordinary `create()` only reuses matches with the same retry key. `list()` relies on the SDK's complete cursor pagination, then applies state, metadata and result limits. `getInfo()` refreshes live state.
 
 ## Images
 
@@ -82,7 +82,7 @@ const sandbox = await client.create({ template: image });
 await sandbox.destroy();
 ```
 
-`templateBuild` is **emulated**. The provider API has no image aliases or cache-key labels. Name/cache-key lookup and cache hits last for this provider instance; save the returned image ID for reuse across processes. Lookup by image ID fetches the account's actual image. There is no image list or delete API in disk 1.15.1. Build events report `building` and `ready`; the SDK does not stream build logs. Mutable image tags may rebuild on a later process's first call. Registry credentials pass to `images.build()` and are not written into a sandbox.
+`templateBuild` is **emulated**. The provider API has no image aliases or cache-key labels. Name/cache-key lookup and cache hits last for this provider instance; save the returned image ID for reuse across processes. Native image IDs take precedence over local cache keys and names; cache keys take precedence over names. A name cannot replace an image identity or another build's cache entry. Lookup by an uncached image ID checks the account's actual image before falling back to local keys. There is no image list or delete API in disk 1.15.1. Build events report `building` and `ready`; the SDK does not stream build logs. Mutable image tags may rebuild on a later process's first call. Registry credentials pass to `images.build()` and are not written into a sandbox.
 
 ## Previews and browser auth
 
@@ -97,7 +97,7 @@ if (preview.auth?.type === "header") {
 
 Private previews use `auth: { type: "header", headers: { "X-Archil-Token": token } }`. The default token TTL is one hour; set `portTokenTtl` on the factory to change it. Browsers cannot supply this header on a WebSocket, so `previewBrowserAuth` is `false`. Use a trusted backend proxy or Archil's Node-only `disk/tunnel` helper for browser access. Do not put the token in a query string.
 
-Requesting privacy first removes explicit public exposure and rejects if a service still publishes the port. Each private expose issues a new token and revokes this handle's previous token. `ports.list()` returns public routes and this handle's still-valid private previews; existing token secrets cannot be retrieved after reconnect. `ports.unexpose()` removes explicit exposure and revokes all tokens for the port, including tokens created by other connections. Established connections can remain open. If a service still publishes the port, it reports `Conflict` and the service must be disabled separately.
+Requesting privacy first removes explicit public exposure and rejects if a service still publishes the port. Each private expose issues a new token and revokes this handle's previous token. Port changes on the same handle are serialized per port, including overlapping exposes and unexposes. `ports.list()` returns public routes and this handle's still-valid private previews; existing token secrets cannot be retrieved after reconnect. `ports.unexpose()` removes explicit exposure and revokes all tokens for the port, including tokens created by other connections. Established connections can remain open. If a service still publishes the port, it reports `Conflict` and the service must be disabled separately.
 
 `previewVisibility: "private"` persists an adapter label and keeps future expose calls private, including after reconnect and fork.
 
