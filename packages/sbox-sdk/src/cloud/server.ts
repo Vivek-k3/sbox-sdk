@@ -33,11 +33,13 @@ import type {
   SandboxProvider,
 } from "../internal/types.js";
 import {
+  CUSTOMER_HEADER,
   IDEMPOTENCY_HEADER,
   PROTOCOL_VERSION,
   REQUIRES_HEADER,
   RPC_METHODS,
   encode,
+  parseCustomerId,
   statusFor,
   stripRaw,
   toWireError,
@@ -59,6 +61,8 @@ export type GatewayEvent =
   | {
       type: "sandbox.create";
       sandboxId?: string;
+      /** The client's `cloud({ customerId })`, when it set one. */
+      customerId?: string;
       ok: boolean;
       ms: number;
       error?: string;
@@ -90,6 +94,11 @@ export type GatewayEvent =
 export interface GatewayResolveContext {
   /** Capabilities the client requires; pass them to `router({ requires })`. */
   requires: CapabilityName[];
+  /**
+   * End-customer the client tagged the request with (`cloud({ customerId })`,
+   * the `sbox-customer` header), validated and trimmed. Undefined if untagged.
+   */
+  customerId?: string;
 }
 
 export interface GatewayHandlerOptions {
@@ -211,7 +220,8 @@ export function createGatewayHandler(
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean) as CapabilityName[];
-      const provider = await opts.resolve(req, { requires });
+      const customerId = parseCustomerId(req.headers.get(CUSTOMER_HEADER));
+      const provider = await opts.resolve(req, { customerId, requires });
       const caps: CapabilityMap = wireCapabilities(provider.capabilities);
 
       const ctx = (idempotencyKey?: string): CallContext => ({
@@ -253,6 +263,7 @@ export function createGatewayHandler(
             );
             const info = await infoAfterCreate(handle, provider, ctx());
             emit({
+              customerId,
               ms: Date.now() - started,
               ok: true,
               sandboxId: handle.id,
@@ -262,6 +273,7 @@ export function createGatewayHandler(
             return json(body, 201);
           } catch (error) {
             emit({
+              customerId,
               error: toWireError(error).code,
               ms: Date.now() - started,
               ok: false,

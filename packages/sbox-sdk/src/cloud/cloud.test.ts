@@ -127,6 +127,74 @@ describe("cloud: session", () => {
     ).rejects.toMatchObject({ code: "Validation" });
   });
 
+  it("sends `customerId` as a header on every request", async () => {
+    const seen: (string | null)[] = [];
+    const gw = gateway();
+    const p = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      customerId: " cust_42 ",
+      fetch: (input, init) => {
+        seen.push(new Headers(init?.headers).get("sbox-customer"));
+        return gw.fetch(input, init);
+      },
+    });
+    const sb = await createSandboxClient({ provider: p }).create();
+    await sb.destroy();
+    expect(seen.length).toBeGreaterThan(2);
+    expect(seen.every((v) => v === "cust_42")).toBe(true);
+  });
+
+  it("hands the gateway the customer on resolve and create events", async () => {
+    const seen: (string | undefined)[] = [];
+    const gw = gateway({
+      resolve: (_req, { customerId, requires }) => {
+        seen.push(customerId);
+        return router({
+          candidates: [{ name: "a", provider: memory({ idPrefix: "a" }) }],
+          requires,
+        });
+      },
+    });
+    const tagged = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      customerId: "cust_42",
+      fetch: gw.fetch,
+    });
+    await createSandboxClient({ provider: tagged }).create();
+    const plain = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: gw.fetch });
+    await createSandboxClient({ provider: plain }).create();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual(["cust_42", "cust_42", undefined, undefined]);
+    const creates = gw.events.filter((e) => e.type === "sandbox.create");
+    expect(creates.map((e) => "customerId" in e && e.customerId)).toEqual([
+      "cust_42",
+      undefined,
+    ]);
+  });
+
+  it("the gateway rejects a malformed sbox-customer header", async () => {
+    const gw = gateway();
+    const res = await gw.fetch(`${BASE}/v1/session`, {
+      body: "{}",
+      headers: {
+        authorization: `Bearer ${KEY}`,
+        "sbox-customer": "x".repeat(200),
+      },
+      method: "POST",
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects a `customerId` that can't travel as a header", async () => {
+    for (const customerId of ["", "a\nb", "x".repeat(129), "café"]) {
+      await expect(
+        cloud({ apiKey: KEY, baseUrl: BASE, customerId })
+      ).rejects.toMatchObject({ code: "Validation" });
+    }
+  });
+
   it("reports capabilities the wire can't carry as unsupported", async () => {
     const gw = gateway();
     const p = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: gw.fetch });
