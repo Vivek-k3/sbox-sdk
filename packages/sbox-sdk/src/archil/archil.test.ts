@@ -46,6 +46,10 @@ import {
 const ctx = (): CallContext => ({ attempt: 1, fetch: globalThis.fetch });
 const backend = memory();
 const enc = new TextEncoder();
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node
+  .split(".")
+  .map(Number);
+const supportsDiskSdk = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 19);
 const state = {
   boxes: new Map<string, FakeSandbox>(),
   requests: [] as CreateSandboxRequest[],
@@ -516,64 +520,67 @@ describe("Archil", () => {
     expect(failed).toEqual([]);
     console.log(JSON.stringify(report));
   }, 45_000);
-  it("confirms pagination in the installed real disk SDK", async () => {
-    const actual = await vi.importActual<typeof import("disk")>("disk");
-    const wire: ConstructorParameters<typeof actual.Sandbox>[0] = {
-      sandbox_id: "sandbox-1",
-      name: "one",
-      status: "running",
-      labels: { team: "ours" },
-      vcpu_count: 1,
-      mem_size_mib: 2048,
-      base_image: "node:24",
-      enable_service_ingress: false,
-      max_ttl_seconds: 86_400,
-      idle_ttl_seconds: 0,
-      max_concurrent_execs: 10,
-      created_at: new Date().toISOString(),
-      last_active_at: new Date().toISOString(),
-    };
-    const get = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: {
-          success: true,
-          data: { sandboxes: [wire] },
-          nextCursor: "page-2",
-        },
-        response: new Response(),
-      })
-      .mockResolvedValueOnce({
-        data: {
-          success: true,
+  it.skipIf(!supportsDiskSdk)(
+    "confirms pagination in the installed real disk SDK",
+    async () => {
+      const actual = await vi.importActual<typeof import("disk")>("disk");
+      const wire: ConstructorParameters<typeof actual.Sandbox>[0] = {
+        sandbox_id: "sandbox-1",
+        name: "one",
+        status: "running",
+        labels: { team: "ours" },
+        vcpu_count: 1,
+        mem_size_mib: 2048,
+        base_image: "node:24",
+        enable_service_ingress: false,
+        max_ttl_seconds: 86_400,
+        idle_ttl_seconds: 0,
+        max_concurrent_execs: 10,
+        created_at: new Date().toISOString(),
+        last_active_at: new Date().toISOString(),
+      };
+      const get = vi
+        .fn()
+        .mockResolvedValueOnce({
           data: {
-            sandboxes: [{ ...wire, sandbox_id: "sandbox-2", name: "two" }],
+            success: true,
+            data: { sandboxes: [wire] },
+            nextCursor: "page-2",
           },
-        },
-        response: new Response(),
+          response: new Response(),
+        })
+        .mockResolvedValueOnce({
+          data: {
+            success: true,
+            data: {
+              sandboxes: [{ ...wire, sandbox_id: "sandbox-2", name: "two" }],
+            },
+          },
+          response: new Response(),
+        });
+      const api: ConstructorParameters<typeof actual.Sandboxes>[0] = {
+        GET: get,
+        POST: vi.fn(),
+        PUT: vi.fn(),
+        PATCH: vi.fn(),
+        DELETE: vi.fn(),
+        raw: vi.fn(),
+      };
+      const result = await new actual.Sandboxes(api).list({
+        labels: { team: "ours" },
       });
-    const api: ConstructorParameters<typeof actual.Sandboxes>[0] = {
-      GET: get,
-      POST: vi.fn(),
-      PUT: vi.fn(),
-      PATCH: vi.fn(),
-      DELETE: vi.fn(),
-      raw: vi.fn(),
-    };
-    const result = await new actual.Sandboxes(api).list({
-      labels: { team: "ours" },
-    });
-    expect(result.map((item) => item.id)).toEqual(["sandbox-1", "sandbox-2"]);
-    expect(get).toHaveBeenNthCalledWith(
-      2,
-      "/api/sandboxes",
-      expect.objectContaining({
-        params: {
-          query: expect.objectContaining({ cursor: "page-2", limit: 100 }),
-        },
-      })
-    );
-  });
+      expect(result.map((item) => item.id)).toEqual(["sandbox-1", "sandbox-2"]);
+      expect(get).toHaveBeenNthCalledWith(
+        2,
+        "/api/sandboxes",
+        expect.objectContaining({
+          params: {
+            query: expect.objectContaining({ cursor: "page-2", limit: 100 }),
+          },
+        })
+      );
+    }
+  );
 
   it("preserves private defaults across reconnect and fork and cleans owned forks", async () => {
     const p = archil();
