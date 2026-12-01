@@ -63,23 +63,23 @@ const copy = await client.create({ fromSnapshot: ref });
 
 ## Spec mapping
 
-| `SandboxSpec` field                                                                                | Upstash Box                                                                     |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `name`                                                                                             | box name (`Box.get` resolves ids and names)                                     |
-| `template`                                                                                         | runtime: `node`, `python`, `golang`, `ruby`, `rust` or their `-alpine` variants |
-| `fromSnapshot`                                                                                     | `Box.fromSnapshot`                                                              |
-| `env`, `secrets` (inline `value`)                                                                  | box `env`                                                                       |
-| `metadata`                                                                                         | labels, encoded as `key:value` (at most 5, 20 characters each)                  |
-| `resources`                                                                                        | smallest fitting size: `small` 2 vCPU/4 GB, `medium` 4/8, `large` 8/16          |
-| `network`                                                                                          | network policy; `inject` becomes `attachHeaders`                                |
-| `region`                                                                                           | must be `us-east-1`                                                             |
-| `idempotencyKey`                                                                                   | deterministic box name when `name` is omitted                                   |
-| `lifecycle.idleTimeoutMs` / `onIdle: "pause"`                                                      | ignored: Box pauses idle boxes itself                                           |
-| `lifecycle.maxAgeMs`, `onIdle: "destroy"`, volumes, GPUs, built templates, secrets without a value | rejected with a `Validation` error                                              |
+| `SandboxSpec` field                                                                                                                      | Upstash Box                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `name`                                                                                                                                   | box name (`Box.get` resolves ids and names)                                          |
+| `template`                                                                                                                               | runtime: `node`, `python`, `golang`, `ruby`, `rust` or their `-alpine` variants      |
+| `fromSnapshot`                                                                                                                           | `Box.fromSnapshot`                                                                   |
+| `env`, `secrets` (inline `value`)                                                                                                        | box `env`                                                                            |
+| `metadata`                                                                                                                               | labels, encoded as `key:value` (at most 5, 20 characters each)                       |
+| `resources`                                                                                                                              | smallest fitting size: `small` 2 vCPU/4 GB, `medium` 4/8, `large` 8/16               |
+| `network`                                                                                                                                | network policy; `inject` becomes `attachHeaders`                                     |
+| `region`                                                                                                                                 | must be `us-east-1`                                                                  |
+| `idempotencyKey`                                                                                                                         | deterministic box name when `name` is omitted                                        |
+| `lifecycle.onIdle: "pause"` or `"stop"`                                                                                                  | accepted: Box pauses idle boxes itself, keeping the disk (rejected with `keepAlive`) |
+| `lifecycle.maxAgeMs`, `idleTimeoutMs`, `autoResume: false`, `onIdle: "destroy"`, volumes, GPUs, built templates, secrets without a value | rejected with a `Validation` error                                                   |
 
 ## Lifecycle and states
 
-A box pauses itself when idle: the disk persists, running processes stop, and the next request (exec, file call or preview URL hit) wakes it. `sandbox.pause()` and `sandbox.resume()` do the same thing explicitly. Set `keepAlive: true` in the provider options to keep new boxes running (billed at a flat monthly rate by Upstash).
+A box pauses itself when idle: the disk persists, running processes stop, and the next request (exec, file call or preview URL hit) wakes it. `sandbox.pause()` and `sandbox.resume()` do the same thing explicitly. Set `keepAlive: true` in the provider options to keep new boxes running (billed at a flat monthly rate by Upstash). Keep-alive boxes can't be paused, so `pause()` and `resume()` throw a `Validation` error on them.
 
 | Box status        | `SandboxState` |
 | ----------------- | -------------- |
@@ -91,17 +91,28 @@ A box pauses itself when idle: the disk persists, running processes stop, and th
 
 ## Previews and browser auth
 
-`ports.expose(port)` creates a public URL, `https://<box-id>-<port>.preview.box.upstash.com`. With `{ visibility: "private" }` the URL requires a bearer token, and the preview carries `auth: { type: "header", headers: { Authorization: "Bearer <token>" } }`. Browsers can't send that header on a WebSocket, so `previewBrowserAuth` is `false`. Box returns the token only when the URL is created, so `ports.list()` lists public URLs only. `ports.unexpose(port)` deletes the URL.
+`ports.expose(port)` creates a public URL, `https://<box-id>-<port>.preview.box.upstash.com`. With `{ visibility: "private" }` the URL requires a bearer token, and the preview carries `auth: { type: "header", headers: { Authorization: "Bearer <token>" } }`. Browsers can't send that header on a WebSocket, so `previewBrowserAuth` is `false`. `ports.unexpose(port)` deletes the URL.
+
+A sandbox created with `previewVisibility: "private"` makes **every** `ports.expose()` private, since the core can't tell an omitted visibility from an explicit `"public"`.
+
+Box returns a bearer token only when the URL is created, and asking again issues a new token, which breaks anyone using the old one. So the adapter:
+
+- keeps the private previews a handle created, and returns them from `ports.list()` and repeat `expose()` calls without rotating the token;
+- leaves out of `ports.list()` any protected URL whose token the handle doesn't hold;
+- throws `Conflict` instead of rotating when asked to privately expose such a port (for example from `ports.fetch()` on a reconnected handle). Call `ports.unexpose(port)` first to issue a new token deliberately.
 
 ## SSH (experimental, opt-in)
 
 SSH is **off by default**: the `ssh` capability is `unsupported` and `sandbox.ssh` is `undefined`. Box SSH logs in with your **account API key as the password**, so the credentials grant access to your whole Box account, not just one box. Turn it on only when the caller owns the key:
 
 ```ts
-const provider = upstashBox({
-  apiKey: process.env.UPSTASH_BOX_API_KEY!,
-  experimentalSsh: true,
+const client = createSandboxClient({
+  provider: upstashBox({
+    apiKey: process.env.UPSTASH_BOX_API_KEY!,
+    experimentalSsh: true,
+  }),
 });
+const sandbox = await client.getOrCreate({ name: "agent-42" });
 const { command, password } = await sandbox.ssh!.create();
 // command: ssh <box-id>@us-east-1.box.upstash.com, password: your API key
 ```
@@ -110,24 +121,24 @@ To avoid sharing the key, add an SSH key in the Upstash Console and connect with
 
 ## Capabilities
 
-| Capability                                     |    Level    | Notes                                                            |
-| ---------------------------------------------- | :---------: | ---------------------------------------------------------------- |
-| `list`                                         |   native    | first metadata label filtered server-side, the rest client-side  |
-| `streaming` / `stdin`                          |   native    | live sessions, stdout and stderr kept separate                   |
-| `background` / `killProcess`                   |   native    | processes spawned from the same handle                           |
-| `pty`                                          |   native    | TTY live session; not reattachable                               |
-| `filesUpload`                                  |   native    | base64 file API, binary-safe                                     |
-| `codeInterpreter`                              |   native    | stateless `exec.code` for `python`, `js`, `ts`                   |
-| `exposePort` / `privatePreview`                |   native    | per-port public URLs; bearer-token auth                          |
-| `egressControl`                                |   native    | allow-all, deny-all, or domain/CIDR allow-list                   |
-| `ssh`                                          | unsupported | opt-in with `experimentalSsh: true`; the password is the API key |
-| `pause`                                        |   native    | disk kept, processes stopped                                     |
-| `snapshot`                                     |   native    | filesystem only; seeds new boxes, not restorable in place        |
-| `fork`                                         |  emulated   | snapshot, then boot N boxes from it                              |
-| `stop` / `setTimeout`                          | unsupported | use `pause`                                                      |
-| `filesWatch` / `statefulKernel`                | unsupported |                                                                  |
-| `templateBuild` / `volumes` / `gpu` / `region` | unsupported | fixed runtimes in `us-east-1`                                    |
-| `proxiedFetch` / `metrics` / `secretsVault`    | unsupported |                                                                  |
+| Capability                                     |    Level    | Notes                                                                             |
+| ---------------------------------------------- | :---------: | --------------------------------------------------------------------------------- |
+| `list`                                         |   native    | first metadata label filtered server-side, the rest client-side                   |
+| `streaming` / `stdin`                          |   native    | live sessions, stdout and stderr kept separate                                    |
+| `background` / `killProcess`                   |   native    | processes spawned from the same handle                                            |
+| `pty`                                          |   native    | TTY live session; not reattachable                                                |
+| `filesUpload`                                  |   native    | base64 file API, binary-safe                                                      |
+| `codeInterpreter`                              |   native    | stateless `exec.code` for `python`, `js`, `ts`                                    |
+| `exposePort` / `privatePreview`                |   native    | per-port public URLs; bearer-token auth                                           |
+| `egressControl`                                |   native    | allow-all, deny-all, or domain/CIDR allow-list                                    |
+| `ssh`                                          | unsupported | opt-in with `experimentalSsh: true`; the password is the API key                  |
+| `pause`                                        |   native    | disk kept, processes stopped                                                      |
+| `snapshot`                                     |   native    | filesystem only; seeds new boxes, not restorable in place                         |
+| `fork`                                         |  emulated   | snapshot, boot N boxes with the source's network policy, then delete the snapshot |
+| `stop` / `setTimeout`                          | unsupported | use `pause`                                                                       |
+| `filesWatch` / `statefulKernel`                | unsupported |                                                                                   |
+| `templateBuild` / `volumes` / `gpu` / `region` | unsupported | fixed runtimes in `us-east-1`                                                     |
+| `proxiedFetch` / `metrics` / `secretsVault`    | unsupported |                                                                                   |
 
 Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause: false`, `preservesDiskOnStop: true`, `previewModel: "subdomain"`, `previewBrowserAuth: false`, `templateSources: []`.
 
@@ -140,3 +151,5 @@ Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause
 - Pausing (manual or idle) stops running processes, including PTYs and background commands.
 - `snapshots.restore()` is not available; boot a new box with `fromSnapshot` instead.
 - `setEgressPolicy` cannot change injected headers after creation.
+- `fork()` copies the filesystem and the network policy, but not box-level `env` or injected headers (Box never returns them). If any child fails to boot, the others are deleted and the fork throws.
+- A command whose `signal` is already aborted is never started.

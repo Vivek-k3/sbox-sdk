@@ -86,12 +86,24 @@ const state = {
   apiKeys: [] as (string | undefined)[],
   boxes: new Map<string, BoxRecord>(),
   calls: [] as Call[],
+  /** `Box.fromSnapshot` call indexes (0-based) to fail, and how late. */
+  failBoots: [] as number[],
+  failDelayMs: 0,
+  boots: 0,
+  names: new Set<string>(),
+  /** Drop the next TTY session's socket without an exit frame. */
+  dropNextPty: false,
   seq: 0,
   snapshots: new Map<string, SnapRecord>(),
   reset() {
     this.apiKeys = [];
     this.boxes.clear();
     this.calls = [];
+    this.failBoots = [];
+    this.failDelayMs = 0;
+    this.boots = 0;
+    this.names.clear();
+    this.dropNextPty = false;
     this.snapshots.clear();
   },
 };
@@ -182,6 +194,10 @@ async function openSession(
       }
     })();
     void pty.wait().then((code) => settle(code));
+    if (state.dropNextPty) {
+      state.dropNextPty = false;
+      setTimeout(() => settle(-1), 5);
+    }
     return {
       close: () => settle(-1),
       endStdin: () => undefined,
@@ -352,7 +368,19 @@ class FakeBox {
     if (method !== "GET" || path !== `/v2/box/${this.id}`) {
       throw new FakeBoxError(`unexpected ${method} ${path}`, 404);
     }
-    return { ...lookup(this.id).data } as T;
+    const r = lookup(this.id);
+    const n = r.network;
+    // The API reports the live policy in snake_case.
+    const network_policy: BoxData["network_policy"] =
+      n.mode === "custom"
+        ? {
+            allowed_cidrs: n.allowedCidrs,
+            allowed_domains: n.allowedDomains,
+            denied_cidrs: n.deniedCidrs,
+            mode: "custom",
+          }
+        : { mode: n.mode };
+    return { ...r.data, network_policy } as T;
   }
 
   async getPublicURL(
@@ -400,6 +428,9 @@ class FakeBox {
     }
     await this.#r.mem.destroy(memCtx());
     state.boxes.delete(this.id);
+    if (this.#r.data.name) {
+      state.names.delete(this.#r.data.name);
+    }
   }
 
   async updateNetworkPolicy(policy: NetworkPolicy) {
@@ -448,6 +479,10 @@ class FakeBox {
   ): Promise<FakeBox> {
     requireKey(config);
     record("Box.fromSnapshot", { config, snapshotId });
+    if (state.failBoots.includes(state.boots++)) {
+      await new Promise((res) => setTimeout(res, state.failDelayMs));
+      throw new FakeBoxError("no capacity", 503);
+    }
     const snap = state.snapshots.get(snapshotId);
     if (!snap) {
       throw new FakeBoxError(`snapshot ${snapshotId} not found`, 404);
@@ -456,6 +491,13 @@ class FakeBox {
   }
 
   static async #make(config: BoxConfig, snap?: SnapRecord): Promise<FakeBox> {
+    // Names are unique server-side; reserve before any await, like a DB would.
+    if (config.name) {
+      if (state.names.has(config.name)) {
+        throw new FakeBoxError(`box name ${config.name} already in use`, 400);
+      }
+      state.names.add(config.name);
+    }
     if (config.labels && config.labels.length > 5) {
       throw new FakeBoxError("at most 5 labels", 400);
     }
@@ -602,6 +644,14 @@ describe("upstash-box mapping", () => {
     // Keys that would be ambiguous are always hashed.
     expect(labelFor("a:b", "c")).toMatch(/^h:/);
     expect(labelFor("h", "0123456789abcdef")).toMatch(/^h:/);
+    // Key/value framing is unambiguous.
+    expect(labelFor("a", "b\u0000c")).not.toBe(labelFor("a\u0000b", "c"));
+    // Keys that collide with Object.prototype stay own entries.
+    const proto = decodeLabels(["__proto__:x"]);
+    expect(Object.keys(proto)).toEqual(["__proto__"]);
+    expect(Object.getOwnPropertyDescriptor(proto, "__proto__")?.value).toBe(
+      "x"
+    );
 
     const meta = { "sbox-conformance": "abcdef123456", team: "core" };
     const labels = encodeLabels(meta);
@@ -742,8 +792,15 @@ describe("upstash-box mapping", () => {
       } as Parameters<typeof toBoxConfig>[0],
       /no custom images/
     );
+    bad({ lifecycle: { idleTimeoutMs: 1000 } }, /own idle timeout/);
+    bad({ lifecycle: { autoResume: false } }, /autoResume/);
+    expect(() =>
+      toBoxConfig({ lifecycle: { onIdle: "pause" } }, { keepAlive: true })
+    ).toThrow(/keep-alive/);
     expect(toBoxConfig({ region: "us-east-1" }, {})).toEqual({});
     expect(toBoxConfig({ lifecycle: { onIdle: "pause" } }, {})).toEqual({});
+    // Box's idle pause keeps the disk, which is what "stop" asks for.
+    expect(toBoxConfig({ lifecycle: { onIdle: "stop" } }, {})).toEqual({});
   });
 
   it("maps code languages", () => {
@@ -838,11 +895,47 @@ describe("upstash-box provider", () => {
       headers: { Authorization: "Bearer tok-3001" },
       type: "header",
     });
-    // Tokens can't be re-read, so private URLs are not listed.
-    expect((await h.listPorts!(ctx())).map((p) => p.port)).toEqual([3000]);
+    // This handle holds the token, so its private URL is listed with auth.
+    expect(await h.listPorts!(ctx())).toEqual([pub, priv]);
+    // Re-exposing reuses the token instead of rotating it.
+    expect(await h.exposePort!(3001, { private: true }, ctx())).toBe(priv);
+    expect(callsOf("getPublicURL")).toHaveLength(2);
     await h.unexposePort!(3000, ctx());
     expect(callsOf("deletePublicURL")).toEqual([3000]);
-    expect(await h.listPorts!(ctx())).toEqual([]);
+    expect((await h.listPorts!(ctx())).map((p) => p.port)).toEqual([3001]);
+  });
+
+  it("never silently rotates a private URL it doesn't hold the token for", async () => {
+    const p = upstashBox({ apiKey: "k" });
+    const owner = await p.create({}, ctx());
+    await owner.exposePort!(3001, { private: true }, ctx());
+    const other = await p.connect(owner.id, ctx());
+    // Hidden from the other handle (no token), so ports.fetch would re-expose.
+    expect(await other.listPorts!(ctx())).toEqual([]);
+    await expect(
+      Promise.resolve(other.exposePort!(3001, { private: true }, ctx()))
+    ).rejects.toMatchObject({ code: "Conflict" });
+    expect(callsOf("getPublicURL")).toHaveLength(1);
+    // After an explicit unexpose a new token can be issued.
+    await other.unexposePort!(3001, ctx());
+    const fresh = await other.exposePort!(3001, { private: true }, ctx());
+    expect(fresh.auth?.type).toBe("header");
+  });
+
+  it("keeps previews private when the sandbox was created private", async () => {
+    const client = createSandboxClient({
+      provider: upstashBox({ apiKey: "k" }),
+    });
+    const priv = await client.create({ previewVisibility: "private" });
+    const p = await priv.ports!.expose(3000);
+    expect(p.auth?.type).toBe("header");
+    expect(callsOf("getPublicURL").at(-1)).toMatchObject({
+      o: { bearerToken: true },
+    });
+    const pub = await client.create({ previewVisibility: "public" });
+    expect((await pub.ports!.expose(3000)).auth?.type).toBe("public");
+    const plain = await client.create();
+    expect((await plain.ports!.expose(3000)).auth?.type).toBe("public");
   });
 
   it("keeps SSH off unless experimentalSsh is set", async () => {
@@ -1017,5 +1110,98 @@ describe("upstash-box provider", () => {
         )
       )
     ).rejects.toThrow(/at creation only/);
+  });
+
+  it("never starts a command whose signal is already aborted", async () => {
+    const h = await upstashBox({ apiKey: "k" }).create({}, ctx());
+    const ac = new AbortController();
+    ac.abort();
+    const ex = h.exec("touch /tmp/side-effect", { signal: ac.signal }, ctx());
+    await expect(
+      (async () => {
+        for await (const _ev of ex) {
+          // drain
+        }
+      })()
+    ).rejects.toMatchObject({ aborted: true });
+    expect(callsOf("exec.session")).toEqual([]);
+  });
+
+  it("drops its abort listener once a command finishes", async () => {
+    const h = await upstashBox({ apiKey: "k" }).create({}, ctx());
+    const ac = new AbortController();
+    const removed = vi.spyOn(ac.signal, "removeEventListener");
+    for await (const _ev of h.exec("echo hi", { signal: ac.signal }, ctx())) {
+      // drain
+    }
+    expect(removed).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
+
+  it("reports a dropped terminal as an error, a killed one as 137", async () => {
+    const h = await upstashBox({ apiKey: "k" }).create({}, ctx());
+    state.dropNextPty = true;
+    const dropped = await h.createPty!({}, ctx());
+    await expect(dropped.wait()).rejects.toMatchObject({ code: "Provider" });
+    const killed = await h.createPty!({}, ctx());
+    await killed.kill();
+    expect(await killed.wait()).toBe(137);
+  });
+
+  it("forks with the source egress policy and cleans up its snapshot", async () => {
+    const p = upstashBox({ apiKey: "k" });
+    const h = await p.create({ network: { mode: "block-all" } }, ctx());
+    const kids = await h.fork!(2, ctx());
+    expect(kids).toHaveLength(2);
+    for (const call of callsOf("Box.fromSnapshot")) {
+      expect(call).toMatchObject({
+        config: { networkPolicy: { mode: "deny-all" } },
+      });
+    }
+    expect(callsOf("deleteSnapshot")).toHaveLength(1);
+    expect(state.snapshots.size).toBe(0);
+  });
+
+  it.each([
+    ["fails before the others boot", 0, 0],
+    ["fails after the others booted", 2, 30],
+  ])("destroys booted children when a fork boot %s", async (_l, idx, delay) => {
+    const h = await upstashBox({ apiKey: "k" }).create({}, ctx());
+    state.failBoots = [idx];
+    state.failDelayMs = delay;
+    await expect(Promise.resolve(h.fork!(3, ctx()))).rejects.toMatchObject({
+      code: "Provider",
+    });
+    // Only the parent survives; the snapshot is gone too.
+    expect([...state.boxes.keys()]).toEqual([h.id]);
+    expect(state.snapshots.size).toBe(0);
+  });
+
+  it("refuses to pause or resume keep-alive boxes", async () => {
+    const keep = await upstashBox({ apiKey: "k", keepAlive: true }).create(
+      {},
+      ctx()
+    );
+    await expect(Promise.resolve(keep.pause!(ctx()))).rejects.toThrow(
+      /keep-alive/
+    );
+    await expect(Promise.resolve(keep.resume!(ctx()))).rejects.toThrow(
+      /keep-alive/
+    );
+    expect(callsOf("pause")).toEqual([]);
+  });
+
+  it("converges when two creates race for the same derived name", async () => {
+    const p = upstashBox({ apiKey: "k" });
+    const [a, b] = await Promise.all([
+      p.create({}, ctx({ idempotencyKey: "race" })),
+      p.create({}, ctx({ idempotencyKey: "race" })),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(state.boxes.size).toBe(1);
+    const [c, d] = await Promise.all([
+      p.getOrCreate!({ name: "shared" }, ctx()),
+      p.getOrCreate!({ name: "shared" }, ctx()),
+    ]);
+    expect(c.id).toBe(d.id);
   });
 });

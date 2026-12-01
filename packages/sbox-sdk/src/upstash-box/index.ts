@@ -228,7 +228,7 @@ export function mapUpstashBoxError(err: unknown): SandboxError | undefined {
   if (status === 404) {
     return new SandboxError("NotFound", err.message, withStatus);
   }
-  if (status === 409) {
+  if (status === 409 || /already (?:in use|exists)/i.test(err.message)) {
     return new SandboxError("Conflict", err.message, withStatus);
   }
   if (status === 402 || status === 429) {
@@ -317,7 +317,7 @@ export function labelFor(key: string, value: string): string {
   if (key !== "h" && !key.includes(":") && LABEL_RE.test(verbatim)) {
     return verbatim;
   }
-  return `${HASHED_PREFIX}${fnv1a64(`${key}\u0000${value}`)}`;
+  return `${HASHED_PREFIX}${fnv1a64(JSON.stringify([key, value]))}`;
 }
 
 /** Metadata → Box labels. Throws past Box's five-label limit. */
@@ -340,6 +340,15 @@ export function decodeLabels(
   known?: Record<string, string>
 ): Record<string, string> {
   const out: Record<string, string> = {};
+  // defineProperty, so keys like `__proto__` become own entries.
+  const put = (k: string, v: string): void => {
+    Object.defineProperty(out, k, {
+      configurable: true,
+      enumerable: true,
+      value: v,
+      writable: true,
+    });
+  };
   const set = new Set(labels ?? []);
   for (const label of set) {
     if (HASHED_RE.test(label)) {
@@ -347,14 +356,14 @@ export function decodeLabels(
     }
     const i = label.indexOf(":");
     if (i === -1) {
-      out[label] = "";
+      put(label, "");
     } else {
-      out[label.slice(0, i)] = label.slice(i + 1);
+      put(label.slice(0, i), label.slice(i + 1));
     }
   }
   for (const [k, v] of Object.entries(known ?? {})) {
     if (set.has(labelFor(k, v))) {
-      out[k] = v;
+      put(k, v);
     }
   }
   return out;
@@ -487,9 +496,27 @@ export function toBoxConfig(
       "Upstash Box has no max-age; boxes pause when idle and persist until destroyed"
     );
   }
-  if ((spec.lifecycle?.onIdle ?? spec.onIdle) === "destroy") {
+  const onIdle = spec.lifecycle?.onIdle ?? spec.onIdle;
+  if (onIdle === "destroy") {
     throw validation(
       "Upstash Box pauses idle boxes; it cannot destroy them on idle"
+    );
+  }
+  if (spec.lifecycle?.idleTimeoutMs !== undefined) {
+    throw validation(
+      "Upstash Box sets its own idle timeout; lifecycle.idleTimeoutMs cannot be applied"
+    );
+  }
+  if (spec.lifecycle?.autoResume === false) {
+    throw validation(
+      "Upstash Box always wakes a paused box on the next request; autoResume: false cannot be applied"
+    );
+  }
+  // "pause" and "stop" both match Box's idle pause (disk kept, processes
+  // stopped), unless keep-alive turns idle pausing off.
+  if (opts.keepAlive && onIdle !== undefined) {
+    throw validation(
+      `keep-alive boxes never pause when idle; remove lifecycle.onIdle ("${onIdle}") or keepAlive`
     );
   }
   let runtime = opts.runtime;
@@ -641,6 +668,44 @@ function envList(
   return Object.entries(env).map(([k, v]) => `${k}=${v}`);
 }
 
+/** A command whose signal was aborted before launch: it never runs. */
+function abortedProcess(id: string): DriverProcess {
+  const q = new AsyncQueue<OutputEvent>();
+  q.fail(
+    new SandboxError("Provider", "command aborted before it started", {
+      aborted: true,
+      provider: PROVIDER,
+      retryable: false,
+    })
+  );
+  return {
+    [Symbol.asyncIterator]: () => q.iterator(),
+    id,
+    async kill() {
+      // nothing is running
+    },
+    pid: Promise.resolve(id),
+  };
+}
+
+/** `BoxData.network_policy` (wire shape) → SDK `NetworkPolicy`. */
+export function fromDataPolicy(
+  p: BoxData["network_policy"] | undefined
+): NetworkPolicy {
+  if (!p || p.mode === "allow-all") {
+    return { mode: "allow-all" };
+  }
+  if (p.mode === "deny-all") {
+    return { mode: "deny-all" };
+  }
+  return {
+    mode: "custom",
+    ...(p.allowed_domains?.length ? { allowedDomains: p.allowed_domains } : {}),
+    ...(p.allowed_cidrs?.length ? { allowedCidrs: p.allowed_cidrs } : {}),
+    ...(p.denied_cidrs?.length ? { deniedCidrs: p.denied_cidrs } : {}),
+  };
+}
+
 /** Bridge a Box live session into the core's DriverExec event stream. */
 function bridgeSession(
   box: Box,
@@ -748,6 +813,23 @@ function bridgeSession(
   };
 }
 
+interface HandleInit {
+  name?: string;
+  /** Metadata this process created the box with (decodes hashed labels). */
+  metadata?: Record<string, string>;
+  /** Creation-time preview default; "private" makes every expose private. */
+  previewVisibility?: "public" | "private";
+}
+
+function handleInit(spec: ResolvedSandboxSpec): HandleInit {
+  return {
+    ...(spec.metadata ? { metadata: spec.metadata } : {}),
+    ...(spec.previewVisibility
+      ? { previewVisibility: spec.previewVisibility }
+      : {}),
+  };
+}
+
 // --------------------------------------------------------------------------
 // provider
 // --------------------------------------------------------------------------
@@ -781,12 +863,13 @@ export function upstashBox(
 
     const makeHandle = (
       box: Box,
-      name?: string,
-      /** Metadata this process created the box with (decodes hashed labels). */
-      knownMetadata?: Record<string, string>
+      init: HandleInit = {}
     ): DriverHandle<UpstashBoxRaw> => {
+      const { name, metadata: knownMetadata, previewVisibility } = init;
       let counter = 0;
       const procs = new Map<string, { exec: DriverExec; cmd: string }>();
+      /** Private previews this handle created: Box returns a token only once. */
+      const privatePreviews = new Map<number, Preview>();
 
       const startCommand = (
         cmd: string,
@@ -799,6 +882,10 @@ export function upstashBox(
             "Upstash Box runs commands as the box user; prefix 'sudo' instead of setting exec user"
           );
         }
+        if (execOpts.signal?.aborted) {
+          return abortedProcess(id);
+        }
+        let detach = (): void => undefined;
         const bridge = bridgeSession(
           box,
           {
@@ -807,7 +894,10 @@ export function upstashBox(
             ...(execOpts.env ? { env: execOpts.env } : {}),
           },
           id,
-          () => procs.delete(id)
+          () => {
+            procs.delete(id);
+            detach();
+          }
         );
         if (track) {
           procs.set(id, { cmd, exec: bridge });
@@ -815,24 +905,35 @@ export function upstashBox(
         bridge.ready.catch(() => {
           /* surfaced through the event stream */
         });
-        if (execOpts.signal) {
+        const { signal } = execOpts;
+        if (signal) {
           const onAbort = (): void => void bridge.kill("KILL");
-          if (execOpts.signal.aborted) {
-            onAbort();
-          } else {
-            execOpts.signal.addEventListener("abort", onAbort, { once: true });
-          }
+          signal.addEventListener("abort", onAbort, { once: true });
+          // A long-lived signal must not keep finished commands alive.
+          detach = () => signal.removeEventListener("abort", onAbort);
         }
         return { ...bridge, id };
       };
 
-      const bootFromSnapshot = async (snapshotId: string): Promise<Box> => {
+      const bootFromSnapshot = async (
+        snapshotId: string,
+        networkPolicy: NetworkPolicy
+      ): Promise<Box> => {
         const { Box: BoxCtor } = await loadBox();
         return BoxCtor.fromSnapshot(snapshotId, {
           ...conn,
+          networkPolicy,
           size: box.size,
           ...(box.keepAlive ? { keepAlive: true } : {}),
         });
+      };
+
+      const assertPausable = (): void => {
+        if (box.keepAlive) {
+          throw validation(
+            "keep-alive boxes cannot be paused or resumed on Upstash Box"
+          );
+        }
       };
 
       const takeSnapshot = async (name?: string): Promise<Snapshot> =>
@@ -861,13 +962,31 @@ export function upstashBox(
             ...(popts.rows ? { rows: popts.rows } : {}),
             onStdout: (chunk) => out.push(new Uint8Array(chunk)),
           });
+          let killed = false;
           const exited = session.wait().then((code) => {
-            out.close();
-            return code < 0 ? 137 : code;
+            if (code >= 0) {
+              out.close();
+              return code;
+            }
+            if (killed) {
+              out.close();
+              return 137;
+            }
+            const error = new SandboxError(
+              "Provider",
+              "Upstash Box terminal disconnected without an exit code",
+              { provider: PROVIDER, retryable: true }
+            );
+            out.fail(error);
+            throw error;
+          });
+          exited.catch(() => {
+            /* surfaced through output and wait() */
           });
           return {
             id: ptyId,
             async kill() {
+              killed = true;
               session.kill("KILL");
               session.close();
             },
@@ -914,34 +1033,82 @@ export function upstashBox(
           port: number,
           eopts: { private?: boolean }
         ): Promise<Preview> {
+          // A sandbox created private stays private: the core can't tell an
+          // omitted visibility from an explicit "public".
+          const isPrivate = eopts.private || previewVisibility === "private";
+          if (isPrivate) {
+            const cached = privatePreviews.get(port);
+            if (cached) {
+              return cached;
+            }
+            // Re-requesting a token rotates it and breaks whoever holds the
+            // old one, so never do that implicitly.
+            const { publicURLs } = await box.listPublicURLs();
+            if (
+              publicURLs.some(
+                (p) => p.port === port && (p.bearer_token || p.basic_auth)
+              )
+            ) {
+              throw new SandboxError(
+                "Conflict",
+                `port ${port} already has a protected URL whose token this handle doesn't hold; unexpose it first to issue a new one`,
+                { provider: PROVIDER }
+              );
+            }
+          }
           const pub = await box.getPublicURL(port, {
-            ...(eopts.private ? { bearerToken: true } : {}),
+            ...(isPrivate ? { bearerToken: true } : {}),
           });
-          if (eopts.private && !pub.token) {
+          if (isPrivate && !pub.token) {
             throw new SandboxError(
               "Provider",
               `Upstash Box returned no bearer token for private port ${port}`,
               { provider: PROVIDER }
             );
           }
-          return {
-            auth:
-              eopts.private && pub.token
-                ? {
-                    headers: { Authorization: `Bearer ${pub.token}` },
-                    type: "header",
-                  }
-                : { type: "public" },
-            port: pub.port,
-            url: pub.url,
-          };
+          if (isPrivate && pub.token) {
+            const preview: Preview = {
+              auth: {
+                headers: { Authorization: `Bearer ${pub.token}` },
+                type: "header",
+              },
+              port: pub.port,
+              url: pub.url,
+            };
+            privatePreviews.set(port, preview);
+            return preview;
+          }
+          return { auth: { type: "public" }, port: pub.port, url: pub.url };
         },
         async fork(count: number): Promise<DriverHandle<UpstashBoxRaw>[]> {
-          const snap = await takeSnapshot();
-          const boxes = await Promise.all(
-            Array.from({ length: count }, () => bootFromSnapshot(snap.id))
+          // Snapshots don't carry the network policy: read it fresh and fail
+          // the fork rather than boot children with open egress.
+          const networkPolicy = fromDataPolicy(
+            (await fetchData(box)).network_policy
           );
-          return boxes.map((b) => makeHandle(b));
+          const snap = await takeSnapshot();
+          const settled = await Promise.allSettled(
+            Array.from({ length: count }, () =>
+              bootFromSnapshot(snap.id, networkPolicy)
+            )
+          );
+          // The snapshot was only a vehicle for the fork.
+          await box.deleteSnapshot(snap.id).catch(() => undefined);
+          const failed = settled.find((r) => r.status === "rejected");
+          if (failed) {
+            // Don't leak children the caller will never get handles for.
+            await Promise.allSettled(
+              settled.map((r) =>
+                r.status === "fulfilled" ? r.value.delete() : undefined
+              )
+            );
+            throw wrap(failed.reason);
+          }
+          return settled.map((r) =>
+            makeHandle((r as PromiseFulfilledResult<Box>).value, {
+              ...(previewVisibility ? { previewVisibility } : {}),
+            })
+          );
         },
         async getInfo() {
           return toInfo(await fetchData(box), box, knownMetadata);
@@ -968,14 +1135,20 @@ export function upstashBox(
         },
         async listPorts(): Promise<Preview[]> {
           const { publicURLs } = await box.listPublicURLs();
-          // Bearer tokens are only returned when a URL is created.
-          return publicURLs
-            .filter((p) => !p.bearer_token && !p.basic_auth)
-            .map((p) => ({
-              auth: { type: "public" },
-              port: p.port,
-              url: p.url,
-            }));
+          // Box returns a bearer token only when a URL is created, so list a
+          // protected URL only when this handle created it (and holds it).
+          const out: Preview[] = [];
+          for (const p of publicURLs) {
+            if (!p.bearer_token && !p.basic_auth) {
+              out.push({ auth: { type: "public" }, port: p.port, url: p.url });
+            } else {
+              const mine = privatePreviews.get(p.port);
+              if (mine) {
+                out.push(mine);
+              }
+            }
+          }
+          return out;
         },
         async listProcesses(): Promise<ProcessInfo[]> {
           return [...procs.entries()].map(([id, p]) => ({ cmd: p.cmd, id }));
@@ -991,6 +1164,7 @@ export function upstashBox(
         },
         ...(name ? { name } : {}),
         async pause() {
+          assertPausable();
           await box.pause();
         },
         raw: box,
@@ -1012,6 +1186,7 @@ export function upstashBox(
           await box.files.rename(from, to);
         },
         async resume() {
+          assertPausable();
           await box.resume();
         },
         async runCode(code, ropts): Promise<CodeExecution> {
@@ -1080,6 +1255,7 @@ export function upstashBox(
           };
         },
         async unexposePort(port: number) {
+          privatePreviews.delete(port);
           try {
             await box.deletePublicURL(port);
           } catch (error) {
@@ -1127,6 +1303,32 @@ export function upstashBox(
       }
     };
 
+    /**
+     * The box named `name`, created from `spec` if absent. Box names are
+     * unique, so a concurrent caller that loses the create race gets a
+     * Conflict and converges on the winner's box.
+     */
+    const findOrCreate = async (
+      spec: ResolvedSandboxSpec,
+      name: string
+    ): Promise<Box> => {
+      const existing = await findBox(name);
+      if (existing) {
+        return existing;
+      }
+      try {
+        return await createBox(spec, name);
+      } catch (error) {
+        if (wrap(error).code === "Conflict") {
+          const winner = await findBox(name);
+          if (winner) {
+            return winner;
+          }
+        }
+        throw error;
+      }
+    };
+
     const createBox = async (
       spec: ResolvedSandboxSpec,
       name: string | undefined
@@ -1154,28 +1356,25 @@ export function upstashBox(
       async create(spec: ResolvedSandboxSpec, ctx: CallContext) {
         // Validate before any network call so bad specs fail fast.
         toBoxConfig(spec, opts);
+        const init = handleInit(spec);
         if (spec.name || !ctx.idempotencyKey) {
           const box = await createBox(spec, spec.name);
-          return makeHandle(box, spec.name, spec.metadata);
+          return makeHandle(box, {
+            ...init,
+            ...(spec.name ? { name: spec.name } : {}),
+          });
         }
         // A retry of the same create reuses the box the first attempt made.
         const derived = await nameFromKey(ctx.idempotencyKey);
-        const existing = await findBox(derived);
-        return makeHandle(
-          existing ?? (await createBox(spec, derived)),
-          undefined,
-          spec.metadata
-        );
+        return makeHandle(await findOrCreate(spec, derived), init);
       },
       flags: UPSTASH_BOX_FLAGS,
       async getOrCreate(spec, _ctx) {
         toBoxConfig(spec, opts);
-        const existing = await findBox(spec.name);
-        return makeHandle(
-          existing ?? (await createBox(spec, spec.name)),
-          spec.name,
-          existing ? undefined : spec.metadata
-        );
+        return makeHandle(await findOrCreate(spec, spec.name), {
+          ...handleInit(spec),
+          name: spec.name,
+        });
       },
       async *list(filter: ListFilter | undefined, _ctx: CallContext) {
         const { Box: BoxCtor } = await loadBox();
