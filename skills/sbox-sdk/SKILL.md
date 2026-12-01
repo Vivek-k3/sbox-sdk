@@ -3,7 +3,7 @@ name: sbox-sdk
 description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
-  Together, Upstash Box, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
+  Together, Upstash Box, Luxor, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
   Docker, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
   files, executing code, building templates from a Dockerfile, exposing ports
@@ -40,7 +40,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Luxor → `@luxorai/sandbox` (Node 22+), Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
@@ -167,3 +167,16 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+## Luxor Agent Cloud
+
+Import `luxor` from `sbox-sdk/luxor`. Install `@luxorai/sandbox` 1.7.x and use Node 22+.
+The SDK reads `LUXOR_API_KEY` or `LUXOR_AUTH_TOKEN`, with legacy `TENKI_*` fallbacks.
+Use `client.verify()` for a non-creating identity check. Previews are public only;
+`dial()` and SSH raw transports do not supply unified browser auth or SSH credentials.
+Templates accept Luxor registry images or snapshots, not arbitrary OCI images or Dockerfiles.
+Egress allowlists apply at creation; mutable egress policy and automatic header injection are unsupported. Luxor requires guest `secrets://` placeholders, so its credential rules do not map to unified `network.inject`.
+The default fixed lifetime is 30 minutes and commands do not extend it. `maxAgeMs` and
+`setTimeout()` accept up to 24 hours. Idle timeouts and auto-resume are unsupported.
+Pause and snapshots preserve memory and disk; snapshots restore into new sessions.
+Fork is limited to 1..10 children and cannot be used with attached volumes.

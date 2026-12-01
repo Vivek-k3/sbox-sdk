@@ -623,6 +623,43 @@
     },
     "name": "upstash-box"
   },
+  "luxor": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "unsupported",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "templateSources": ["image", "snapshot"]
+    },
+    "name": "luxor"
+  },
   "blaxel": {
     "caps": {
       "background": "native",

@@ -65,6 +65,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://www.freestyle.sh", label: "Website" },
     { href: "https://www.freestyle.sh/docs", label: "Docs" },
   ],
+  luxor: [
+    { href: "https://luxor.ai", label: "Website" },
+    { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
+    { href: "https://github.com/LuxorLabs/tenki-sdk-es", label: "GitHub" },
+  ],
   modal: [
     { href: "https://modal.com", label: "Website" },
     { href: "https://modal.com/docs", label: "Docs" },

@@ -206,6 +206,11 @@ const META: [id: string, name: string, note: string][] = [
     "CodeSandbox successor: Dockerfile snapshots, hibernate/resume.",
   ],
   [
+    "luxor",
+    "Luxor Agent Cloud",
+    "Linux microVMs with memory snapshots, fork, volumes and public previews.",
+  ],
+  [
     "upstash-box",
     "Upstash Box",
     "Persistent containers that pause when idle; previews and snapshots.",

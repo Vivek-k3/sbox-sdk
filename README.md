@@ -100,29 +100,30 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 
 ## Providers
 
-| Provider       | Import                 | Peer SDK                          | Templates  | Browser-safe private previews |
-| -------------- | ---------------------- | --------------------------------- | ---------- | ----------------------------- |
-| Docker (local) | `sbox-sdk/docker`      | _none (Engine API)_               | ✅         | n/a (localhost)               |
-| E2B            | `sbox-sdk/e2b`         | `@e2b/code-interpreter`           | ✅         | ❌ (header token)             |
-| Daytona        | `sbox-sdk/daytona`     | `@daytona/sdk`                    | ✅         | ✅                            |
-| Vercel         | `sbox-sdk/vercel`      | `@vercel/sandbox`                 | ❌         | ❌ (public only)              |
-| Modal          | `sbox-sdk/modal`       | `modal`                           | ✅         | ✅                            |
-| Tensorlake     | `sbox-sdk/tensorlake`  | _none_ (`tensorlake` for builds)  | ✅         | ❌ (header token)             |
-| Superserve     | `sbox-sdk/superserve`  | `@superserve/sdk`                 | ✅         | ✅                            |
-| Fly Sprites    | `sbox-sdk/sprites`     | `@fly/sprites`                    | ❌         | ❌                            |
-| Freestyle      | `sbox-sdk/freestyle`   | `freestyle`                       | ✅         | ❌                            |
-| Together       | `sbox-sdk/together`    | `together-sandbox`                | ✅         | n/a                           |
-| Upstash Box    | `sbox-sdk/upstash-box` | `@upstash/box`                    | ❌         | ❌ (header token)             |
-| Blaxel         | `sbox-sdk/blaxel`      | `@blaxel/core`                    | ✅         | ✅                            |
-| Beam           | `sbox-sdk/beam`        | `@beamcloud/beam-js`              | ✅         | n/a                           |
-| Railway        | `sbox-sdk/railway`     | `railway`                         | ❌         | n/a                           |
-| Northflank     | `sbox-sdk/northflank`  | `@northflank/js-client`           | ✅ (image) | ❌                            |
-| Fly Machines   | `sbox-sdk/fly`         | _none (REST)_                     | ❌         | n/a                           |
-| AWS Lambda     | `sbox-sdk/aws-lambda`  | `@aws-sdk/client-lambda-microvms` | ✅         | ❌                            |
-| Morph ⚠️       | `sbox-sdk/morph`       | `morphcloud`                      | ✅         | ❌                            |
-| Cloudflare ⛔  | `sbox-sdk/cloudflare`  | `@cloudflare/sandbox` ~0.12       | ❌         | n/a                           |
-| CodeSandbox ⛔ | `sbox-sdk/codesandbox` | `@codesandbox/sdk`                | ❌         | ❌                            |
-| Runloop ⛔     | `sbox-sdk/runloop`     | `@runloop/api-client`             | ❌         | n/a                           |
+| Provider       | Import                 | Peer SDK                          | Templates                 | Browser-safe private previews |
+| -------------- | ---------------------- | --------------------------------- | ------------------------- | ----------------------------- |
+| Docker (local) | `sbox-sdk/docker`      | _none (Engine API)_               | ✅                        | n/a (localhost)               |
+| E2B            | `sbox-sdk/e2b`         | `@e2b/code-interpreter`           | ✅                        | ❌ (header token)             |
+| Daytona        | `sbox-sdk/daytona`     | `@daytona/sdk`                    | ✅                        | ✅                            |
+| Vercel         | `sbox-sdk/vercel`      | `@vercel/sandbox`                 | ❌                        | ❌ (public only)              |
+| Modal          | `sbox-sdk/modal`       | `modal`                           | ✅                        | ✅                            |
+| Tensorlake     | `sbox-sdk/tensorlake`  | _none_ (`tensorlake` for builds)  | ✅                        | ❌ (header token)             |
+| Superserve     | `sbox-sdk/superserve`  | `@superserve/sdk`                 | ✅                        | ✅                            |
+| Fly Sprites    | `sbox-sdk/sprites`     | `@fly/sprites`                    | ❌                        | ❌                            |
+| Freestyle      | `sbox-sdk/freestyle`   | `freestyle`                       | ✅                        | ❌                            |
+| Together       | `sbox-sdk/together`    | `together-sandbox`                | ✅                        | n/a                           |
+| Luxor          | `sbox-sdk/luxor`       | `@luxorai/sandbox` (Node 22+)     | ✅ (Luxor image/snapshot) | ❌ (public only)              |
+| Upstash Box    | `sbox-sdk/upstash-box` | `@upstash/box`                    | ❌                        | ❌ (header token)             |
+| Blaxel         | `sbox-sdk/blaxel`      | `@blaxel/core`                    | ✅                        | ✅                            |
+| Beam           | `sbox-sdk/beam`        | `@beamcloud/beam-js`              | ✅                        | n/a                           |
+| Railway        | `sbox-sdk/railway`     | `railway`                         | ❌                        | n/a                           |
+| Northflank     | `sbox-sdk/northflank`  | `@northflank/js-client`           | ✅ (image)                | ❌                            |
+| Fly Machines   | `sbox-sdk/fly`         | _none (REST)_                     | ❌                        | n/a                           |
+| AWS Lambda     | `sbox-sdk/aws-lambda`  | `@aws-sdk/client-lambda-microvms` | ✅                        | ❌                            |
+| Morph ⚠️       | `sbox-sdk/morph`       | `morphcloud`                      | ✅                        | ❌                            |
+| Cloudflare ⛔  | `sbox-sdk/cloudflare`  | `@cloudflare/sandbox` ~0.12       | ❌                        | n/a                           |
+| CodeSandbox ⛔ | `sbox-sdk/codesandbox` | `@codesandbox/sdk`                | ❌                        | ❌                            |
+| Runloop ⛔     | `sbox-sdk/runloop`     | `@runloop/api-client`             | ❌                        | n/a                           |
 
 ⚠️ maintenance-only (unmaintained upstream TS SDK) · ⛔ deprecated, removed in 0.2.
 Full capability matrix: [sbox-sdk.vercel.app/general/capabilities](https://sbox-sdk.vercel.app/general/capabilities).

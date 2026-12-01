@@ -17,6 +17,7 @@ import { DockerIcon } from "./docker";
 import { E2bIcon } from "./e2b";
 import { FlyIcon } from "./fly";
 import { FreestyleIcon } from "./freestyle";
+import { LuxorIcon } from "./luxor";
 import { MemoryIcon } from "./memory";
 import { ModalIcon } from "./modal";
 import { MorphIcon } from "./morph";
@@ -40,6 +41,7 @@ export {
   E2bIcon,
   FlyIcon,
   MemoryIcon,
+  LuxorIcon,
   ModalIcon,
   MorphIcon,
   NorthflankIcon,
@@ -68,6 +70,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   e2b: E2bIcon,
   fly: FlyIcon,
   freestyle: FreestyleIcon,
+  luxor: LuxorIcon,
   memory: MemoryIcon,
   modal: ModalIcon,
   morph: MorphIcon,
