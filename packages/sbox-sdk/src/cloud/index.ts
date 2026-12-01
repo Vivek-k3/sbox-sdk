@@ -30,6 +30,7 @@ import type {
 } from "../internal/types.js";
 import type { RouterCaps } from "../router/index.js";
 import {
+  CUSTOMER_HEADER,
   IDEMPOTENCY_HEADER,
   PROTOCOL_VERSION,
   REQUIRES_HEADER,
@@ -37,6 +38,7 @@ import {
   decode,
   encode,
   fromWireError,
+  parseCustomerId,
   readNdjson,
 } from "./protocol.js";
 import type {
@@ -60,6 +62,13 @@ export interface CloudOptions<Req extends CapabilityName = never> {
   baseUrl?: string;
   /** Capabilities every route must provide (same semantics as `router`). */
   requires?: readonly Req[];
+  /**
+   * Your end-customer this client acts for, e.g. a user or org id. The gateway
+   * tags sandboxes created through this client with it, so cost can be broken
+   * down per customer. Sent as the `sbox-customer` header; up to 128 printable
+   * ASCII characters. Create one client per customer to tag each separately.
+   */
+  customerId?: string;
   /** Injectable transport. Default `globalThis.fetch`. */
   fetch?: typeof fetch;
 }
@@ -116,6 +125,7 @@ export async function cloud<const Req extends CapabilityName = never>(
   }
   const fetchImpl = opts.fetch ?? globalThis.fetch;
   const requires = (opts.requires ?? []).join(",");
+  const customerId = parseCustomerId(opts.customerId);
 
   const request = async (
     method: string,
@@ -131,6 +141,9 @@ export async function cloud<const Req extends CapabilityName = never>(
       authorization: `Bearer ${apiKey}`,
       [REQUIRES_HEADER]: requires,
     };
+    if (customerId) {
+      headers[CUSTOMER_HEADER] = customerId;
+    }
     if (init.json !== undefined) {
       headers["content-type"] = "application/json";
     }

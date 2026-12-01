@@ -44,6 +44,31 @@ import type {
 export const PROTOCOL_VERSION = 1;
 export const REQUIRES_HEADER = "sbox-requires";
 export const IDEMPOTENCY_HEADER = "idempotency-key";
+/**
+ * Your own end-customer id, sent with every request when `cloud({ customerId })`
+ * is set. Gateways can tag sandboxes with it for per-customer cost reports.
+ */
+export const CUSTOMER_HEADER = "sbox-customer";
+
+/**
+ * Normalise a customer id for the wire: trimmed, 1-128 printable ASCII.
+ * Returns undefined for undefined/null input; throws `Validation` otherwise.
+ */
+export function parseCustomerId(
+  raw: string | null | undefined
+): string | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  const id = raw.trim();
+  if (!/^[ -~]{1,128}$/.test(id)) {
+    throw new SandboxError(
+      "Validation",
+      "customer id must be 1-128 printable ASCII characters"
+    );
+  }
+  return id;
+}
 
 /**
  * Capabilities the v1 protocol does not carry. The gateway reports them as
