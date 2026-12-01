@@ -47,6 +47,7 @@ import type {
   RpcRequest,
   SessionInfo,
   StreamFrame,
+  WireError,
 } from "./protocol.js";
 
 /** What happened, for usage analytics and billing. */
@@ -105,6 +106,13 @@ export interface GatewayHandlerOptions {
   waitUntil?(promise: Promise<unknown>): void;
   /** Injected into the adapter `CallContext`. Default `globalThis.fetch`. */
   fetch?: typeof fetch;
+  /**
+   * Rewrite every error message before it leaves the gateway (JSON errors and
+   * exec stream error frames). Use it to scrub secrets a provider SDK may echo
+   * back, e.g. the credential the request was served with. If it throws, the
+   * message is replaced with a generic one.
+   */
+  redact?(message: string, req: Request): string;
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -113,10 +121,22 @@ const json = (body: unknown, status = 200): Response =>
     status,
   });
 
-const fail = (err: unknown): Response => {
-  const error = toWireError(err);
-  return json({ error }, statusFor(error.code));
-};
+function redacted(
+  opts: GatewayHandlerOptions,
+  req: Request
+): (err: unknown) => WireError {
+  return (err) => {
+    const error = toWireError(err);
+    if (opts.redact) {
+      try {
+        error.message = opts.redact(error.message, req);
+      } catch {
+        error.message = "gateway error";
+      }
+    }
+    return error;
+  };
+}
 
 function bad(message: string): SandboxError {
   return new SandboxError("Validation", message, { provider: "gateway" });
@@ -129,6 +149,7 @@ export function createGatewayHandler(
   const fetchImpl = opts.fetch ?? globalThis.fetch;
 
   return async (req: Request): Promise<Response> => {
+    const wireError = redacted(opts, req);
     const emit = (event: GatewayEvent): void => {
       if (!opts.onEvent) {
         return;
@@ -260,7 +281,8 @@ export function createGatewayHandler(
         return streamExec(
           handle.exec(body.cmd, body.opts ?? {}, ctx()),
           { background: false, sandboxId: id },
-          emit
+          emit,
+          wireError
         );
       }
 
@@ -276,7 +298,8 @@ export function createGatewayHandler(
           return streamExec(
             proc,
             { background: true, processId: proc.id, sandboxId: id },
-            emit
+            emit,
+            wireError
           );
         }
         if (method === "GET" && subId !== undefined) {
@@ -290,6 +313,7 @@ export function createGatewayHandler(
             proc,
             { background: true, processId: proc.id, sandboxId: id },
             emit,
+            wireError,
             false
           );
         }
@@ -365,7 +389,8 @@ export function createGatewayHandler(
         provider: "gateway",
       });
     } catch (error) {
-      return fail(error);
+      const wire = wireError(error);
+      return json({ error: wire }, statusFor(wire.code));
     }
   };
 }
@@ -378,6 +403,7 @@ function streamExec(
   ex: DriverExec & { id?: string },
   meta: { sandboxId: string; background: boolean; processId?: string },
   emit: (e: GatewayEvent) => void,
+  wireError: (err: unknown) => WireError,
   record = true
 ): Response {
   const enc = new TextEncoder();
@@ -428,7 +454,7 @@ function streamExec(
         }
         done(true);
       } catch (error) {
-        send({ error: toWireError(error), type: "error" });
+        send({ error: wireError(error), type: "error" });
         done(false);
       }
       try {

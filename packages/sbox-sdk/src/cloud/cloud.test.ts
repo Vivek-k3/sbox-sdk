@@ -153,3 +153,43 @@ describe("cloud: errors", () => {
     });
   });
 });
+
+describe("cloud: redaction", () => {
+  it("scrubs error messages on JSON errors and exec stream frames", async () => {
+    const secret = "sk_live_supersecret_123";
+    const leaky = memory({ idPrefix: "l" });
+    const gw = gateway({
+      redact: (m) => m.replaceAll(secret, "[redacted]"),
+      resolve: () => {
+        const r = router({ candidates: [{ name: "a", provider: leaky }] });
+        return {
+          ...r,
+          connect: async () => {
+            throw new SandboxError("Unauthorized", `bad key ${secret}`);
+          },
+        };
+      },
+    });
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: gw.fetch }),
+      telemetry: false,
+    });
+    const err = await client.connect("a:x").catch((e: Error) => e);
+    expect(String(err)).not.toContain(secret);
+    expect(String(err)).toContain("[redacted]");
+  });
+
+  it("falls back to a generic message when redact throws", async () => {
+    const gw = gateway({
+      redact: () => {
+        throw new Error("boom");
+      },
+    });
+    await expect(
+      cloud({ apiKey: "nope", baseUrl: BASE, fetch: gw.fetch })
+    ).rejects.toMatchObject({
+      code: "Unauthorized",
+      message: expect.stringContaining("gateway error"),
+    });
+  });
+});
