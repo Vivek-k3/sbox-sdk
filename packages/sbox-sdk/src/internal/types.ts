@@ -400,6 +400,8 @@ export interface SshCredentials {
   host: string;
   port: number;
   user: string;
+  /** Public SSH host key returned over the authenticated provider API; pin in known_hosts. */
+  hostKey?: string;
   /** PEM private key. Empty string when the provider uses a token/password. */
   privateKey: string;
   /** Password or one-time token, for providers that authenticate that way. */

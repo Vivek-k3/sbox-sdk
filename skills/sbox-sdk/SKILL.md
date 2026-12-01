@@ -40,12 +40,19 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Boat → `@boatdev/sdk`, Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
    **in-memory** provider (`sbox-sdk/memory`), which is the zero-config default
    for tests. Deprecated: `cloudflare`, `codesandbox` (use `together`), `runloop`.
+
+   Boat uses `import { boat } from "sbox-sdk/boat"` with `BOAT_API_KEY`.
+   It defaults to `noEnv: true`, has disk-only saved snapshots and private
+   previews with `_token` query auth. Region selection, PTY, metrics, volumes
+   and Dockerfile builds are unsupported. TTL is elapsed time, not idle time.
+   Snapshot-template builds and fresh-disk forks use saved-snapshot resources;
+   delete saved snapshots explicitly when finished.
 
 2. Create a client and a sandbox. Each adapter is a subpath import:
 

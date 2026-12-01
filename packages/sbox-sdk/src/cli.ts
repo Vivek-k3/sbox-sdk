@@ -64,6 +64,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     apiKey: "TENSORLAKE_API_KEY",
     projectId: "TENSORLAKE_PROJECT_ID",
   },
+  boat: { apiKey: "BOAT_API_KEY", baseUrl: "BOAT_API_BASE" },
   together: { apiKey: "TOGETHER_API_KEY", baseUrl: "TOGETHER_BASE_URL" },
   "upstash-box": {
     apiKey: "UPSTASH_BOX_API_KEY",
@@ -131,6 +132,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   blaxel: { caps: "BLAXEL_CAPS", factory: "blaxel", pkg: "@blaxel/core" },
   beam: { caps: "BEAM_CAPS", factory: "beam", pkg: "@beamcloud/beam-js" },
   railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
+  boat: { caps: "BOAT_CAPS", factory: "boat", pkg: "@boatdev/sdk" },
   docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
   superserve: {
     caps: "SUPERSERVE_CAPS",

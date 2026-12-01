@@ -215,6 +215,11 @@ const META: [id: string, name: string, note: string][] = [
     "Blaxel",
     "Standby sandboxes with snapshots, fork and preview tokens.",
   ],
+  [
+    "boat",
+    "Boat",
+    "Persistent Ubuntu VMs, disk snapshots, SSH and protected previews.",
+  ],
   ["beam", "Beam", "Serverless sandboxes with GPUs, images and snapshots."],
   [
     "railway",
