@@ -46,3 +46,10 @@ CLAUDE.md
 .agents/
 
 skills-lock.json
+
+# Local agent scratch output (logs, repros, nested repo copies)
+/.devin-outpost-stamps/
+/evidence/
+/repos/
+/sbox-latency-repro/
+/sbox-perf-*.log
