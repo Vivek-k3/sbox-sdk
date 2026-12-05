@@ -202,6 +202,7 @@ restarting after resume. Exec is polled, so streaming is emulated;
 stdin and PTY are unsupported. Python code contexts need `template: "code-interpreter"`.
 Snapshots capture disk and memory. Region, volumes, secrets, GPUs, CIDR/deny egress rules
 and credential injection are rejected.
+
 ### Archil
 
 Import `archil` from `sbox-sdk/archil`. Auth resolves `ARCHIL_API_KEY` and `ARCHIL_REGION`. Persistent Firecracker VMs support pause/resume, fork, PTY, native binary files and disk volumes. Private previews use `X-Archil-Token` headers and cannot authenticate browser WebSockets directly. OCI image preparation is emulated: cache-key/name lookup lasts for the provider instance, while image IDs remain usable across instances. No standalone snapshots or programmatic SSH credentials. Destroy children before their parent. Custom egress requires a paid Archil plan; verify only lists one disk and never creates resources.
