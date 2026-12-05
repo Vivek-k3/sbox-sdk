@@ -1,7 +1,7 @@
 {
   "name": "sbox-sdk",
   "version": "0.2.2",
-  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Luxor, Archil, boxd, Docker and more) — swap the adapter import, keep your code.",
+  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Luxor, Archil, boxd, Maritime, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
     "ai",
@@ -20,6 +20,7 @@
     "freestyle",
     "instabox",
     "luxor",
+    "maritime",
     "microvm",
     "sandbox",
     "superserve",
@@ -194,6 +195,10 @@
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
     },
+    "./maritime": {
+      "types": "./dist/maritime/index.d.ts",
+      "import": "./dist/maritime/index.js"
+    },
     "./boxd": {
       "types": "./dist/boxd/index.d.ts",
       "import": "./dist/boxd/index.js"
@@ -275,6 +280,7 @@
     "disk": "^1.15.1",
     "e2b": "^2.64.0",
     "freestyle": "^0.2.23",
+    "maritime-sdk": "0.13.0",
     "microsandbox": "0.8.3",
     "modal": "^0.11.2",
     "morphcloud": "*",
@@ -313,6 +319,7 @@
     "ai": "^5.0.0 || ^6.0.0",
     "disk": ">=1.15.1",
     "freestyle": ">=0.2.20",
+    "maritime-sdk": "~0.13.0",
     "microsandbox": "~0.8.3",
     "modal": ">=0.11.0",
     "morphcloud": ">=0.0.20",
@@ -401,6 +408,9 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "maritime-sdk": {
       "optional": true
     },
     "@boxd-sh/sdk": {

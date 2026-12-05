@@ -33,6 +33,7 @@ import type {
   VolumesAPI,
 } from "./internal/types.js";
 import type { LUXOR_CAPS } from "./luxor/index.js";
+import type { MARITIME_CAPS } from "./maritime/index.js";
 import type { MemoryCaps } from "./memory/index.js";
 import type {
   MICROSANDBOX_CAPS,
@@ -219,6 +220,16 @@ export function _providerTypeChecks(): void {
   expectTypeOf<SB<typeof UPSTASH_BOX_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
   expectTypeOf<
     Client<typeof UPSTASH_BOX_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
+
+  expectTypeOf<SB<typeof MARITIME_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof MARITIME_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof MARITIME_CAPS>["code"]>().toEqualTypeOf<CodeAPI>();
+  expectTypeOf<
+    Client<typeof MARITIME_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    Client<typeof MARITIME_CAPS>["volumes"]
   >().toEqualTypeOf<undefined>();
 
   // The in-memory reference implements everything except the code interpreter.

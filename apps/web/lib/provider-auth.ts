@@ -445,6 +445,25 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  maritime: {
+    notes:
+      "The SDK reads MARITIME_API_KEY and MARITIME_API_URL when options are omitted. A trial or paid plan is needed to create VMs; verify only lists existing VMs.",
+    summary: "Maritime API key with sandboxes or manage scope.",
+    vars: [
+      {
+        description: "Account API key, normally prefixed mk_.",
+        env: "MARITIME_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.maritime.sh.",
+        env: "MARITIME_API_URL",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   memory: {
     summary: "No credentials — runs in-process.",
     vars: [],

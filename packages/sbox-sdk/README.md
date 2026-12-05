@@ -122,6 +122,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Luxor              | `sbox-sdk/luxor`              | `@luxorai/sandbox` (Node 22+)             | ✅ (Luxor image/snapshot)    | ❌ (public only)              |
 | Archil             | `sbox-sdk/archil`             | `disk` >=1.15.1                           | OCI image                    | ❌ (header token)             |
 | boxd               | `sbox-sdk/boxd`               | `@boxd-sh/sdk`                            | ❌                           | public only                   |
+| Maritime           | `sbox-sdk/maritime`           | `maritime-sdk`                            | ✅                           | ✅ (query token)              |
 | Blaxel             | `sbox-sdk/blaxel`             | `@blaxel/core`                            | ✅                           | ✅                            |
 | Beam               | `sbox-sdk/beam`               | `@beamcloud/beam-js`                      | ✅                           | n/a                           |
 | Railway            | `sbox-sdk/railway`            | `railway`                                 | ❌                           | n/a                           |

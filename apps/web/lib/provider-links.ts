@@ -107,6 +107,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
     { href: "https://github.com/LuxorLabs/tenki-sdk-es", label: "GitHub" },
   ],
+  maritime: [
+    { href: "https://maritime.sh", label: "Website" },
+    { href: "https://maritime.sh/docs/ephemeral-sandboxes", label: "Docs" },
+    { href: "https://github.com/maritime-sh/maritime-sdk", label: "GitHub" },
+  ],
   microsandbox: [
     { href: "https://microsandbox.dev", label: "Website" },
     {

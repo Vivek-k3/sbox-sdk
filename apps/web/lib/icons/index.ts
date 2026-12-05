@@ -25,6 +25,7 @@ import { FlyIcon } from "./fly";
 import { FreestyleIcon } from "./freestyle";
 import { InstaboxIcon } from "./instabox";
 import { LuxorIcon } from "./luxor";
+import { MaritimeIcon } from "./maritime";
 import { MemoryIcon } from "./memory";
 import { MicrosandboxIcon } from "./microsandbox";
 import { ModalIcon } from "./modal";
@@ -53,6 +54,7 @@ export {
   DaytonaIcon,
   E2bIcon,
   FlyIcon,
+  MaritimeIcon,
   InstaboxIcon,
   MemoryIcon,
   LuxorIcon,
@@ -92,6 +94,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   freestyle: FreestyleIcon,
   instabox: InstaboxIcon,
   luxor: LuxorIcon,
+  maritime: MaritimeIcon,
   memory: MemoryIcon,
   microsandbox: MicrosandboxIcon,
   "microsandbox-cloud": MicrosandboxIcon,

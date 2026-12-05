@@ -42,6 +42,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Maritime → `maritime-sdk`, Upstash Box → `@upstash/box`, Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, boxd → `@boxd-sh/sdk` (Node gRPC; public previews; memory snapshots), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Archil → `disk` (Node >=22.19), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Luxor → `@luxorai/sandbox` (Node 22+), Blaxel →
@@ -191,6 +192,16 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+### Maritime short-lived VMs
+
+`maritime()` from `sbox-sdk/maritime` drives Maritime short-lived VMs (`MARITIME_API_KEY`,
+optional `MARITIME_API_URL`). Idle timeout is whole minutes 1-60; `onIdle` is `"pause"` or `"destroy"`.
+`maxAgeMs` is rejected. Provider `timeLimitMinutes` accepts 5-1440 minutes of running time,
+restarting after resume. Exec is polled, so streaming is emulated;
+stdin and PTY are unsupported. Python code contexts need `template: "code-interpreter"`.
+Snapshots capture disk and memory. Region, volumes, secrets, GPUs, CIDR/deny egress rules
+and credential injection are rejected.
 
 ### Archil
 
