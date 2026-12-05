@@ -182,6 +182,43 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  boxd: {
+    notes:
+      "Node gRPC transport. baseUrl selects a hosted or self-hosted cluster; region selects its region.",
+    summary: "An API key or session token.",
+    vars: [
+      {
+        description: "boxd API key.",
+        env: "BOXD_API_KEY",
+        option: "apiKey",
+        required: false,
+      },
+      {
+        description: "Session token, takes precedence over the API key.",
+        env: "BOXD_TOKEN",
+        option: "token",
+        required: false,
+      },
+      {
+        description: "Cluster endpoint, defaults to https://boxd.sh:9443.",
+        env: "BOXD_BASE_URL",
+        option: "baseUrl",
+        required: false,
+      },
+      {
+        description: "Default region, such as fra or nyc.",
+        env: "BOXD_REGION",
+        option: "region",
+        required: false,
+      },
+      {
+        description: "Organization to create and list machines in.",
+        env: "BOXD_ORG",
+        option: "org",
+        required: false,
+      },
+    ],
+  },
   buddy: {
     notes:
       "Enable the API in Buddy workspace settings. Grant SANDBOX_READ, SANDBOX_WRITE and SANDBOX_MANAGE for deletion. Buddy's SDK requires Node ^20.19.0 or >=22.12.0.",
@@ -403,6 +440,25 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       {
         description: "API endpoint, defaults to https://api.luxor.ai.",
         env: "LUXOR_API_ENDPOINT",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
+  maritime: {
+    notes:
+      "The SDK reads MARITIME_API_KEY and MARITIME_API_URL when options are omitted. A trial or paid plan is needed to create VMs; verify only lists existing VMs.",
+    summary: "Maritime API key with sandboxes or manage scope.",
+    vars: [
+      {
+        description: "Account API key, normally prefixed mk_.",
+        env: "MARITIME_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.maritime.sh.",
+        env: "MARITIME_API_URL",
         option: "baseUrl",
         required: false,
       },

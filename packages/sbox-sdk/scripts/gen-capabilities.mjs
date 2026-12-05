@@ -24,6 +24,7 @@ const out = join(
 );
 
 export const ADAPTERS = [
+  "boxd",
   "memory",
   "archil",
   "docker",
@@ -40,6 +41,7 @@ export const ADAPTERS = [
   "together",
   "upstash-box",
   "styne",
+  "maritime",
   "luxor",
   "buddy",
   "baseten",

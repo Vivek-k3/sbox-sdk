@@ -47,6 +47,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://docs.boat.dev", label: "Docs" },
     { href: "https://www.npmjs.com/package/@boatdev/sdk", label: "SDK" },
   ],
+  boxd: [
+    { href: "https://boxd.sh", label: "Website" },
+    { href: "https://docs.boxd.sh/reference/typescript-sdk", label: "Docs" },
+    { href: "https://github.com/boxd-sh/self-host", label: "Self-host" },
+  ],
   buddy: [
     { href: "https://buddy.works/sandboxes", label: "Website" },
     { href: "https://buddy.works/docs/sandboxes/sdk", label: "SDK docs" },
@@ -101,6 +106,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://luxor.ai", label: "Website" },
     { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
     { href: "https://github.com/LuxorLabs/tenki-sdk-es", label: "GitHub" },
+  ],
+  maritime: [
+    { href: "https://maritime.sh", label: "Website" },
+    { href: "https://maritime.sh/docs/ephemeral-sandboxes", label: "Docs" },
+    { href: "https://github.com/maritime-sh/maritime-sdk", label: "GitHub" },
   ],
   microsandbox: [
     { href: "https://microsandbox.dev", label: "Website" },

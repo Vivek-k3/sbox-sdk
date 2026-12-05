@@ -3,10 +3,8 @@ name: sbox-sdk
 description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
-  Together, Upstash Box, Styne, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
-  Together, Upstash Box, Luxor, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
-  Together, Upstash Box, Baseten, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
-  Together, Upstash Box, Instabox, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
+  Together, Upstash Box, Styne, Luxor, Baseten, Instabox, Blaxel, Beam, Railway,
+  Northflank, Fly, AWS Lambda MicroVMs, local
   Docker, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
   files, executing code, building templates from a Dockerfile, exposing ports
@@ -43,6 +41,8 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Maritime → `maritime-sdk`, Upstash Box → `@upstash/box`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, boxd → `@boxd-sh/sdk` (Node gRPC; public previews; memory snapshots), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Archil → `disk` (Node >=22.19), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Luxor → `@luxorai/sandbox` (Node 22+), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Buddy → `@buddy-works/sandbox-sdk@0.3.0`, Blaxel →
@@ -192,6 +192,16 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+### Maritime short-lived VMs
+
+`maritime()` from `sbox-sdk/maritime` drives Maritime short-lived VMs (`MARITIME_API_KEY`,
+optional `MARITIME_API_URL`). Idle timeout is whole minutes 1-60; `onIdle` is `"pause"` or `"destroy"`.
+`maxAgeMs` is rejected. Provider `timeLimitMinutes` accepts 5-1440 minutes of running time,
+restarting after resume. Exec is polled, so streaming is emulated;
+stdin and PTY are unsupported. Python code contexts need `template: "code-interpreter"`.
+Snapshots capture disk and memory. Region, volumes, secrets, GPUs, CIDR/deny egress rules
+and credential injection are rejected.
 
 ### Archil
 

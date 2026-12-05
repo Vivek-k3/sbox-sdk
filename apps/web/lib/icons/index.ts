@@ -14,6 +14,7 @@ import { BasetenIcon } from "./baseten";
 import { BeamIcon } from "./beam";
 import { BlaxelIcon } from "./blaxel";
 import { BoatIcon } from "./boat";
+import { BoxdIcon } from "./boxd";
 import { BuddyIcon } from "./buddy";
 import { CloudflareIcon } from "./cloudflare";
 import { CodesandboxIcon } from "./codesandbox";
@@ -24,6 +25,7 @@ import { FlyIcon } from "./fly";
 import { FreestyleIcon } from "./freestyle";
 import { InstaboxIcon } from "./instabox";
 import { LuxorIcon } from "./luxor";
+import { MaritimeIcon } from "./maritime";
 import { MemoryIcon } from "./memory";
 import { MicrosandboxIcon } from "./microsandbox";
 import { ModalIcon } from "./modal";
@@ -44,6 +46,7 @@ export {
   BuddyIcon,
   BasetenIcon,
   AwsLambdaIcon,
+  BoxdIcon,
   BeamIcon,
   BoatIcon,
   BlaxelIcon,
@@ -52,6 +55,7 @@ export {
   DaytonaIcon,
   E2bIcon,
   FlyIcon,
+  MaritimeIcon,
   InstaboxIcon,
   MemoryIcon,
   LuxorIcon,
@@ -81,6 +85,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   beam: BeamIcon,
   blaxel: BlaxelIcon,
   boat: BoatIcon,
+  boxd: BoxdIcon,
   buddy: BuddyIcon,
   cloudflare: CloudflareIcon,
   codesandbox: CodesandboxIcon,
@@ -91,6 +96,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   freestyle: FreestyleIcon,
   instabox: InstaboxIcon,
   luxor: LuxorIcon,
+  maritime: MaritimeIcon,
   memory: MemoryIcon,
   microsandbox: MicrosandboxIcon,
   "microsandbox-cloud": MicrosandboxIcon,

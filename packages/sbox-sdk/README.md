@@ -4,10 +4,11 @@
 `Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
 and the rest of your code stays the same.
 
-> Status: **alpha** (`0.x`). 22 provider adapters plus a built-in in-memory
-> provider. Every adapter passes the shared conformance suite offline against a
-> fake of its real SDK. `docker` also passes it live; the cloud adapters need
-> live verification with real accounts (see `pnpm test:live`).
+> Status: **alpha** (`0.x`). Adapters for every provider in the
+> [table below](#providers), plus a built-in in-memory provider. Every adapter
+> passes the shared conformance suite offline against a fake of its real SDK.
+> `docker` also passes it live; the cloud adapters need live verification with
+> real accounts (see `pnpm test:live`).
 
 📚 **Docs:** [sbox-sdk.vercel.app](https://sbox-sdk.vercel.app)
 
@@ -122,6 +123,8 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Buddy Sandboxes    | `sbox-sdk/buddy`              | `@buddy-works/sandbox-sdk@0.3.0`          | ❌                           | ❌ (Basic header)             |
 | Luxor              | `sbox-sdk/luxor`              | `@luxorai/sandbox` (Node 22+)             | ✅ (Luxor image/snapshot)    | ❌ (public only)              |
 | Archil             | `sbox-sdk/archil`             | `disk` >=1.15.1                           | OCI image                    | ❌ (header token)             |
+| boxd               | `sbox-sdk/boxd`               | `@boxd-sh/sdk`                            | ❌                           | public only                   |
+| Maritime           | `sbox-sdk/maritime`           | `maritime-sdk`                            | ✅                           | ✅ (query token)              |
 | Blaxel             | `sbox-sdk/blaxel`             | `@blaxel/core`                            | ✅                           | ✅                            |
 | Beam               | `sbox-sdk/beam`               | `@beamcloud/beam-js`                      | ✅                           | n/a                           |
 | Railway            | `sbox-sdk/railway`            | `railway`                                 | ❌                           | n/a                           |
