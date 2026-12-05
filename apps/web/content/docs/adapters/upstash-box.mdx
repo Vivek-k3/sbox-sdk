@@ -1,7 +1,7 @@
 ---
 title: Upstash Box
 icon: upstash-box
-description: Persistent Linux containers from Upstash that pause when idle and wake on the next request. Streamed exec over live sessions, PTY, native files, public URLs, filesystem snapshots and network policy (plus opt-in SSH), via @upstash/box.
+description: Persistent and TTL-bound ephemeral Linux containers from Upstash, with streamed exec, native files and filesystem snapshots via @upstash/box.
 ---
 
 <ProviderLinks provider="upstash-box" />
@@ -45,6 +45,68 @@ const copy = await client.create({ fromSnapshot: ref });
 
 `create()` without a `name` but with an idempotency key derives a deterministic name (`sbox-<hash>`) and reuses that box on retry, so a retried create never makes a second box.
 
+## Ephemeral boxes
+
+Use `upstashBox({ ephemeral: true })` for disposable boxes that delete themselves after a TTL. They use the same API key and import as ordinary boxes. Creation and snapshot boots return immediately without readiness polling.
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { upstashBox } from "sbox-sdk/upstash-box";
+
+const client = createSandboxClient({
+  provider: upstashBox({
+    apiKey: process.env.UPSTASH_BOX_API_KEY!,
+    ephemeral: true,
+  }),
+});
+const sandbox = await client.create({
+  template: "python",
+  lifecycle: { maxAgeMs: 30 * 60_000 },
+  network: { mode: "allow-list", domains: ["pypi.org"] },
+});
+try {
+  const result = await sandbox.commands.run("echo hello");
+  console.log(result.stdout);
+  const snapshot = await sandbox.snapshots!.create({ name: "ephemeral-state" });
+  const copy = await client.create({ fromSnapshot: snapshot });
+  await copy.destroy();
+  console.log(sandbox.raw().expiresAt); // Unix seconds, from EphemeralBox
+} finally {
+  await sandbox.destroy(); // Deletes early; repeated destruction is safe.
+}
+```
+
+`lifecycle.maxAgeMs` maps to `EphemeralBoxConfig.ttl`, so `specSupport.maxAgeMs` is `approximate`: the value is rounded up to whole seconds (`maxAgeStepMs: 1000`, `minMaxAgeMs: 1000`) and capped at 259200 seconds, or three days. A longer request is shortened to three days, not rejected. Omit it for Upstash's three-day default. Values must be finite and greater than zero. The legacy `ttlMs` field also works; `lifecycle.maxAgeMs` takes precedence. TTL is fixed at creation. Reusing a named or idempotent box does not extend its expiry, and `setTimeout` remains unsupported.
+
+Box deletes an ephemeral box when its TTL expires, and `lifecycle.onIdle` also says what happens at max age. So with `maxAgeMs` set, `onIdle: "pause"` and `"stop"` are rejected with `Validation` (the box would be destroyed instead of paused). `onIdle: "destroy"` is accepted with `maxAgeMs`, because that is what the TTL does; without `maxAgeMs` it is still rejected, since idle boxes pause rather than get destroyed.
+
+| Capability                                           | Ordinary Box | Ephemeral mode                                                                  |
+| ---------------------------------------------------- | ------------ | ------------------------------------------------------------------------------- |
+| `streaming`, `stdin`, `background`, `killProcess`    | native       | native, using non-TTY live sessions with separate stdout/stderr                 |
+| `filesUpload`, `codeInterpreter`, `snapshot`, `list` | native       | native                                                                          |
+| `exposePort`, `privatePreview`                       | native       | unsupported, no public URLs                                                     |
+| `pause`                                              | native       | unsupported, no manual pause/resume                                             |
+| `egressControl`                                      | native       | unsupported for updates; `network` and injected headers still apply at creation |
+| `pty`                                                | native       | unsupported by this adapter in ephemeral mode                                   |
+| `fork`                                               | emulated     | unsupported; use snapshots and `client.create({ fromSnapshot })`                |
+| `ssh`                                                | opt-in       | unsupported, including `experimentalSsh`                                        |
+
+The remaining unsupported capabilities stay unsupported, including metrics, timeout changes, logs, volumes, GPU and template builds. Unsupported driver methods are absent, and the public types gate their APIs. Ephemeral flags use `previewModel: "none"`, `preservesDiskOnStop: false` and the TTL limits above.
+
+Runtime, size/resources, env and inline secrets, metadata labels, region validation and deterministic names map the same way as ordinary boxes. `keepAlive: true`, `experimentalSsh: true`, ports and preview visibility are rejected in ephemeral mode. Ephemeral mode rejects `resources.shmMB` (ordinary boxes ignore it). Both modes reject idle timeouts and `autoResume: false`. Ephemeral boxes may still auto-pause after the provider's idle period, then wake on exec or file requests before their TTL expires.
+
+`getInfo()` fetches current metadata and status through the SDK's `Box` GET API, since `EphemeralBox` only exposes `getStatus()`. It maps the same six provider states below, including idle to running and provider auto-pause to paused. Unknown states map to unknown. `raw()` returns `EphemeralBox`, with `expiresAt` in Unix seconds and the vendor schedule API available directly.
+
+Listings include only boxes belonging to the selected mode. `connect()` and `getOrCreate()` reject a box from the other mode with `Conflict`; a matching name never silently changes the provider's capabilities.
+
+Run the optional live conformance variant with existing credentials:
+
+```sh
+SBOX_LIVE=upstash-box-ephemeral pnpm --filter sbox-sdk test:live
+```
+
+The live runner uses a ten-minute TTL and destroys its test boxes. This command creates billable resources; offline tests use a typed fake SDK and do not contact Upstash.
+
 ## Authentication
 
 | Option    | Env var                | Required | Notes                                           |
@@ -63,19 +125,52 @@ const copy = await client.create({ fromSnapshot: ref });
 
 ## Spec mapping
 
-| `SandboxSpec` field                                                                                                                      | Upstash Box                                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `name`                                                                                                                                   | box name (`Box.get` resolves ids and names)                                          |
-| `template`                                                                                                                               | runtime: `node`, `python`, `golang`, `ruby`, `rust` or their `-alpine` variants      |
-| `fromSnapshot`                                                                                                                           | `Box.fromSnapshot`                                                                   |
-| `env`, `secrets` (inline `value`)                                                                                                        | box `env`                                                                            |
-| `metadata`                                                                                                                               | labels, encoded as `key:value` (at most 5, 20 characters each)                       |
-| `resources`                                                                                                                              | smallest fitting size: `small` 2 vCPU/4 GB, `medium` 4/8, `large` 8/16               |
-| `network`                                                                                                                                | network policy; `inject` becomes `attachHeaders`                                     |
-| `region`                                                                                                                                 | must be `us-east-1`                                                                  |
-| `idempotencyKey`                                                                                                                         | deterministic box name when `name` is omitted                                        |
-| `lifecycle.onIdle: "pause"` or `"stop"`                                                                                                  | accepted: Box pauses idle boxes itself, keeping the disk (rejected with `keepAlive`) |
-| `lifecycle.maxAgeMs`, `idleTimeoutMs`, `autoResume: false`, `onIdle: "destroy"`, volumes, GPUs, built templates, secrets without a value | rejected with a `Validation` error                                                   |
+| `SandboxSpec` field                                                                                     | Upstash Box                                                                                     |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `name`                                                                                                  | box name (`Box.get` resolves ids and names)                                                     |
+| `template`                                                                                              | runtime: `node`, `python`, `golang`, `ruby`, `rust` or their `-alpine` variants                 |
+| `fromSnapshot`                                                                                          | `Box.fromSnapshot` (`EphemeralBox.fromSnapshot` in ephemeral mode)                              |
+| `env`, `secrets` (inline `value`)                                                                       | box `env`                                                                                       |
+| `metadata`                                                                                              | labels, at most 5 entries; entries that don't fit Box label rules are stored as a hash          |
+| `size`                                                                                                  | `small`, `medium` or `large` (see below); `xlarge` is rejected                                  |
+| `resources.vcpus` / `memoryMB` / `diskMB`                                                               | smallest fitting size: `small` 2 vCPU/4 GB/10 GB, `medium` 4/8/20, `large` 8/16/30              |
+| `network`                                                                                               | network policy; `inject` becomes `attachHeaders`                                                |
+| `region`                                                                                                | must be `us-east-1`                                                                             |
+| `idempotencyKey`                                                                                        | deterministic box name (`sbox-<hash>`) when `name` is omitted; a retried create reuses that box |
+| `lifecycle.onIdle: "pause"` or `"stop"`                                                                 | accepted: Box pauses idle boxes itself, keeping the disk (rejected with `keepAlive`)            |
+| `lifecycle.maxAgeMs` (or `ttlMs`)                                                                       | ephemeral mode: `ttl`, in whole seconds, capped at three days. Ordinary boxes reject it         |
+| `lifecycle.onIdle: "destroy"`                                                                           | ephemeral mode with `maxAgeMs` only (the TTL deletes the box). Ordinary boxes reject it         |
+| `lifecycle.idleTimeoutMs`, `autoResume: false`, volumes, GPUs, built templates, secrets without a value | rejected with a `Validation` error                                                              |
+
+### Create contract
+
+These are the values `provider.flags` reports for the fields above.
+
+| Flag                        | Ordinary box  | Ephemeral mode |
+| --------------------------- | ------------- | -------------- |
+| `idempotency`               | `exact`       | `exact`        |
+| `specSupport.vcpus`         | `approximate` | `approximate`  |
+| `specSupport.memoryMB`      | `approximate` | `approximate`  |
+| `specSupport.diskMB`        | `approximate` | `approximate`  |
+| `specSupport.shmMB`         | `ignored`     | `rejected`     |
+| `specSupport.gpu`           | `rejected`    | `rejected`     |
+| `specSupport.idleTimeoutMs` | `rejected`    | `rejected`     |
+| `specSupport.maxAgeMs`      | `rejected`    | `approximate`  |
+| `limits.maxLabels`          | 5             | 5              |
+| `limits.maxAgeStepMs`       | unset         | 1000           |
+| `limits.minMaxAgeMs`        | unset         | 1000           |
+
+`idempotency` is `exact` because the derived name is unique: a retry that races the first attempt gets a `Conflict` from Box and converges on the winner's box. Ephemeral creates send the same derived name to `EphemeralBox.create`, so the guarantee holds there too. A box you name yourself is not looked up on a retried `create()`; use `getOrCreate()` for that.
+
+`vcpus`, `memoryMB` and `diskMB` are `approximate` because the request is rounded up to the smallest tier that fits all three. With `strictSpec: true`, an `ignored` field (`shmMB` on ordinary boxes) throws `NotSupported`.
+
+Box has three fixed sizes, so `sizes` declares exactly those and nothing else. There is no `xlarge`; `size: "xlarge"` throws `Validation`.
+
+| `size`   | vCPUs | Memory | Disk  |
+| -------- | ----- | ------ | ----- |
+| `small`  | 2     | 4 GB   | 10 GB |
+| `medium` | 4     | 8 GB   | 20 GB |
+| `large`  | 8     | 16 GB  | 30 GB |
 
 ## Lifecycle and states
 
@@ -140,7 +235,7 @@ To avoid sharing the key, add an SSH key in the Upstash Console and connect with
 | `templateBuild` / `volumes` / `gpu` / `region` | unsupported | fixed runtimes in `us-east-1`                                                     |
 | `proxiedFetch` / `metrics` / `secretsVault`    | unsupported |                                                                                   |
 
-Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause: false`, `preservesDiskOnStop: true`, `previewModel: "subdomain"`, `previewBrowserAuth: false`, `templateSources: []`.
+Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause: false`, `preservesDiskOnStop: true`, `previewModel: "subdomain"`, `previewBrowserAuth: false`, `templateSources: []`, `idempotency: "exact"`, plus the `specSupport`, `limits` and `sizes` values in [Create contract](#create-contract). Ephemeral mode changes `preservesDiskOnStop` to `false`, `previewModel` to `"none"`, and the `specSupport.maxAgeMs`, `specSupport.shmMB` and `limits` values listed there.
 
 ## Known limitations
 

@@ -1,25 +1,33 @@
 import type { SVGProps } from "react";
 
-// Authored glyph (not a brand mark) for Freestyle: a forking branch (copy-on-write fork). `currentColor`, matching the
-// other provider icons.
+// Source: Freestyle's brand mark (freestyle.sh/logo.svg), recoloured to `currentColor`.
 export const FreestyleIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     aria-hidden="true"
     fill="none"
     height="1em"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    strokeWidth="1.7"
-    viewBox="0 0 24 24"
+    viewBox="0 0 347 280"
     width="1em"
     xmlns="http://www.w3.org/2000/svg"
     {...props}
   >
-    <circle cx="6" cy="5" r="2" />
-    <circle cx="6" cy="19" r="2" />
-    <circle cx="18" cy="9" r="2" />
-    <path d="M6 7v10" />
-    <path d="M18 11c0 4-6 3-12 6" />
+    <path
+      d="M70 267V235.793C37.4932 229.296 13 200.594 13 166.177C13 134.93 33.1885 108.399 61.2324 98.9148C61.9277 51.3467 100.705 13 148.438 13C183.979 13 214.554 34.2582 228.143 64.7527C234.182 63.4301 240.454 62.733 246.89 62.733C295.058 62.733 334.105 101.781 334.105 149.949C334.105 182.845 315.893 211.488 289 226.343V267"
+      stroke="currentColor"
+      strokeWidth="25"
+      strokeLinecap="round"
+    />
+    <path
+      d="M146 237V267"
+      stroke="currentColor"
+      strokeWidth="25"
+      strokeLinecap="round"
+    />
+    <path
+      d="M215 237V267"
+      stroke="currentColor"
+      strokeWidth="25"
+      strokeLinecap="round"
+    />
   </svg>
 );
