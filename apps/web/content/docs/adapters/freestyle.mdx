@@ -69,11 +69,11 @@ await sandbox.destroy();
 
 ## Exec
 
-- `vm.exec()` is request/response. Output arrives when the command ends (`streaming: "emulated"`), with stdout and stderr separate and the real exit code.
+- `vm.exec()` is request/response, but commands stream anyway (`streaming: "emulated"`): the adapter runs each one detached in the VM and tails its output files with short `vm.exec` calls. See [streaming on providers with buffered exec](/docs/api/commands#streaming-on-providers-with-buffered-exec) for how it works, what it costs, and the `streaming` option.
+- Streamed commands aren't bound by the exec request cap, and `timeoutMs` is enforced by the SDK (`TERM`, then `KILL`). `kill()` signals the command's process group.
+- `commands.spawn()` and `commands.kill(id)` work through the same mechanism (`background` and `killProcess` are emulated). `commands.list()` and live stdin aren't supported; use a PTY session for interactive programs.
 - Freestyle has no per-command `cwd`, so the core runs `cd <cwd> && …` for you (`perCommandEnvCwd: false`). Env vars are passed natively.
-- `timeoutMs` is passed natively. Without one, the adapter uses `execTimeoutMs` (default five minutes, the platform cap on VMs without the native agent; Freestyle's own default is 30 s). A timeout throws `Timeout`. For longer work, use a PTY or `nohup … &`.
-- `kill()` works: every command records its shell's pid in `/tmp`, and kill runs a second exec that kills that process tree (`pgrep -P` + `kill -9`).
-- No background processes, live stdin or process ids (`background`, `stdin`, `killProcess` are unsupported). Use a PTY session for long-running or interactive programs.
+- With `streaming: { mode: "off" }`, `stream: false`, or `stdin`, a command is one buffered `vm.exec`: output arrives when it ends, `timeoutMs` is passed natively, and commands without one get `execTimeoutMs` (default five minutes, the platform cap on VMs without the native agent; Freestyle's own default is 30 s). `kill()` then finds the shell's pid in `/tmp` and kills its process tree (`pgrep -P` + `kill -9`).
 
 ## Templates (snapshots)
 
@@ -149,8 +149,9 @@ Env vars set at create are stored in `/etc/sbox-env.json` inside the VM and pass
 | ---------------------------------------------------------------------------------------------- | :---------: | ----------------------------------------------------------- |
 | `list` / `pause` / `setTimeout`                                                                |   native    | list filters by metadata and state on the server, paginated |
 | `stop`                                                                                         | unsupported | power off from inside the guest                             |
-| `streaming`                                                                                    |  emulated   | exec returns output at the end                              |
-| `background` / `killProcess` / `stdin`                                                         | unsupported | use a PTY                                                   |
+| `streaming`                                                                                    |  emulated   | in-VM tail over buffered `vm.exec`                          |
+| `background` / `killProcess`                                                                   |  emulated   | detached process, tailed; killed by process group           |
+| `stdin`                                                                                        | unsupported | use a PTY                                                   |
 | `pty`                                                                                          |   native    | reattachable sessions with scrollback                       |
 | `filesUpload`                                                                                  |   native    | chunked, resumable, verified by sha256                      |
 | `filesWatch`                                                                                   | unsupported |                                                             |
@@ -169,4 +170,4 @@ Flags: `perCommandEnvCwd: false`, `preservesMemoryOnPause: true`, `preservesDisk
 - `volumes`, `region` and GPUs throw `NotSupportedError` at create. `resources.shmMB` is ignored.
 - `resources` with a `template` or `fromSnapshot` grow the VM after boot. Freestyle resizes are grow-only, so smaller requests are ignored.
 - `getOrCreate()` is native: it derives a slug from the name, so a name that isn't slug-safe gets a short hash suffix.
-- `rename` and `watch` aren't native. `files.rename()` goes through exec.
+- `rename` and `watch` aren't native. `files.rename()` is one `mv` through `vm.exec`.

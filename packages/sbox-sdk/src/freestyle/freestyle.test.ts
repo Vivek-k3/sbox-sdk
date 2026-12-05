@@ -1,3 +1,8 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 /**
  * Offline tests for the Freestyle adapter. `freestyle` is replaced by a fake
  * modeled on the real 0.2.23 `.d.ts`; the fake reuses the SDK's own firewall
@@ -31,6 +36,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CallContext, DriverHandle, DriverPty } from "../adapter/index.js";
 import { runConformance } from "../conformance/index.js";
+import { createSandboxClient } from "../index.js";
 import { memory } from "../memory/index.js";
 import {
   ENV_FILE,
@@ -118,7 +124,10 @@ const state = {
   snapshots: new Map<string, SnapRecord>(),
   tls: new Map<string, TlsRuleData & { secret?: Record<string, string> }>(),
   vms: new Map<string, VmRecord>(),
+  /** Run `vm.exec` on the host's real `/bin/sh` (tail-streaming tests). */
+  realShell: false,
   reset() {
+    this.realShell = false;
     this.calls = [];
     this.firewall.clear();
     this.identities.clear();
@@ -231,12 +240,39 @@ const WRAP_RE =
   /^echo \$\$ > (\S+); sh -c ('(?:[^']|'\\'')*'); __r=\$\?; rm -f \S+; exit \$__r$/;
 let pidSeq = 1000;
 
+/** `vm.exec` on a real `/bin/sh`: detached processes, `setsid`, `kill`. */
+function runReal(
+  command: string,
+  env: Record<string, string> | undefined,
+  timeoutMs: number
+): Promise<FsExecResult> {
+  return new Promise((resolve) => {
+    execFile(
+      "/bin/sh",
+      ["-c", command],
+      { env: { ...process.env, ...env }, timeout: timeoutMs },
+      (err, stdout, stderr) => {
+        const statusCode =
+          err?.killed === true
+            ? null
+            : err && typeof err.code === "number"
+              ? err.code
+              : 0;
+        resolve({ statusCode, stderr, stdout });
+      }
+    );
+  });
+}
+
 async function runIn(
   r: VmRecord,
   command: string,
   env: Record<string, string> | undefined,
   timeoutMs: number
 ): Promise<FsExecResult> {
+  if (state.realShell) {
+    return runReal(command, env, timeoutMs);
+  }
   const kill = /__k (\d+) /.exec(command);
   if (kill) {
     r.live.get(Number(kill[1]))?.();
@@ -880,10 +916,21 @@ beforeEach(() => state.reset());
 // tests
 // ---------------------------------------------------------------------------
 
+/**
+ * The fake VM's MiniShell cannot detach processes, so the tail streamer's
+ * probe fails there and exec falls back to one buffered `vm.exec`. `spawn()`
+ * has no fallback; it is covered on a real shell below.
+ */
+const SPAWN_CHECKS = [
+  "exec: spawn background process",
+  "exec: kill process by id",
+];
+
 describe("freestyle adapter (offline conformance)", () => {
   it("passes the shared conformance suite through the fake SDK", async () => {
     const report = await runConformance(freestyle({ apiKey: "fs_test" }), {
       live: true,
+      skip: SPAWN_CHECKS,
       template: {
         source: {
           context: { "app/hello.txt": "hi from context" },
@@ -909,6 +956,85 @@ describe("freestyle adapter (offline conformance)", () => {
     );
     expect(report.checks.length).toBeGreaterThanOrEqual(36);
   }, 60_000);
+});
+
+describe("freestyle adapter (tail streaming)", () => {
+  it("streams, separates stderr, spawns and kills through the VM's shell", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "sbox-freestyle-tail-"));
+    try {
+      const client = createSandboxClient({
+        provider: freestyle({
+          apiKey: "fs_test",
+          streaming: { maxPollMs: 50, minPollMs: 20, tmpDir: scratch },
+        }),
+        telemetry: false,
+      });
+      const sb = await client.create();
+      state.realShell = true;
+
+      const stamps: { at: number; data: string }[] = [];
+      const t0 = Date.now();
+      let exitAt = 0;
+      for await (const ev of sb.commands.run("echo one; sleep 0.6; echo two")) {
+        if (ev.type === "stdout") {
+          stamps.push({ at: Date.now() - t0, data: ev.data });
+        } else if (ev.type === "exit") {
+          exitAt = Date.now() - t0;
+        }
+      }
+      const first = stamps.find((s) => s.data.includes("one"));
+      expect(first).toBeDefined();
+      expect(exitAt - first!.at).toBeGreaterThan(300);
+
+      const r = await sb.commands.run("echo out; echo err >&2; exit 3", {
+        cwd: scratch,
+      });
+      expect(r).toMatchObject({
+        exitCode: 3,
+        stderr: "err\n",
+        stdout: "out\n",
+      });
+
+      const p = await sb.commands.spawn("echo bg");
+      expect((await p.wait()).stdout).toBe("bg\n");
+
+      const sleeper = await sb.commands.spawn("sleep 30");
+      await sb.commands.kill(sleeper.id);
+      expect((await sleeper.wait()).exitCode).toBe(143);
+
+      // stream: false is one buffered vm.exec.
+      const before = state.calls.filter((c) => c.method === "vm.exec").length;
+      expect(
+        (await sb.commands.run("echo quick", { stream: false })).stdout
+      ).toBe("quick\n");
+      expect(
+        state.calls.filter((c) => c.method === "vm.exec").length - before
+      ).toBe(1);
+    } finally {
+      rmSync(scratch, { force: true, recursive: true });
+    }
+  }, 30_000);
+
+  it('runs one buffered vm.exec per command with mode "off"', async () => {
+    const sb = await createSandboxClient({
+      provider: freestyle({ apiKey: "fs_test", streaming: { mode: "off" } }),
+      telemetry: false,
+    }).create();
+    const before = state.calls.filter((c) => c.method === "vm.exec").length;
+    expect((await sb.commands.run("echo hi")).stdout).toBe("hi\n");
+    expect(
+      state.calls.filter((c) => c.method === "vm.exec").length - before
+    ).toBe(1);
+    await expect(sb.commands.spawn("echo bg")).rejects.toMatchObject({
+      code: "NotSupported",
+    });
+  });
+
+  it("rejects invalid streaming options at construction", () => {
+    expect(() =>
+      freestyle({ apiKey: "fs_test", streaming: { minPollMs: 0 } })
+    ).toThrow(/minPollMs/);
+  });
 });
 
 describe("freestyle adapter (mapping)", () => {

@@ -65,8 +65,10 @@ The root filesystem uses `rootfs.persist = "always"` (opt out with `persistRootf
 
 ## Exec and files
 
-- `/exec` is buffered and limited to **600 s per command**. `timeoutMs` is passed through (clamped); commands without one get `execTimeoutSec` (default 600). Longer jobs should be started detached (`nohup … &`) and polled.
-- `kill()` finds the command through `/ps` (every exec carries a unique `$0` marker) and SIGKILLs its process tree from inside the machine. `commands.list()` is `/ps`; `commands.kill(pid)` signals any pid.
+- `/exec` is buffered and limited to **600 s per call**, but commands stream anyway (`streaming: "emulated"`): the adapter runs each one detached in the machine and tails its output files with short `/exec` calls. Streamed commands aren't bound by the 600 s limit, and `timeoutMs` is enforced by the SDK (`TERM`, then `KILL`). See [streaming on providers with buffered exec](/docs/api/commands#streaming-on-providers-with-buffered-exec) for how it works, what it costs, and the `streaming` option.
+- `commands.spawn()` works through the same mechanism (`background: "emulated"`); its id goes to `commands.kill(id)`, which signals the process group. `commands.list()` is `/ps`, and `commands.kill(pid)` also signals any numeric pid or `/ps` match.
+- With `streaming: { mode: "off" }`, `stream: false`, or `stdin`, a command is one buffered `/exec`: `timeoutMs` is passed through (clamped), commands without one get `execTimeoutSec` (default 600), and `kill()` finds the command through `/ps` (every exec carries a unique `$0` marker) and SIGKILLs its process tree.
+- `files.list` / `stat` / `mkdir` / `rename` / `remove` are one `/exec` each.
 - File writes send the bytes in the exec request's `stdin` field (never argv), in 768 KiB chunks, so large and binary files round-trip. Reads fall back to chunked `dd` when a response would exceed Fly's output limit.
 - There is no per-command `cwd`/`env`, so the core wraps the command (`perCommandEnvCwd: false`).
 
@@ -117,20 +119,21 @@ const sb = await client.create({
 | ----------------------------- | :---------: | ----------------------------------------------- |
 | `list` / `region`             |   native    | `fly-next-cursor` pagination                    |
 | `stop` / `pause`              |   native    | `pause` = suspend (memory kept)                 |
-| `killProcess`                 |   native    | `/ps` + `kill` inside the machine               |
+| `killProcess`                 |   native    | `/ps` + `kill`, or the process group of a spawn |
 | `exposePort` / `proxiedFetch` |   native    | app URL + `fly-force-instance-id`               |
 | `volumes` / `secretsVault`    |   native    | Fly volumes; app secrets                        |
-| `streaming`                   |  emulated   | `/exec` is buffered                             |
+| `streaming`                   |  emulated   | in-machine tail over buffered `/exec`           |
+| `background`                  |  emulated   | detached process, tailed                        |
 | `privatePreview`              | unsupported | Fly previews are public; the header only routes |
 | `gpu`                         | unsupported | the Machines API rejects GPU requests           |
 | `snapshot` / `fork`           | unsupported | volume snapshots are not machine snapshots      |
-| `setTimeout` / `background`   | unsupported |                                                 |
+| `setTimeout`                  | unsupported |                                                 |
 | `pty` / `ssh` / `stdin`       | unsupported | `/exec` has no interactive stream               |
 
 Flags: `perCommandEnvCwd: false`, `preservesMemoryOnPause: true`, `preservesDiskOnStop: true` (with `persistRootfs`), `previewModel: "declaredPorts"`.
 
 ## Limitations
 
-- 600 s per exec call; output is returned only when the command ends.
+- 600 s per `/exec` call. Streamed commands aren't affected; buffered ones (`mode: "off"`, `stream: false`, `stdin`) return output only when they end.
 - `lifecycle.idleTimeoutMs` and `maxAgeMs` have no Fly equivalent (Fly Proxy decides when an idle service autostops).
 - `verify()` calls `GET /apps/{app}` and returns the org slug.

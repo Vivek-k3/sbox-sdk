@@ -25,6 +25,71 @@ for await (const ev of sandbox.commands.run(["python", "train.py"])) {
 
 `cmd` is a `string` or `string[]`. The handle also exposes `pid: Promise<string>`, `stdout` / `stderr` as `ReadableStream`s, `kill(signal?)`, and `writeStdin(data)`.
 
+## Streaming on providers with buffered exec
+
+Most providers stream natively (`streaming: "native"`). A few only offer an exec that returns all output when the command ends. For those, `streaming` is `"emulated"`, and how output reaches you depends on the adapter:
+
+| Adapter                                                          | How it streams                                                             |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [Freestyle](/docs/adapters/freestyle), [Fly](/docs/adapters/fly) | In-sandbox tail (below)                                                    |
+| [Maritime](/docs/adapters/maritime)                              | Polls the provider's command API for new output                            |
+| [Buddy](/docs/adapters/buddy)                                    | Follows the provider's command log                                         |
+| [Runloop](/docs/adapters/runloop)                                | Buffered: output arrives when the command ends (the adapter is deprecated) |
+
+### In-sandbox tail
+
+On Freestyle and Fly the adapter runs your command detached inside the sandbox (`nohup`, plus `setsid` when available), with stdout and stderr redirected to files under `/tmp/.sbox/<run id>`. It then polls those files with short execs, each returning only the bytes written since the last poll. So `for await`, `onStdout` / `onStderr` and the byte streams all deliver output while the command runs, and you also get:
+
+- stdout and stderr kept separate, and the real exit code;
+- a `kill(signal?)` that signals the command's process group;
+- commands that outlive the provider's per-request exec limit (Fly's 600 s, Freestyle's five minutes). `timeoutMs` is enforced by the SDK instead: `TERM`, then `KILL` 2 s later, then a `Timeout` error;
+- `commands.spawn()` and `commands.kill(id)` (`background` and `killProcess` are `"emulated"`). The handle's `pid` is the run id, which `commands.kill()` accepts.
+
+The first command in a sandbox runs a one-time probe: the POSIX tools the scripts need (`nohup`, `head`, `tail`, `base64`, `tr`), a writable `/tmp/.sbox`, and a detached process that survives the end of its request. If the probe fails, commands run as one buffered request, as before, and `spawn()` throws `NotSupportedError`.
+
+<Callout type="info" title="A command never runs twice">
+  The SDK only falls back to the buffered exec before your command could have
+  started: a failed probe, or a run directory it could not create. A failure
+  after launch (a launch request that errors, polls that keep failing) rejects
+  the handle with a non-retryable error instead of running the command again.
+</Callout>
+
+A detached command reads stdin from `/dev/null`, so a command with `stdin` runs as one buffered request.
+
+### Cost
+
+Each poll is a full exec round trip. Polls start at `minPollMs` (150 ms), back off by 1.5x while there is no new output up to `maxPollMs` (1 s), and reset when output arrives. A short command costs about four requests (launch, one or two polls, cleanup) instead of one, plus the probe on the first command; a quiet one-hour command costs about 3,600 polls. On providers that bill or rate-limit per request, that adds up.
+
+A spawned background process is polled only while something reads it (`wait()`, `stdout`, `stderr`) or while it has a `timeoutMs` or `signal` to enforce, so an unobserved server costs nothing after launch.
+
+### Tuning
+
+Pass `stream: false` to run one command as a single buffered request:
+
+```ts
+await sandbox.commands.run("cat package.json", { stream: false });
+```
+
+Or configure the adapter:
+
+```ts
+import { fly } from "sbox-sdk/fly";
+
+fly({
+  apiToken,
+  appName,
+  streaming: {
+    mode: "auto", // "auto" (default) | "tail" | "off"
+    minPollMs: 150,
+    maxPollMs: 1000,
+    maxChunkBytes: 262_144, // per channel, per poll
+    tmpDir: "/tmp/.sbox",
+  },
+});
+```
+
+`mode: "off"` makes every command one buffered request and disables `spawn()`. `mode: "tail"` throws instead of falling back, for when live output is a hard requirement. The probe result is cached per sandbox handle, so whether `"tail"` throws is decided on the first command.
+
 ### `ExecOptions`
 
 <AutoTypeTable
