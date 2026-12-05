@@ -4,10 +4,11 @@
 `Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
 and the rest of your code stays the same.
 
-> Status: **alpha** (`0.x`). 22 provider adapters plus a built-in in-memory
-> provider. Every adapter passes the shared conformance suite offline against a
-> fake of its real SDK. `docker` also passes it live; the cloud adapters need
-> live verification with real accounts (see `pnpm test:live`).
+> Status: **alpha** (`0.x`). Adapters for every provider in the
+> [table below](#providers), plus a built-in in-memory provider. Every adapter
+> passes the shared conformance suite offline against a fake of its real SDK.
+> `docker` also passes it live; the cloud adapters need live verification with
+> real accounts (see `pnpm test:live`).
 
 📚 **Docs:** [sbox-sdk.vercel.app](https://sbox-sdk.vercel.app)
 
