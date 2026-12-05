@@ -113,6 +113,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Freestyle      | `sbox-sdk/freestyle`   | `freestyle`                       | ✅         | ❌                            |
 | Together       | `sbox-sdk/together`    | `together-sandbox`                | ✅         | n/a                           |
 | Upstash Box    | `sbox-sdk/upstash-box` | `@upstash/box`                    | ❌         | ❌ (header token)             |
+| Agent37        | `sbox-sdk/agent37`     | _none (REST)_                     | ✅         | ✅                            |
 | Blaxel         | `sbox-sdk/blaxel`      | `@blaxel/core`                    | ✅         | ✅                            |
 | Beam           | `sbox-sdk/beam`        | `@beamcloud/beam-js`              | ✅         | n/a                           |
 | Railway        | `sbox-sdk/railway`     | `railway`                         | ❌         | n/a                           |

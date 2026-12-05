@@ -4,6 +4,7 @@
   "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
+    "agent37",
     "ai",
     "cloudflare-sandbox",
     "code-interpreter",
@@ -182,6 +183,10 @@
     "./upstash-box": {
       "types": "./dist/upstash-box/index.d.ts",
       "import": "./dist/upstash-box/index.js"
+    },
+    "./agent37": {
+      "types": "./dist/agent37/index.d.ts",
+      "import": "./dist/agent37/index.js"
     },
     "./docker": {
       "types": "./dist/docker/index.d.ts",

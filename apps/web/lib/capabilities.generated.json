@@ -443,6 +443,43 @@
     },
     "name": "upstash-box"
   },
+  "agent37": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "emulated",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "emulated",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "native",
+      "pty": "unsupported",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "unsupported",
+      "stop": "native",
+      "streaming": "unsupported",
+      "templateBuild": "native",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": true,
+      "previewModel": "subdomain",
+      "templateSources": ["dockerfile", "image"]
+    },
+    "name": "agent37"
+  },
   "blaxel": {
     "caps": {
       "background": "native",
