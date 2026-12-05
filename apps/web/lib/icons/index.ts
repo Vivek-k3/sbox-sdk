@@ -9,6 +9,7 @@
 import type { ComponentType, SVGProps } from "react";
 
 import { Agent37Icon } from "./agent37";
+import { AgentOsIcon } from "./agentos";
 import { ArchilIcon } from "./archil";
 import { AwsLambdaIcon } from "./aws-lambda";
 import { BasetenIcon } from "./baseten";
@@ -43,6 +44,7 @@ import { UpstashBoxIcon } from "./upstash-box";
 import { VercelIcon } from "./vercel";
 
 export {
+  AgentOsIcon,
   Agent37Icon,
   ArchilIcon,
   BuddyIcon,
@@ -82,6 +84,7 @@ export type ProviderIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   agent37: Agent37Icon,
+  agentos: AgentOsIcon,
   archil: ArchilIcon,
   "aws-lambda": AwsLambdaIcon,
   baseten: BasetenIcon,

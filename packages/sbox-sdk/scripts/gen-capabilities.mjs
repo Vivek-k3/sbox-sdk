@@ -28,6 +28,7 @@ export const ADAPTERS = [
   "memory",
   "archil",
   "docker",
+  "agentos",
   "microsandbox",
   "microsandbox-cloud",
   "e2b",

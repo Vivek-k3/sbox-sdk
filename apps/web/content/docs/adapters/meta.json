@@ -4,6 +4,7 @@
   "pages": [
     "memory",
     "docker",
+    "agentos",
     "archil",
     "microsandbox",
     "microsandbox-cloud",

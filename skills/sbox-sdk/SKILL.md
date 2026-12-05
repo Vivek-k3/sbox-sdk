@@ -3,9 +3,9 @@ name: sbox-sdk
 description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
-  Together, Upstash Box, Styne, Agent37, Luxor, Baseten, Instabox, Blaxel, Beam,
-  Railway, Northflank, Fly, AWS Lambda MicroVMs, local
-  Docker, and a built-in in-memory provider). Covers installing the SDK plus an
+  Together, Upstash Box, Styne, Agent37, Boat, Instabox, Microsandbox, Baseten, Buddy,
+  Luxor, Archil, boxd, Maritime, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs,
+  local Docker, Rivet agentOS, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
   files, executing code, building templates from a Dockerfile, exposing ports
   (incl. browser-safe private previews), PTY terminals, pause/resume, and giving an AI agent
@@ -41,16 +41,14 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Maritime → `maritime-sdk`, Upstash Box → `@upstash/box`, Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, boxd → `@boxd-sh/sdk` (Node gRPC; public previews; memory snapshots), Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Archil → `disk` (Node >=22.19), Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Luxor → `@luxorai/sandbox` (Node 22+), Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Buddy → `@buddy-works/sandbox-sdk@0.3.0`, Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Baseten → `@basetenlabs/sandbox@0.5.0` (Node 22+), Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Microsandbox → `microsandbox` (Node 22+, matching native runtime), Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Boat → `@boatdev/sdk`, Blaxel →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Instabox → `@insforge/instabox-sdk` 0.11.x, Blaxel →
-   `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`,
+   Boat → `@boatdev/sdk`, Instabox → `@insforge/instabox-sdk` 0.11.x, Microsandbox → `microsandbox`
+   (Node 22+, matching native runtime), Baseten → `@basetenlabs/sandbox@0.5.0` (Node 22+), Buddy →
+   `@buddy-works/sandbox-sdk@0.3.0`, Luxor → `@luxorai/sandbox` (Node 22+), Archil → `disk` (Node >=22.19),
+   boxd → `@boxd-sh/sdk` (Node gRPC; public previews; memory snapshots), Maritime → `maritime-sdk`, Blaxel →
+   `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`, Rivet agentOS →
+   `@rivet-dev/agentos-core` (`sbox-sdk/agentos`: an in-process WebAssembly + V8 VM
+   with no credentials, Docker or cloud account; Node >= 22 on macOS/Linux). **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, `sbox-sdk/styne`
    (REST), `sbox-sdk/agent37`

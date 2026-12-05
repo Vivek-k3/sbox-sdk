@@ -239,6 +239,11 @@ const META: [id: string, name: string, note: string][] = [
     "Local containers via the Engine API: OrbStack, Docker Desktop, Colima, Podman.",
   ],
   [
+    "agentos",
+    "Rivet agentOS",
+    "In-process WebAssembly + V8 VM: no credentials, no Docker, boots in ~1s.",
+  ],
+  [
     "archil",
     "Archil",
     "Persistent Firecracker VMs with Archil disks, PTY and header-auth previews.",
@@ -424,6 +429,7 @@ export const LEVEL_LABEL: Record<Level, string> = {
  * the page's `icon` frontmatter).
  */
 export const BETA_PROVIDERS: ReadonlySet<string> = new Set([
+  "agentos",
   "microsandbox",
   "microsandbox-cloud",
   "railway",

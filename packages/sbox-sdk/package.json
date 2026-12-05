@@ -5,6 +5,7 @@
   "keywords": [
     "agent",
     "agent37",
+    "agentos",
     "ai",
     "archil",
     "baseten",
@@ -23,6 +24,7 @@
     "luxor",
     "maritime",
     "microvm",
+    "rivet",
     "sandbox",
     "styne",
     "superserve",
@@ -205,6 +207,10 @@
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
     },
+    "./agentos": {
+      "types": "./dist/agentos/index.d.ts",
+      "import": "./dist/agentos/index.js"
+    },
     "./maritime": {
       "types": "./dist/maritime/index.d.ts",
       "import": "./dist/maritime/index.js"
@@ -279,6 +285,7 @@
     "@microsandbox/remote": "0.8.3",
     "@northflank/js-client": "^0.13.0",
     "@openai/agents": "^0.12.0",
+    "@rivet-dev/agentos-core": "0.4.9",
     "@runloop/api-client": "*",
     "@sbox-sdk/config": "workspace:*",
     "@superserve/sdk": "^0.13.0",
@@ -322,6 +329,7 @@
     "@mastra/core": "^1.0.0",
     "@northflank/js-client": ">=0.13.0",
     "@openai/agents": ">=0.12.0",
+    "@rivet-dev/agentos-core": "^0.4.9",
     "@runloop/api-client": ">=1.24.0",
     "@superserve/sdk": ">=0.13.0",
     "@upstash/box": ">=0.8.0",
@@ -379,6 +387,9 @@
       "optional": true
     },
     "@openai/agents": {
+      "optional": true
+    },
+    "@rivet-dev/agentos-core": {
       "optional": true
     },
     "@runloop/api-client": {

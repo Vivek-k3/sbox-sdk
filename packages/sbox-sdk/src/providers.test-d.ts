@@ -7,6 +7,7 @@
 import { expectTypeOf } from "vitest";
 
 import type { AGENT37_CAPS } from "./agent37/index.js";
+import type { AgentOsCaps } from "./agentos/index.js";
 import type { ARCHIL_CAPS } from "./archil/index.js";
 import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BASETEN_CAPS } from "./baseten/index.js";
@@ -224,6 +225,16 @@ export function _providerTypeChecks(): void {
     Client<typeof UPSTASH_BOX_CAPS>["templates"]
   >().toEqualTypeOf<undefined>();
 
+  // agentOS (embedded): in-process VM with PTY, code interpreter and
+  // filesystem snapshots; no ports, egress control, SSH or templates.
+  expectTypeOf<SB<AgentOsCaps>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<SB<AgentOsCaps>["code"]>().toEqualTypeOf<CodeAPI>();
+  expectTypeOf<SB<AgentOsCaps>["snapshots"]>().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<AgentOsCaps>["ports"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<AgentOsCaps>["network"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<AgentOsCaps>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<Client<AgentOsCaps>["templates"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<Client<AgentOsCaps>["volumes"]>().toEqualTypeOf<undefined>();
   // REST-only: fork, snapshots, live egress, ports and volumes; no PTY or SSH.
   expectTypeOf<
     Client<typeof STYNE_CAPS>["templates"]

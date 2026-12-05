@@ -54,6 +54,12 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  agentos: {
+    notes:
+      "No account, key or Docker daemon: the adapter boots an agentOS VM inside your Node process. Install the optional peer dependency @rivet-dev/agentos-core; agentOS needs Node >= 22 on macOS or Linux (glibc), x64 or arm64.",
+    summary: "No credentials: runs in-process.",
+    vars: [],
+  },
   archil: {
     notes:
       "The disk SDK resolves ARCHIL_API_KEY and ARCHIL_REGION when factory options are omitted. Node >=22.19 is required.",

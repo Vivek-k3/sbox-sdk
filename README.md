@@ -7,8 +7,8 @@ and the rest of your code stays the same.
 > Status: **alpha** (`0.x`). Adapters for every provider in the
 > [table below](#providers), plus a built-in in-memory provider. Every adapter
 > passes the shared conformance suite offline against a fake of its real SDK.
-> `docker` also passes it live; the cloud adapters need live verification with
-> real accounts (see `pnpm test:live`).
+> `docker` and `agentos` also pass it live; the cloud adapters need live
+> verification with real accounts (see `pnpm test:live`).
 
 📚 **Docs:** [sbox-sdk.vercel.app](https://sbox-sdk.vercel.app)
 
@@ -104,6 +104,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Provider           | Import                        | Peer SDK                                  | Templates                    | Browser-safe private previews |
 | ------------------ | ----------------------------- | ----------------------------------------- | ---------------------------- | ----------------------------- |
 | Docker (local)     | `sbox-sdk/docker`             | _none (Engine API)_                       | ✅                           | n/a (localhost)               |
+| Rivet agentOS      | `sbox-sdk/agentos`            | `@rivet-dev/agentos-core` (Node 22+)      | ❌                           | n/a (no ports)                |
 | E2B                | `sbox-sdk/e2b`                | `@e2b/code-interpreter`                   | ✅                           | ❌ (header token)             |
 | Daytona            | `sbox-sdk/daytona`            | `@daytona/sdk`                            | ✅                           | ✅                            |
 | Vercel             | `sbox-sdk/vercel`             | `@vercel/sandbox`                         | ❌                           | ❌ (public only)              |

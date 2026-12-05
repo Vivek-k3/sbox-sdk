@@ -224,6 +224,9 @@ importers:
       '@openai/agents':
         specifier: ^0.12.0
         version: 0.12.0(@aws-sdk/credential-provider-node@3.972.98)(@cfworker/json-schema@4.1.1)(@smithy/signature-v4@5.7.5)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.4.3)
+      '@rivet-dev/agentos-core':
+        specifier: 0.4.9
+        version: 0.4.9
       '@runloop/api-client':
         specifier: '*'
         version: 1.24.1
@@ -582,6 +585,10 @@ packages:
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
+
+  '@bare-ts/lib@0.4.1':
+    resolution: {integrity: sha512-G9RnojF6PJjAF6ULnlOc2C10gnCk0jgywZXxVhxDH2Kw4pCNdf0jGk+bYm1kIE9VbzJ9m5iG53mT92jXTCzPzA==}
+    engines: {node: ^14.18.0 || >=16.0.0}
 
   '@basetenlabs/client@0.5.0':
     resolution: {integrity: sha512-5Ubj1fWD8GxCXfymSjF50tBQ9sZj/G+0r2JVpMZk148+oW+hlnWGHPnaRAIWVvvBh4vhFaNQeYOMpmuUT3xQmw==}
@@ -2905,6 +2912,40 @@ packages:
   '@radix-ui/rect@1.1.2':
     resolution: {integrity: sha512-xnXE7wG13PI+cxieVssYXlQJuYVRhH9NBoxt3KNwzghDIA69GMm7d4wXRouHIYjE+KvS6U/MsMO73NdS2MH9ZA==}
 
+  '@rivet-dev/agentos-core@0.4.9':
+    resolution: {integrity: sha512-7UWtu3PQcj34RKGbs2ypvcGhIHgXgHuYzNKURrVwdhCUXtvOSbiq6HaAhNHvmpU2Ob7hRgon7lJIZKPEJt/88w==}
+
+  '@rivet-dev/agentos-runtime-core@0.4.9':
+    resolution: {integrity: sha512-4l0Wh6Xc9/4HbZPFIEYp/D60KhjMYdKDpCyw/eA8PGdNNWCUJa07UxMuJLt6NGfOfj96lM5QdmWBKQL+xb68HA==}
+
+  '@rivet-dev/agentos-runtime-sidecar-darwin-arm64@0.4.9':
+    resolution: {integrity: sha512-9U7QRinHTfTPk9iOWddHbYSNoI9gBfu30gVVVLz1vDdkiUl82WQ7t20KcHii+Djp5RBn4xLLEaFdY5sYe+lvcg==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@rivet-dev/agentos-runtime-sidecar-darwin-x64@0.4.9':
+    resolution: {integrity: sha512-n4DA3G+drLPIv2cC3lVHL10FfY8C2F0I6jNmGoSHgPdLhH0frNQsbWdxJgjKXAQcWddiySvzVGZH4A9vg9dhLw==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@rivet-dev/agentos-runtime-sidecar-linux-arm64-gnu@0.4.9':
+    resolution: {integrity: sha512-PcWTzd5YK50W/XzWslmu8C9dMt8N/PGzOOmzubCNWZbCBicenVx7+WiiY+2rl83KSIIzPuieodiSMt7qRktVWg==}
+    engines: {node: '>=20'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@rivet-dev/agentos-runtime-sidecar-linux-x64-gnu@0.4.9':
+    resolution: {integrity: sha512-jCgzK6y2cycyBYmNgjFq6QmNIhWlyHXLtYWWZbAGoBK4ZimImibXt9S/vsiNYr7jo5IF1i98o7uvq8YnD2JZSA==}
+    engines: {node: '>=20'}
+    cpu: [x64]
+    os: [linux]
+
+  '@rivet-dev/agentos-runtime-sidecar@0.4.9':
+    resolution: {integrity: sha512-44OBAIp4NWF1ylcTQar56IsEekfjgAImZy+FDi08FXXTM0cMTEamLf60loy4bEidiOwkLqOX7p5/6MZQLVFgCQ==}
+    engines: {node: '>=20'}
+
   '@rollup/rollup-android-arm-eabi@4.62.2':
     resolution: {integrity: sha512-6o7ZLZK+BeenkZCFNDXqpbjw9bD6nuWonvS/lwQJp7NoVVxm6p3qE7qQ5jGuBjiFsgvqjD8mZAU5oWxTmbOeOg==}
     cpu: [arm]
@@ -3581,6 +3622,9 @@ packages:
 
   '@xterm/headless@5.5.0':
     resolution: {integrity: sha512-5xXB7kdQlFBP82ViMJTwwEc3gKCLGKR/eoxQm4zge7GPBl86tCdI0IdPJjoKd8mUSFXz5V7i/25sfsEkP4j46g==}
+
+  '@xterm/headless@6.0.0':
+    resolution: {integrity: sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==}
 
   '@xterm/xterm@5.5.0':
     resolution: {integrity: sha512-hqJHYaQb5OptNunnyAnkHyM8aCjZ1MEIDTQu1iIbbTD/xops91NB5yq1ZK/dC2JDbVWtF23zUtl9JE2NqwT87A==}
@@ -5181,6 +5225,9 @@ packages:
   log-symbols@6.0.0:
     resolution: {integrity: sha512-i24m8rpwhmPIS4zscNzK6MSEhk0DUWa/8iYQWxhffV8jkI4Phvs3F+quL5xvS0gdQR0FyTCMMH33Y78dDTzzIw==}
     engines: {node: '>=18'}
+
+  long-timeout@0.1.1:
+    resolution: {integrity: sha512-BFRuQUqc7x2NWxfJBCyUrN8iYUYznzL9JROmRz1gZ6KlOIgmoD+njPVbb+VNn2nGMKggMsK79iUNErillsrx7w==}
 
   long@5.3.2:
     resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
@@ -7484,6 +7531,8 @@ snapshots:
   '@babel/runtime@7.29.7': {}
 
   '@balena/dockerignore@1.0.2': {}
+
+  '@bare-ts/lib@0.4.1': {}
 
   '@basetenlabs/client@0.5.0': {}
 
@@ -9946,6 +9995,41 @@ snapshots:
 
   '@radix-ui/rect@1.1.2': {}
 
+  '@rivet-dev/agentos-core@0.4.9':
+    dependencies:
+      '@rivet-dev/agentos-runtime-core': 0.4.9
+      '@rivet-dev/agentos-runtime-sidecar': 0.4.9
+      '@xterm/headless': 6.0.0
+      croner: 10.0.1
+      long-timeout: 0.1.1
+      zod: 4.6.7
+
+  '@rivet-dev/agentos-runtime-core@0.4.9':
+    dependencies:
+      '@bare-ts/lib': 0.4.1
+      '@rivet-dev/agentos-runtime-sidecar': 0.4.9
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
+
+  '@rivet-dev/agentos-runtime-sidecar-darwin-arm64@0.4.9':
+    optional: true
+
+  '@rivet-dev/agentos-runtime-sidecar-darwin-x64@0.4.9':
+    optional: true
+
+  '@rivet-dev/agentos-runtime-sidecar-linux-arm64-gnu@0.4.9':
+    optional: true
+
+  '@rivet-dev/agentos-runtime-sidecar-linux-x64-gnu@0.4.9':
+    optional: true
+
+  '@rivet-dev/agentos-runtime-sidecar@0.4.9':
+    optionalDependencies:
+      '@rivet-dev/agentos-runtime-sidecar-darwin-arm64': 0.4.9
+      '@rivet-dev/agentos-runtime-sidecar-darwin-x64': 0.4.9
+      '@rivet-dev/agentos-runtime-sidecar-linux-arm64-gnu': 0.4.9
+      '@rivet-dev/agentos-runtime-sidecar-linux-x64-gnu': 0.4.9
+
   '@rollup/rollup-android-arm-eabi@4.62.2':
     optional: true
 
@@ -10653,6 +10737,8 @@ snapshots:
       '@xterm/xterm': 5.5.0
 
   '@xterm/headless@5.5.0': {}
+
+  '@xterm/headless@6.0.0': {}
 
   '@xterm/xterm@5.5.0': {}
 
@@ -12347,6 +12433,8 @@ snapshots:
     dependencies:
       chalk: 5.6.2
       is-unicode-supported: 1.3.0
+
+  long-timeout@0.1.1: {}
 
   long@5.3.2: {}
 
