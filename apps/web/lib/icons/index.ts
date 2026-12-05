@@ -8,6 +8,7 @@
  */
 import type { ComponentType, SVGProps } from "react";
 
+import { ArchilIcon } from "./archil";
 import { AwsLambdaIcon } from "./aws-lambda";
 import { BasetenIcon } from "./baseten";
 import { BeamIcon } from "./beam";
@@ -38,6 +39,7 @@ import { UpstashBoxIcon } from "./upstash-box";
 import { VercelIcon } from "./vercel";
 
 export {
+  ArchilIcon,
   BuddyIcon,
   BasetenIcon,
   AwsLambdaIcon,
@@ -71,6 +73,7 @@ export {
 export type ProviderIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
+  archil: ArchilIcon,
   "aws-lambda": AwsLambdaIcon,
   baseten: BasetenIcon,
   beam: BeamIcon,

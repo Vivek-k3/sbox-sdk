@@ -6,6 +6,7 @@
  */
 import { expectTypeOf } from "vitest";
 
+import type { ARCHIL_CAPS } from "./archil/index.js";
 import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BASETEN_CAPS } from "./baseten/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
@@ -56,6 +57,19 @@ type Client<C> = C extends import("./internal/capabilities.js").CapabilityMap
   : never;
 
 export function _providerTypeChecks(): void {
+  expectTypeOf<SB<typeof ARCHIL_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<SB<typeof ARCHIL_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<SB<typeof ARCHIL_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    SB<typeof ARCHIL_CAPS>["snapshots"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof ARCHIL_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    Client<typeof ARCHIL_CAPS>["volumes"]
+  >().toEqualTypeOf<VolumesAPI>();
+
   expectTypeOf<
     Client<typeof LUXOR_CAPS>["templates"]
   >().toEqualTypeOf<TemplatesAPI>();

@@ -52,6 +52,11 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   codesandbox: { apiKey: "CSB_API_KEY" },
   daytona: { apiKey: "DAYTONA_API_KEY", target: "DAYTONA_TARGET" },
   docker: { socketPath: "DOCKER_HOST" },
+  archil: {
+    apiKey: "ARCHIL_API_KEY",
+    region: "ARCHIL_REGION",
+    baseUrl: "ARCHIL_BASE_URL",
+  },
   microsandbox: { image: "MSB_IMAGE" },
   "microsandbox-cloud": {
     apiKey: "MSB_API_KEY",
@@ -121,6 +126,7 @@ function optionsFromEnv(id: string): Record<string, unknown> {
 
 /** Registry of the network-backed adapters the CLI can drive by id. */
 const PROVIDERS: Record<string, ProviderMeta> = {
+  archil: { caps: "ARCHIL_CAPS", factory: "archil", pkg: "disk" },
   luxor: { caps: "LUXOR_CAPS", factory: "luxor", pkg: "@luxorai/sandbox" },
   buddy: {
     caps: "BUDDY_CAPS",
