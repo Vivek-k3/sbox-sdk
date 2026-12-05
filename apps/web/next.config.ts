@@ -16,6 +16,13 @@ const generalPages = [
 
 const nextConfig: NextConfig = {
   redirects: () => [
+    // One canonical host: the Vercel alias duplicates every page otherwise.
+    {
+      destination: "https://www.sbox-sdk.dev/:path*",
+      has: [{ type: "host", value: "sbox-sdk.vercel.app" }],
+      permanent: true,
+      source: "/:path*",
+    },
     { destination: "/general/overview", permanent: true, source: "/docs" },
     { destination: "/adapters/memory", permanent: false, source: "/adapters" },
     { destination: "/api/client", permanent: false, source: "/api" },

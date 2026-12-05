@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 
+import { JsonLd } from "@/components/json-ld";
+import { CLOUD_NAME, SITE_URL } from "@/lib/site";
+
 import {
   CloudCta,
   CloudHero,
@@ -13,10 +16,45 @@ import { DotStrip, Foot, Nav, Page } from "../_matrix/ui";
 
 /* sbox cloud, set on the same dot-matrix panel as the SDK site. */
 
+const description =
+  "Sandbox Cloud (sbox cloud) gives your code one API key for every sandbox provider. Bring your own keys; it routes, fails over and meters every sandbox.";
+
 export const metadata: Metadata = {
-  description:
-    "One key for every sandbox provider. Bring your own keys; sbox routes, fails over and meters every call.",
-  title: "sbox cloud",
+  alternates: { canonical: "/cloud" },
+  description,
+  openGraph: {
+    description,
+    images: [
+      {
+        alt: "Sandbox Cloud: one key, every sandbox",
+        height: 630,
+        url: "/og/cloud.png",
+        width: 1200,
+      },
+    ],
+    title: "Sandbox Cloud: one API key for every sandbox provider",
+    url: "/cloud",
+  },
+  title: {
+    absolute:
+      "Sandbox Cloud: one API key for every sandbox provider | sbox cloud",
+  },
+  twitter: {
+    description,
+    images: ["/og/cloud.png"],
+    title: "Sandbox Cloud: one API key for every sandbox provider",
+  },
+};
+
+const LD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  alternateName: ["sbox cloud", "sbox-cloud"],
+  applicationCategory: "DeveloperApplication",
+  description,
+  name: CLOUD_NAME,
+  operatingSystem: "Any",
+  url: `${SITE_URL}/cloud`,
 };
 
 const LINKS = [
@@ -28,6 +66,7 @@ const LINKS = [
 
 const Cloud = () => (
   <Page>
+    <JsonLd data={LD} />
     <Nav
       brand="sbox cloud"
       cta={["Get your key", DASHBOARD]}
