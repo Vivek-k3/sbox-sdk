@@ -122,6 +122,20 @@ export {
   assertEnvKeys,
 } from "../internal/shell.js";
 
+// ---- tail-based live streaming (for fire-once exec transports) ----
+export {
+  createTailStreamer,
+  resolveTailStreaming,
+} from "../internal/tail-exec.js";
+export type {
+  ResolvedTailStreaming,
+  TailStreamer,
+  TailStreamerConfig,
+  TailStreamingMode,
+  TailStreamingOptions,
+  TailTransport,
+} from "../internal/tail-exec.js";
+
 // ---- template helpers (cache key, context loading, tar, Dockerfile parse) ----
 export {
   templateCacheKey,

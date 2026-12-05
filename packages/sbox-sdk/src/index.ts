@@ -53,6 +53,10 @@ export type {
 export { DEFAULT_SIZES, SIZE_PRESETS } from "./internal/capabilities.js";
 
 export type * from "./internal/types.js";
+export type {
+  TailStreamingMode,
+  TailStreamingOptions,
+} from "./internal/tail-exec.js";
 
 export type {
   SandboxPlugin,

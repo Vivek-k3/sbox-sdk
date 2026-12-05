@@ -245,6 +245,13 @@ export interface ExecOptions {
   signal?: AbortSignal;
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
+  /**
+   * `false` asks providers that emulate streaming (`streaming: "emulated"`)
+   * to run this command as one buffered request instead of streaming it
+   * through the sandbox: cheaper for short commands. Native streaming
+   * providers ignore it.
+   */
+  stream?: boolean;
 }
 
 export interface TelemetryOptions {
