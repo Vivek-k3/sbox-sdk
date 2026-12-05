@@ -89,6 +89,31 @@ const FLAGS = defaultFlags({
   preservesMemoryOnPause: true,
   previewModel: "subdomain",
   templateSources: ["dockerfile", "image"],
+  // Sandbox names are unique per team. create() always sends a name: the
+  // caller's, or one hashed from the key (with native createIfNotExists). A
+  // retry of a lost response reuses that sandbox (or gets a 409 that create()
+  // resolves through the key label), so a retry never makes a twin.
+  idempotency: "exact",
+  // No `limits`: the pinned SDK documents no port, label or timeout limits
+  // beyond the one-volume cap that create() enforces itself.
+  specSupport: {
+    // Disk, shm and GPU have no create field in SDK 0.5.0; create() throws.
+    diskMB: "rejected",
+    gpu: "rejected",
+    shmMB: "rejected",
+    // CPU is tied to memory: only the documented vcpus/memory pairs are
+    // accepted, and vcpus is applied by picking that memory size.
+    vcpus: "approximate",
+  },
+  // Documented memory/CPU sizes (see MEMORY_CPU). The default ladder carries a
+  // diskMB, which create() rejects, and an 8 vCPU / 16 GB pair Baseten does not
+  // offer, so presets must map onto real tiers.
+  sizes: {
+    large: { memoryMB: 8192, vcpus: 4 },
+    medium: { memoryMB: 4096, vcpus: 2 },
+    small: { memoryMB: 2048, vcpus: 1 },
+    xlarge: { memoryMB: 32_768, vcpus: 8 },
+  },
 });
 function invalid(message: string): never {
   throw new SandboxError("Validation", message, { provider: PROVIDER });

@@ -31,7 +31,7 @@ import type {
 } from "@basetenlabs/sandbox";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { AsyncQueue, SandboxError } from "../adapter/index.js";
+import { AsyncQueue, resolveFlags, SandboxError } from "../adapter/index.js";
 import type {
   CallContext,
   DriverHandle,
@@ -767,4 +767,41 @@ it("recovers a named create retry but preserves conflicts for other requests", a
       { ...c, idempotencyKey: "another-request" }
     )
   ).rejects.toMatchObject({ status: 409 });
+});
+
+it("declares the create contract the adapter enforces", () => {
+  const flags = resolveFlags(provider().flags);
+  expect(flags.idempotency).toBe("exact");
+  expect(flags.limits).toEqual({});
+  expect(flags.specSupport).toMatchObject({
+    diskMB: "rejected",
+    gpu: "rejected",
+    shmMB: "rejected",
+    vcpus: "approximate",
+    memoryMB: "exact",
+    idleTimeoutMs: "exact",
+    maxAgeMs: "exact",
+  });
+  // Every rejected field really throws, and every size is a creatable tier.
+  for (const resources of [{ diskMB: 1 }, { shmMB: 1 }, { gpu: "A10" }])
+    expect(() => basetenCreateRequest({ resources }, { apiKey: "x" })).toThrow(
+      SandboxError
+    );
+  expect(Object.keys(flags.sizes).toSorted()).toEqual([
+    "large",
+    "medium",
+    "small",
+    "xlarge",
+  ]);
+  for (const preset of Object.values(flags.sizes))
+    expect(
+      basetenCreateRequest({ resources: preset }, { apiKey: "x" }).memory
+    ).toBe(preset.memoryMB);
+});
+
+it("expands spec.size onto Baseten memory tiers without a disk size", async () => {
+  const client = createSandboxClient({ provider: provider() });
+  await client.create({ size: "small" });
+  await client.create({ size: "xlarge" });
+  expect(creates.map((c) => c.memory)).toEqual([2048, 32_768]);
 });

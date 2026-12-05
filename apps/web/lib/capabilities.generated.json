@@ -654,8 +654,37 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "memoryMB": 32768,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "rejected",
+        "gpu": "rejected",
+        "idleTimeoutMs": "exact",
+        "maxAgeMs": "exact",
+        "memoryMB": "exact",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
       "templateSources": ["dockerfile", "image"]
     },
     "name": "baseten"
