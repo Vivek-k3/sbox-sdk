@@ -209,6 +209,7 @@ Interactive stdin, PTY, programmatic SSH credentials, volumes, egress control,
 metrics, GPUs, file watching and named vault references are unsupported.
 Private previews need explicit stable `previewAuth: { username, password }` and
 return Basic Authorization headers; they cannot authenticate browser WebSockets.
+
 ### Microsandbox
 
 - Import `microsandbox` or `microsandboxCloud` from `sbox-sdk/microsandbox`.

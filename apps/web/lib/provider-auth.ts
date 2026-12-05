@@ -139,6 +139,23 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  boat: {
+    summary: "A Boat API key.",
+    vars: [
+      {
+        description: "Boat API key (boat_...).",
+        env: "BOAT_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "API base URL. Defaults to https://boat.dev/api/v1.",
+        env: "BOAT_API_BASE",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   buddy: {
     notes:
       "Enable the API in Buddy workspace settings. Grant SANDBOX_READ, SANDBOX_WRITE and SANDBOX_MANAGE for deletion. Buddy's SDK requires Node ^20.19.0 or >=22.12.0.",
@@ -172,19 +189,6 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         description: "Self-hosted API URL, including /api where required.",
         env: "BUDDY_API_URL",
         option: "apiUrl",
-  boat: {
-    summary: "A Boat API key.",
-    vars: [
-      {
-        description: "Boat API key (boat_...).",
-        env: "BOAT_API_KEY",
-        option: "apiKey",
-        required: true,
-      },
-      {
-        description: "API base URL. Defaults to https://boat.dev/api/v1.",
-        env: "BOAT_API_BASE",
-        option: "baseUrl",
         required: false,
       },
     ],

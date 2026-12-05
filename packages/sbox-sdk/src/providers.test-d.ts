@@ -10,8 +10,8 @@ import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BASETEN_CAPS } from "./baseten/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
 import type { BLAXEL_CAPS } from "./blaxel/index.js";
-import type { BUDDY_CAPS } from "./buddy/index.js";
 import type { BOAT_CAPS } from "./boat/index.js";
+import type { BUDDY_CAPS } from "./buddy/index.js";
 import type { CLOUDFLARE_CAPS } from "./cloudflare/index.js";
 import type { DAYTONA_CAPS } from "./daytona/index.js";
 import type { DOCKER_CAPS } from "./docker/index.js";
@@ -68,6 +68,7 @@ export function _providerTypeChecks(): void {
   >().toEqualTypeOf<undefined>();
   expectTypeOf<
     Client<typeof BUDDY_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
   expectTypeOf<
     Client<typeof BASETEN_CAPS>["templates"]
   >().toEqualTypeOf<TemplatesAPI>();
