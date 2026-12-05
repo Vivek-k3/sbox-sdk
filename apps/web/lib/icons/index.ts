@@ -1,7 +1,8 @@
 /**
- * Adapter logos as `currentColor` SVG components. Brand marks are sourced from
- * simple-icons (Vercel, Cloudflare, AWS, Fly, Modal) and daytona.io (Daytona);
- * E2B and the in-memory provider use authored glyphs (no public brand SVG).
+ * Adapter logos as SVG components, each from the company's official mark (see
+ * the source comment in each file). Single-colour marks are recoloured to
+ * `currentColor`; multi-colour marks and tiles are embedded from
+ * `/public/providers`. Only the in-memory provider uses an authored glyph.
  *
  * `PROVIDER_ICONS` is keyed by the same provider ids as `@/lib/capabilities`.
  */
