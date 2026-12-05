@@ -56,6 +56,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     apiKey: "ARCHIL_API_KEY",
     region: "ARCHIL_REGION",
     baseUrl: "ARCHIL_BASE_URL",
+  },
   microsandbox: { image: "MSB_IMAGE" },
   "microsandbox-cloud": {
     apiKey: "MSB_API_KEY",

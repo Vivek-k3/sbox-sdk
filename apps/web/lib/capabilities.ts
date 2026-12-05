@@ -177,6 +177,8 @@ const META: [id: string, name: string, note: string][] = [
     "archil",
     "Archil",
     "Persistent Firecracker VMs with Archil disks, PTY and header-auth previews.",
+  ],
+  [
     "microsandbox",
     "Microsandbox",
     "Local libkrun microVMs with retained jobs, snapshots and forks. Beta; Node 22+.",
