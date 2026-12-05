@@ -226,6 +226,11 @@ const META: [id: string, name: string, note: string][] = [
     "Persistent containers that pause when idle; previews and snapshots.",
   ],
   [
+    "baseten",
+    "Baseten",
+    "Hosted microVMs with streamed commands, private previews, images and volumes.",
+  ],
+  [
     "blaxel",
     "Blaxel",
     "Standby sandboxes with snapshots, fork and preview tokens.",

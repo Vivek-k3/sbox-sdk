@@ -170,6 +170,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1075.0
         version: 3.1075.0
+      '@basetenlabs/sandbox':
+        specifier: 0.5.0
+        version: 0.5.0
       '@beamcloud/beam-js':
         specifier: ^1.1.6
         version: 1.1.6(bufferutil@4.1.0)(typescript@5.9.2)(utf-8-validate@6.0.6)
@@ -263,6 +266,9 @@ importers:
       typescript:
         specifier: 5.9.2
         version: 5.9.2
+      undici:
+        specifier: 8.11.2
+        version: 8.11.2
       vitest:
         specifier: ^3.2.4
         version: 3.2.6(@types/debug@4.1.13)(@types/node@25.9.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.4)(yaml@2.9.0)
@@ -553,6 +559,14 @@ packages:
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
+
+  '@basetenlabs/client@0.5.0':
+    resolution: {integrity: sha512-5Ubj1fWD8GxCXfymSjF50tBQ9sZj/G+0r2JVpMZk148+oW+hlnWGHPnaRAIWVvvBh4vhFaNQeYOMpmuUT3xQmw==}
+    engines: {node: '>=22'}
+
+  '@basetenlabs/sandbox@0.5.0':
+    resolution: {integrity: sha512-GOtEBCcj/a3dEOd8GKN6cPebvLB5N2UTjTUYnWjKToz6qPcaMLvgva1o2d2jNZX8yZlsRkd1aRUWBVI52gtUTg==}
+    engines: {node: '>=22'}
 
   '@beamcloud/beam-js@1.1.6':
     resolution: {integrity: sha512-Cy+0hd9hztfH647yDYD/5f0rA3TdVe0DHRZhniMYn3K+THZkzhESz8HCY6CW2HsMuZH3DMce/JGVv7uhs5yOmQ==}
@@ -6509,6 +6523,10 @@ packages:
     resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
     engines: {node: '>=20.18.1'}
 
+  undici@8.11.2:
+    resolution: {integrity: sha512-u4UB2/IrKdU6lFxumHmmo1a3fCQO5tzQllRorfoRS63txhrB7xTpSn1PftwC4qEHkOaqP95fCWW4lJzwErwzhQ==}
+    engines: {node: '>=22.19.0'}
+
   undici@8.13.1:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
     engines: {node: '>=22.19.0'}
@@ -7383,6 +7401,12 @@ snapshots:
   '@babel/runtime@7.29.7': {}
 
   '@balena/dockerignore@1.0.2': {}
+
+  '@basetenlabs/client@0.5.0': {}
+
+  '@basetenlabs/sandbox@0.5.0':
+    dependencies:
+      '@basetenlabs/client': 0.5.0
 
   '@beamcloud/beam-js@1.1.6(bufferutil@4.1.0)(typescript@5.9.2)(utf-8-validate@6.0.6)':
     dependencies:
@@ -14012,6 +14036,8 @@ snapshots:
   undici@7.28.0: {}
 
   undici@7.30.2: {}
+
+  undici@8.11.2: {}
 
   undici@8.13.1: {}
 
