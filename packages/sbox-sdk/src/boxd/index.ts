@@ -554,9 +554,16 @@ export function boxd(
     ctx: CallContext
   ): Promise<Snapshot> {
     check(ctx.signal);
-    const made = await during(c.snapshots.create(id, name), ctx, (s) =>
-      c.snapshots.delete(s.id, { org: opts.org })
-    );
+    const cleanup = async (
+      created: Awaited<ReturnType<Boxd["snapshots"]["create"]>>
+    ) => {
+      // Saving over a name adds a version to an existing snapshot. Deleting
+      // that id would also delete the caller's earlier captures.
+      if (created.version === 1) {
+        await c.snapshots.delete(created.id, { org: opts.org });
+      }
+    };
+    const made = await during(c.snapshots.create(id, name), ctx, cleanup);
     try {
       const deadline = Date.now() + (opts.timeoutMs ?? 90_000);
       for (;;) {
@@ -565,7 +572,12 @@ export function boxd(
           c.snapshots.get(made.id, { org: opts.org }),
           ctx
         );
-        if (snap.status === "ready" && !snap.archived) {
+        if (
+          snap.status === "ready" &&
+          !snap.archived &&
+          snap.version !== null &&
+          snap.version >= made.version
+        ) {
           return snap;
         }
         if (snap.status === "failed") {
@@ -579,7 +591,7 @@ export function boxd(
         await pause(100, ctx.signal);
       }
     } catch (err) {
-      await c.snapshots.delete(made.id, { org: opts.org });
+      await cleanup(made);
       throw err;
     }
   }

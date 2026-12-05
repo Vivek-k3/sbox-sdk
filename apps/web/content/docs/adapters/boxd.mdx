@@ -81,11 +81,12 @@ const [fork] = await sandbox.fork();
 Templates boot a temporary machine, run an optional readiness command, capture
 its memory and disk in an account snapshot, then delete the temporary machine.
 Sources are public images or existing snapshots. Cache keys and aliases are stored
-in snapshot names. The adapter waits until the snapshot is ready before returning.
+in snapshot names. The adapter waits until the newly captured version is ready before returning.
 Dockerfiles, registry auth, template `user`, `workdir` and `startCmd` are refused.
 Snapshots and forks include memory. Filesystem-only snapshots and restoring a
 snapshot into an existing machine are unavailable. Snapshot restores inherit size
-and volumes; requests to change them are rejected. Snapshot references belong to
+and volumes; requests to change them are rejected. Cancelling an overwrite preserves earlier snapshot versions; the server may still
+finish the newly submitted version. Snapshot references belong to
 the configured region and account.
 
 ## Previews and browser access

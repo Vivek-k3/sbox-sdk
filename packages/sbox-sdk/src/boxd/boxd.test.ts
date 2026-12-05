@@ -477,10 +477,14 @@ const fakeSnapshots = {
   async create(id: string, name: string) {
     record("snapshot", { id, name });
     const m = get(id);
+    const previous = [...snapshots.values()].find(
+      (s) => s.data.name === name
+    )?.data;
+    const version = (previous?.version ?? 0) + 1;
     const snap: Snapshot = {
-      id: `s-${++seq}`,
+      id: previous?.id ?? `s-${++seq}`,
       name,
-      version: 1,
+      version,
       status: "ready",
       sizeBytes: 0,
       createdAt: new Date(),
@@ -502,7 +506,7 @@ const fakeSnapshots = {
     return {
       id: snap.id,
       name,
-      version: 1,
+      version,
       status: "ready" as const,
       staged: false,
       pausedAutomations: 0,
@@ -582,6 +586,75 @@ beforeEach(() => {
 });
 
 describe("boxd offline SDK contract", () => {
+  it("preserves an existing named snapshot when its late new version is cancelled", async () => {
+    const p = boxd();
+    const h = await p.create({}, ctx());
+    const original = await h.snapshot!({ name: "important" }, ctx());
+    const controller = new AbortController();
+    let release: () => void = () => {};
+    snapshotGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const save = h.snapshot!(
+      { name: "important" },
+      { ...ctx(), signal: controller.signal }
+    );
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.method === "snapshot")).toHaveLength(2)
+    );
+    controller.abort();
+    await expect(save).rejects.toMatchObject({ code: "Timeout" });
+    release();
+    await h.destroy(ctx());
+    await p.dispose!();
+    expect(snapshots.get(original.id)?.data.version).toBe(2);
+  });
+  it("waits for the newly captured version rather than the previous ready version", async () => {
+    const p = boxd();
+    const h = await p.create({}, ctx());
+    const original = await h.snapshot!({ name: "important" }, ctx());
+    const controller = new AbortController();
+    const getSnapshot = vi
+      .spyOn(fakeSnapshots, "get")
+      .mockImplementation(async () => {
+        const previous = snapshots.get(original.id)?.data;
+        if (!previous) {
+          throw new Error("missing snapshot");
+        }
+        return { ...previous, version: 1 };
+      });
+    try {
+      let settled = false;
+      const save = Promise.resolve(
+        h.snapshot!(
+          { name: "important" },
+          { ...ctx(), signal: controller.signal }
+        )
+      );
+      void save.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        }
+      );
+      await vi.waitFor(() =>
+        expect(calls.filter((c) => c.method === "snapshot")).toHaveLength(2)
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(settled).toBe(false);
+      controller.abort();
+      await expect(save).rejects.toMatchObject({ code: "Timeout" });
+      expect(snapshots.has(original.id)).toBe(true);
+    } finally {
+      controller.abort();
+      getSnapshot.mockRestore();
+      await h.destroy(ctx());
+      await p.dispose!();
+    }
+  });
+
   it.each(["deleting", "destroying"])(
     "does not reuse a forward-compatible %s status during retry",
     async (status) => {
