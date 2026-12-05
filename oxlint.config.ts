@@ -17,6 +17,20 @@ export default defineConfig({
   ],
   overrides: [
     {
+      // Brandsite LED panels: canvas pixel math (bitwise hashing, | 0 rounding)
+      // and per-frame draw loops that read better inline than split up.
+      files: ["apps/web/app/(site)/_matrix/**"],
+      rules: {
+        complexity: "off",
+        "no-bitwise": "off",
+        "no-nested-ternary": "off",
+        "no-use-before-define": "off",
+        "unicorn/no-array-for-each": "off",
+        "unicorn/no-nested-ternary": "off",
+        "unicorn/prefer-math-trunc": "off",
+      },
+    },
+    {
       files: ["packages/sbox-sdk/**/*.ts"],
       rules: {
         "class-methods-use-this": "off",
