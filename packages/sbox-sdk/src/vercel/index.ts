@@ -120,6 +120,18 @@ const VERCEL_FLAGS: CapabilityFlags = {
   previewBrowserAuth: false,
   previewModel: "declaredPorts",
   resumeChangesId: false,
+  idempotency: "exact", // unique name derived from the key; a retry gets a conflict
+  limits: {
+    maxLabels: 5,
+    maxPorts: 15,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    memoryMB: "approximate",
+    shmMB: "ignored",
+  },
 };
 
 /** Vercel accepts at most 5 tags per sandbox. */

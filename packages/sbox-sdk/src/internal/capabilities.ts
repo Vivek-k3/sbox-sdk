@@ -4,7 +4,8 @@
  * `Gated<>`, (B) the runtime read-model on `sandbox.capabilities`, and (C)
  * fail-fast enforcement via `assertCapability`.
  */
-import { NotSupportedError } from "./errors.js";
+import { NotSupportedError, SandboxError } from "./errors.js";
+import type { ResourceSpec } from "./types.js";
 
 export type CapabilityLevel = "native" | "emulated" | "unsupported";
 
@@ -87,12 +88,137 @@ export interface CapabilityFlags {
    * Defaults to all three; on/off-only providers (docker) omit "allow-list".
    */
   egressModes?: readonly EgressMode[];
+  /**
+   * How safely `create()` can be retried with the same `idempotencyKey`.
+   * - `"exact"`: the provider guarantees one sandbox per key (a server-side
+   *   token or a unique name, so a racing retry gets a conflict, not a twin).
+   * - `"best-effort"`: a retry looks the key up (list by metadata) before
+   *   creating; a retry racing the first attempt can still make a second one.
+   * - `"none"`: no protection. The core retries a create only after errors
+   *   that prove no sandbox was made.
+   *
+   * Defaults to `"none"`.
+   */
+  idempotency?: IdempotencyMode;
+  /**
+   * How each sizing and lifecycle field of `SandboxSpec` is applied. Fields
+   * left out default to `"exact"`. See `SpecSupport`.
+   */
+  specSupport?: Partial<SpecSupport>;
+  /** Hard limits the provider enforces on a create. See `ProviderLimits`. */
+  limits?: ProviderLimits;
+  /**
+   * What each `spec.size` preset means on this provider. Declare it only for
+   * fixed-tier providers: the list is then complete, and a preset left out
+   * is rejected. Defaults to `DEFAULT_SIZES`.
+   */
+  sizes?: Partial<Record<SizePreset, ResourceSpec>>;
+}
+
+/** Named sandbox sizes for `spec.size`. */
+export type SizePreset = "small" | "medium" | "large" | "xlarge";
+
+export const SIZE_PRESETS: readonly SizePreset[] = [
+  "small",
+  "medium",
+  "large",
+  "xlarge",
+];
+
+/** The size ladder used when a provider declares no `sizes` of its own. */
+export const DEFAULT_SIZES: Readonly<Record<SizePreset, ResourceSpec>> = {
+  large: { diskMB: 40_960, memoryMB: 8192, vcpus: 4 },
+  medium: { diskMB: 20_480, memoryMB: 4096, vcpus: 2 },
+  small: { diskMB: 10_240, memoryMB: 2048, vcpus: 1 },
+  xlarge: { diskMB: 81_920, memoryMB: 16_384, vcpus: 8 },
+};
+
+/**
+ * Resources for `size` on a provider, with the caller's explicit `resources`
+ * winning field by field. Throws `Validation` for a preset the provider lacks.
+ */
+export function expandSize(
+  provider: string,
+  sizes: Partial<Record<SizePreset, ResourceSpec>>,
+  size: SizePreset,
+  explicit: ResourceSpec | undefined
+): ResourceSpec {
+  const preset = sizes[size];
+  if (!preset) {
+    const offered = SIZE_PRESETS.filter((s) => sizes[s]);
+    throw new SandboxError(
+      "Validation",
+      `${provider} has no "${size}" size (offers ${offered.map((s) => `"${s}"`).join(", ") || "none"})`,
+      { provider, retryable: false }
+    );
+  }
+  const out: ResourceSpec = { ...preset };
+  for (const [k, v] of Object.entries(explicit ?? {})) {
+    if (v !== undefined) {
+      (out as Record<string, unknown>)[k] = v;
+    }
+  }
+  return out;
 }
 
 export type EgressMode = "allow-all" | "block-all" | "allow-list";
 
+export type IdempotencyMode = "exact" | "best-effort" | "none";
+
+/**
+ * How a provider applies one `SandboxSpec` field:
+ * - `"exact"`: applied as given.
+ * - `"approximate"`: applied, but rounded up, snapped to a fixed size/plan,
+ *   or mapped onto the nearest native setting (see `ProviderLimits`).
+ * - `"ignored"`: accepted, with no effect. `strictSpec` turns it into an error.
+ * - `"rejected"`: `create()` throws when the field is set.
+ */
+export type SpecFidelity = "exact" | "approximate" | "ignored" | "rejected";
+
+/** Per-field `SpecFidelity` for sizing (`resources.*`) and `lifecycle.*`. */
+export interface SpecSupport {
+  vcpus: SpecFidelity;
+  memoryMB: SpecFidelity;
+  diskMB: SpecFidelity;
+  shmMB: SpecFidelity;
+  /** `resources.gpu` and `resources.gpuCount`. */
+  gpu: SpecFidelity;
+  idleTimeoutMs: SpecFidelity;
+  maxAgeMs: SpecFidelity;
+}
+
+export type SpecField = keyof SpecSupport;
+
+/**
+ * Provider-enforced limits. An omitted field means no known limit. Label
+ * limits count the `metadata` entries a caller can set (keys the adapter
+ * reserves for itself are already subtracted).
+ */
+export interface ProviderLimits {
+  /** Ports in `spec.ports` (and exposed at once). */
+  maxPorts?: number;
+  /** Entries in `spec.metadata`. */
+  maxLabels?: number;
+  maxLabelKeyLength?: number;
+  maxLabelValueLength?: number;
+  /** `lifecycle.idleTimeoutMs` is rounded up to a multiple of this. */
+  idleTimeoutStepMs?: number;
+  /** Shorter idle timeouts are raised to this. */
+  minIdleTimeoutMs?: number;
+  /** `lifecycle.maxAgeMs` (and `setTimeout`) is rounded up to a multiple of this. */
+  maxAgeStepMs?: number;
+  /** Shorter max ages are raised to this. */
+  minMaxAgeMs?: number;
+}
+
 /** Flags with every optional field resolved to its default. */
-export type ResolvedCapabilityFlags = Required<CapabilityFlags>;
+export type ResolvedCapabilityFlags = Omit<
+  Required<CapabilityFlags>,
+  "specSupport" | "sizes"
+> & {
+  specSupport: SpecSupport;
+  sizes: Partial<Record<SizePreset, ResourceSpec>>;
+};
 
 /** Runtime read-model surfaced on every sandbox + client. */
 export interface Capabilities {
@@ -144,6 +270,18 @@ const DEFAULT_FLAGS: ResolvedCapabilityFlags = {
   resumeChangesId: false,
   templateSources: [],
   egressModes: ["allow-all", "block-all", "allow-list"],
+  idempotency: "none",
+  limits: {},
+  sizes: DEFAULT_SIZES,
+  specSupport: {
+    diskMB: "exact",
+    gpu: "exact",
+    idleTimeoutMs: "exact",
+    maxAgeMs: "exact",
+    memoryMB: "exact",
+    shmMB: "exact",
+    vcpus: "exact",
+  },
 };
 
 /** A baseline map of all-`unsupported`, for providers to spread overrides onto. */
@@ -170,6 +308,74 @@ export function resolveFlags(
     if (v !== undefined) {
       (out as Record<string, unknown>)[k] = v;
     }
+  }
+  out.specSupport = { ...DEFAULT_FLAGS.specSupport, ...flags.specSupport };
+  out.limits = { ...flags.limits };
+  out.sizes = { ...(flags.sizes ?? DEFAULT_SIZES) };
+  return out;
+}
+
+const FIDELITY_RANK: Record<SpecFidelity, number> = {
+  approximate: 2,
+  exact: 3,
+  ignored: 1,
+  rejected: 0,
+};
+
+/** The weaker of two fidelities (exact > approximate > ignored > rejected). */
+export function weakerFidelity(a: SpecFidelity, b: SpecFidelity): SpecFidelity {
+  return FIDELITY_RANK[a] <= FIDELITY_RANK[b] ? a : b;
+}
+
+const IDEMPOTENCY_RANK: Record<IdempotencyMode, number> = {
+  "best-effort": 1,
+  exact: 2,
+  none: 0,
+};
+
+/** The weaker of two idempotency modes (exact > best-effort > none). */
+export function weakerIdempotency(
+  a: IdempotencyMode,
+  b: IdempotencyMode
+): IdempotencyMode {
+  return IDEMPOTENCY_RANK[a] <= IDEMPOTENCY_RANK[b] ? a : b;
+}
+
+/** `SpecSupport` fields a spec actually sets. */
+export function specFieldsSet(spec: {
+  resources?: {
+    vcpus?: number;
+    memoryMB?: number;
+    diskMB?: number;
+    shmMB?: number;
+    gpu?: string;
+    gpuCount?: number;
+  };
+  lifecycle?: { idleTimeoutMs?: number; maxAgeMs?: number };
+}): SpecField[] {
+  const r = spec.resources ?? {};
+  const l = spec.lifecycle ?? {};
+  const out: SpecField[] = [];
+  if (r.vcpus !== undefined) {
+    out.push("vcpus");
+  }
+  if (r.memoryMB !== undefined) {
+    out.push("memoryMB");
+  }
+  if (r.diskMB !== undefined) {
+    out.push("diskMB");
+  }
+  if (r.shmMB !== undefined) {
+    out.push("shmMB");
+  }
+  if (r.gpu !== undefined || r.gpuCount !== undefined) {
+    out.push("gpu");
+  }
+  if (l.idleTimeoutMs !== undefined) {
+    out.push("idleTimeoutMs");
+  }
+  if (l.maxAgeMs !== undefined) {
+    out.push("maxAgeMs");
   }
   return out;
 }

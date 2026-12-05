@@ -74,6 +74,9 @@ export {
   isCapable,
   assertCapability,
   resolveFlags,
+  DEFAULT_SIZES,
+  SIZE_PRESETS,
+  expandSize,
 } from "../internal/capabilities.js";
 export type {
   CapabilityMap,
@@ -85,6 +88,12 @@ export type {
   ResolvedCapabilityFlags,
   TemplateSourceKind,
   EgressMode,
+  IdempotencyMode,
+  ProviderLimits,
+  SpecFidelity,
+  SpecField,
+  SpecSupport,
+  SizePreset,
 } from "../internal/capabilities.js";
 
 // ---- error taxonomy ----

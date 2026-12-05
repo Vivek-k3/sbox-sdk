@@ -115,6 +115,19 @@ const TOGETHER_FLAGS: CapabilityFlags = {
   previewModel: "none",
   resumeChangesId: true,
   templateSources: ["dockerfile", "image", "snapshot"],
+  idempotency: "best-effort", // key tag looked up on retry
+  limits: {
+    maxAgeStepMs: 1000,
+    maxLabelKeyLength: 59,
+    maxPorts: 0,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "ignored",
+    maxAgeMs: "approximate",
+    shmMB: "ignored",
+  },
 };
 
 const PROVIDER = "together";
