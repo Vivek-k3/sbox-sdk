@@ -81,8 +81,14 @@ for (const id of ADAPTERS) {
     caps: Object.fromEntries(Object.entries(provider.capabilities).toSorted()),
     deprecated: DEPRECATED.has(id),
     flags: {
+      idempotency: provider.flags.idempotency ?? "none",
+      limits: provider.flags.limits ?? {},
       previewBrowserAuth: provider.flags.previewBrowserAuth ?? false,
       previewModel: provider.flags.previewModel,
+      sizes: provider.flags.sizes ?? null,
+      specSupport: Object.fromEntries(
+        Object.entries(provider.flags.specSupport ?? {}).toSorted()
+      ),
       templateSources: provider.flags.templateSources ?? [],
     },
     name: provider.name,

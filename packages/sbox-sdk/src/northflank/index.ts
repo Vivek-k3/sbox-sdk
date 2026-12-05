@@ -130,6 +130,17 @@ const NORTHFLANK_FLAGS: CapabilityFlags = {
   previewBrowserAuth: false, // private previews use HTTP basic auth (a header)
   previewModel: "subdomain",
   templateSources: ["image"],
+  idempotency: "exact", // unique service name derived from the key
+  limits: {
+    maxAgeStepMs: 1000,
+    minMaxAgeMs: 300_000,
+  },
+  specSupport: {
+    idleTimeoutMs: "ignored",
+    maxAgeMs: "approximate",
+    memoryMB: "approximate",
+    vcpus: "approximate",
+  },
 };
 
 const P = "northflank";

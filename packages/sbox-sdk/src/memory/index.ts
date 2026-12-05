@@ -78,6 +78,16 @@ const MEMORY_FLAGS: CapabilityFlags = {
   previewBrowserAuth: true,
   previewModel: "ip",
   templateSources: ["dockerfile", "image", "snapshot"],
+  idempotency: "exact", // in-process: a create that throws made nothing, so retries are safe
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "ignored",
+    idleTimeoutMs: "ignored",
+    maxAgeMs: "ignored",
+    memoryMB: "ignored",
+    shmMB: "ignored",
+    vcpus: "ignored",
+  },
 };
 
 interface MemSandbox {

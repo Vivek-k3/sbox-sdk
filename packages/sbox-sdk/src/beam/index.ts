@@ -113,6 +113,16 @@ const BEAM_FLAGS: CapabilityFlags = {
   previewBrowserAuth: false,
   previewModel: "subdomain",
   templateSources: ["dockerfile", "image"],
+  idempotency: "none",
+  limits: {
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    idleTimeoutMs: "rejected",
+    maxAgeMs: "approximate",
+    shmMB: "ignored",
+  },
 };
 
 const PROVIDER = "beam";

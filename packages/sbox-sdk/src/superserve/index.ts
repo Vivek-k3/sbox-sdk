@@ -125,6 +125,18 @@ const SUPERSERVE_FLAGS: CapabilityFlags = {
   previewBrowserAuth: true,
   previewModel: "subdomain",
   templateSources: ["image", "dockerfile"],
+  idempotency: "best-effort", // list sandboxes by key metadata on retry
+  limits: {
+    idleTimeoutStepMs: 1000,
+    maxAgeStepMs: 1000,
+    minIdleTimeoutMs: 60_000,
+  },
+  specSupport: {
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    shmMB: "ignored",
+  },
 };
 
 /** Metadata key holding a hash of the create idempotency key. */

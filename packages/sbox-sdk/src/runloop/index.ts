@@ -87,6 +87,16 @@ const RUNLOOP_FLAGS: CapabilityFlags = {
   preservesDiskOnStop: false,
   preservesMemoryOnPause: true, // suspend preserves memory
   previewModel: "tunnel",
+  idempotency: "none",
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "ignored",
+    idleTimeoutMs: "ignored",
+    maxAgeMs: "ignored",
+    memoryMB: "ignored",
+    shmMB: "ignored",
+    vcpus: "ignored",
+  },
 };
 
 const PROVIDER = "runloop";

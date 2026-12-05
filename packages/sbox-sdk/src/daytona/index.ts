@@ -126,6 +126,21 @@ const DAYTONA_FLAGS: CapabilityFlags = {
   previewBrowserAuth: true,
   previewModel: "subdomain",
   templateSources: ["dockerfile", "image"],
+  idempotency: "exact", // unique name derived from the key; a retry gets a 409
+  limits: {
+    idleTimeoutStepMs: 60_000,
+    maxAgeStepMs: 60_000,
+    minIdleTimeoutMs: 60_000,
+    minMaxAgeMs: 60_000,
+  },
+  specSupport: {
+    diskMB: "approximate",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    memoryMB: "approximate",
+    shmMB: "ignored",
+    vcpus: "approximate",
+  },
 };
 
 const PROVIDER = "daytona";

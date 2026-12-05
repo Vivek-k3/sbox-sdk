@@ -141,6 +141,20 @@ const CLOUDFLARE_FLAGS: CapabilityFlags = {
   preservesMemoryOnPause: false,
   previewBrowserAuth: false,
   previewModel: "tunnel",
+  idempotency: "exact", // the Durable Object id is derived from the key
+  limits: {
+    idleTimeoutStepMs: 1000,
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    memoryMB: "ignored",
+    shmMB: "ignored",
+    vcpus: "ignored",
+  },
 };
 
 const PROVIDER = "cloudflare";
