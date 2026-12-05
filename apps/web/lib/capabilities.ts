@@ -136,7 +136,73 @@ export interface Provider {
   previewBrowserAuth: boolean;
   templateSources: string[];
   deprecated: boolean;
+  /** Create contract: retry safety, spec fidelity, size presets and limits. */
+  contract: Contract;
 }
+
+export type Idempotency = "exact" | "best-effort" | "none";
+export type SpecFidelity = "exact" | "approximate" | "ignored" | "rejected";
+export type SpecField =
+  | "vcpus"
+  | "memoryMB"
+  | "diskMB"
+  | "shmMB"
+  | "gpu"
+  | "idleTimeoutMs"
+  | "maxAgeMs";
+export type SizePreset = "small" | "medium" | "large" | "xlarge";
+
+export interface Resources {
+  diskMB?: number;
+  memoryMB?: number;
+  vcpus?: number;
+}
+
+export interface Limits {
+  idleTimeoutStepMs?: number;
+  maxAgeStepMs?: number;
+  maxLabelKeyLength?: number;
+  maxLabelValueLength?: number;
+  maxLabels?: number;
+  maxPorts?: number;
+  minIdleTimeoutMs?: number;
+  minMaxAgeMs?: number;
+}
+
+export interface Contract {
+  idempotency: Idempotency;
+  limits: Limits;
+  /** Each preset's resources, or undefined when the provider lacks that tier. */
+  sizes: Partial<Record<SizePreset, Resources>>;
+  /** True when the provider declares its own tiers, false for the default ladder. */
+  nativeSizes: boolean;
+  specSupport: Record<SpecField, SpecFidelity>;
+}
+
+export const SPEC_FIELDS: SpecField[] = [
+  "vcpus",
+  "memoryMB",
+  "diskMB",
+  "shmMB",
+  "gpu",
+  "idleTimeoutMs",
+  "maxAgeMs",
+];
+
+export const SIZE_PRESETS: SizePreset[] = [
+  "small",
+  "medium",
+  "large",
+  "xlarge",
+];
+
+/** Mirrors `DEFAULT_SIZES` in packages/sbox-sdk/src/internal/capabilities.ts. */
+export const DEFAULT_SIZES: Record<SizePreset, Resources> = {
+  large: { diskMB: 40_960, memoryMB: 8192, vcpus: 4 },
+  medium: { diskMB: 20_480, memoryMB: 4096, vcpus: 2 },
+  small: { diskMB: 10_240, memoryMB: 2048, vcpus: 1 },
+  xlarge: { diskMB: 81_920, memoryMB: 16_384, vcpus: 8 },
+};
 
 /**
  * Capability levels + flags are GENERATED from the built SDK by
@@ -148,8 +214,12 @@ interface GeneratedEntry {
   caps: Record<CapabilityKey, Level>;
   deprecated: boolean;
   flags: {
+    idempotency: Idempotency;
+    limits: Limits;
     previewBrowserAuth: boolean;
     previewModel: PreviewModel;
+    sizes: Partial<Record<SizePreset, Resources>> | null;
+    specSupport: Partial<Record<SpecField, SpecFidelity>>;
     templateSources: string[];
   };
   name: string;
@@ -167,6 +237,21 @@ const META: [id: string, name: string, note: string][] = [
     "docker",
     "Docker",
     "Local containers via the Engine API: OrbStack, Docker Desktop, Colima, Podman.",
+  ],
+  [
+    "archil",
+    "Archil",
+    "Persistent Firecracker VMs with Archil disks, PTY and header-auth previews.",
+  ],
+  [
+    "microsandbox",
+    "Microsandbox",
+    "Local libkrun microVMs with retained jobs, snapshots and forks. Beta; Node 22+.",
+  ],
+  [
+    "microsandbox-cloud",
+    "Microsandbox Cloud",
+    "Managed microVMs with streamed exec, PTY, files and stopped disk snapshots. Beta.",
   ],
   ["e2b", "E2B", "Firecracker microVMs, code interpreter, Template builds."],
   [
@@ -206,6 +291,31 @@ const META: [id: string, name: string, note: string][] = [
     "CodeSandbox successor: Dockerfile snapshots, hibernate/resume.",
   ],
   [
+    "maritime",
+    "Maritime",
+    "Short-lived Firecracker VMs with file watches, memory snapshots and templates.",
+  ],
+  [
+    "boxd",
+    "boxd",
+    "Persistent Linux microVMs with memory snapshots, fork and public HTTPS previews.",
+  ],
+  [
+    "luxor",
+    "Luxor Agent Cloud",
+    "Linux microVMs with memory snapshots, fork, volumes and public previews.",
+  ],
+  [
+    "buddy",
+    "Buddy Sandboxes",
+    "Persistent Ubuntu VMs with idle stop, HTTP tunnels and disk snapshots.",
+  ],
+  [
+    "instabox",
+    "Instabox",
+    "Persistent Firecracker machines with memory-preserving pause, disk snapshots and browser-authenticated previews.",
+  ],
+  [
     "upstash-box",
     "Upstash Box",
     "Persistent containers that pause when idle; previews and snapshots.",
@@ -216,9 +326,19 @@ const META: [id: string, name: string, note: string][] = [
     "Always-on sandboxes that sleep when idle; signed previews, fork, Dockerfile builds.",
   ],
   [
+    "baseten",
+    "Baseten",
+    "Hosted microVMs with streamed commands, private previews, images and volumes.",
+  ],
+  [
     "blaxel",
     "Blaxel",
     "Standby sandboxes with snapshots, fork and preview tokens.",
+  ],
+  [
+    "boat",
+    "Boat",
+    "Persistent Ubuntu VMs, disk snapshots, SSH and protected previews.",
   ],
   ["beam", "Beam", "Serverless sandboxes with GPUs, images and snapshots."],
   [
@@ -256,17 +376,27 @@ export const PROVIDERS: Provider[] = META.map(([id, name, note]) => {
   if (!g) {
     throw new Error(`capabilities.generated.json has no entry for ${id}`);
   }
+  const { flags } = g;
   return {
     caps: g.caps,
+    contract: {
+      idempotency: flags.idempotency,
+      limits: flags.limits,
+      nativeSizes: flags.sizes !== null,
+      sizes: flags.sizes ?? DEFAULT_SIZES,
+      specSupport: Object.fromEntries(
+        SPEC_FIELDS.map((f) => [f, flags.specSupport[f] ?? "exact"])
+      ) as Record<SpecField, SpecFidelity>,
+    },
     deprecated: g.deprecated,
     href: `/adapters/${id}`,
     id,
     name,
     note,
-    previewBrowserAuth: g.flags.previewBrowserAuth,
-    previewModel: g.flags.previewModel,
+    previewBrowserAuth: flags.previewBrowserAuth,
+    previewModel: flags.previewModel,
     subpath: `sbox-sdk/${id}`,
-    templateSources: g.flags.templateSources,
+    templateSources: flags.templateSources,
   };
 });
 
@@ -289,6 +419,8 @@ export const LEVEL_LABEL: Record<Level, string> = {
  * the page's `icon` frontmatter).
  */
 export const BETA_PROVIDERS: ReadonlySet<string> = new Set([
+  "microsandbox",
+  "microsandbox-cloud",
   "railway",
   "together",
 ]);
