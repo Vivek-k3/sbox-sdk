@@ -176,10 +176,27 @@ const UPSTASH_BOX_FLAGS: CapabilityFlags = {
   },
 };
 
+/**
+ * Ephemeral boxes: `lifecycle.maxAgeMs` is the box's TTL. It travels in whole
+ * seconds (so it is rounded up to 1000 ms steps, with a 1 s floor) and Box
+ * caps it at three days. `create()` still passes the unique name derived from
+ * the idempotency key to `EphemeralBox.create`, so "exact" holds here too.
+ */
 const UPSTASH_EPHEMERAL_BOX_FLAGS: CapabilityFlags = {
   ...UPSTASH_BOX_FLAGS,
+  limits: {
+    ...UPSTASH_BOX_FLAGS.limits,
+    maxAgeStepMs: 1000,
+    minMaxAgeMs: 1000,
+  },
   preservesDiskOnStop: false,
   previewModel: "none",
+  specSupport: {
+    ...UPSTASH_BOX_FLAGS.specSupport,
+    maxAgeMs: "approximate",
+    // Unlike ordinary boxes, toEphemeralBoxConfig throws on shmMB.
+    shmMB: "rejected",
+  },
 };
 
 export type UpstashBoxRaw = Box;
@@ -625,10 +642,34 @@ export function toEphemeralBoxConfig(
   if (maxAge !== undefined && (!Number.isFinite(maxAge) || maxAge <= 0)) {
     throw validation("ephemeral maxAgeMs must be finite and greater than zero");
   }
-  // Reuse common validation and mapping without ordinary Box's max-age rejection.
-  const { ttlMs: _ttl, lifecycle, ...rest } = spec;
-  const { maxAgeMs: _maxAge, ...idleLifecycle } = lifecycle ?? {};
-  const config = toBoxConfig({ ...rest, lifecycle: idleLifecycle }, opts);
+  // Box deletes an ephemeral box when its TTL expires, and `onIdle` also says
+  // what happens at max age: "pause"/"stop" would silently destroy the box.
+  // "destroy" is exactly what the TTL does, but only with a max age: without
+  // one, idle boxes pause instead (toBoxConfig rejects that "destroy").
+  const onIdle = spec.lifecycle?.onIdle ?? spec.onIdle;
+  if (maxAge !== undefined && (onIdle === "pause" || onIdle === "stop")) {
+    throw validation(
+      `ephemeral boxes are deleted when maxAgeMs expires; onIdle "${onIdle}" cannot be applied (use "destroy" or omit it)`
+    );
+  }
+  // Reuse common validation and mapping without ordinary Box's max-age
+  // rejection, and without `onIdle` once a max age makes "destroy" valid.
+  const { ttlMs: _ttl, onIdle: _specOnIdle, lifecycle, ...rest } = spec;
+  const {
+    maxAgeMs: _maxAge,
+    onIdle: _lifecycleOnIdle,
+    ...idleLifecycle
+  } = lifecycle ?? {};
+  const config = toBoxConfig(
+    {
+      ...rest,
+      lifecycle: {
+        ...idleLifecycle,
+        ...(maxAge === undefined && onIdle !== undefined ? { onIdle } : {}),
+      },
+    },
+    opts
+  );
   const { keepAlive: _keepAlive, ...common } = config;
   return {
     ...common,

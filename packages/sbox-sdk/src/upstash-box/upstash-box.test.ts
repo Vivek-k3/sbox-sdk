@@ -1311,7 +1311,7 @@ describe("ephemeral Upstash Box", () => {
         template: "python",
         region: "us-east-1",
         resources: { vcpus: 4, memoryMB: 6000 },
-        lifecycle: { maxAgeMs: 1501, onIdle: "pause", autoResume: true },
+        lifecycle: { maxAgeMs: 1501, onIdle: "destroy", autoResume: true },
         env: { A: "b" },
         secrets: [{ name: "TOKEN", value: "secret" }],
         metadata: { team: "sdk" },
@@ -1364,6 +1364,36 @@ describe("ephemeral Upstash Box", () => {
       ).toThrow(/finite and greater/);
     }
   );
+  it("accepts onIdle only when it matches what the TTL does", () => {
+    // maxAge + destroy is exactly the TTL; pause without maxAge is Box's own idle pause.
+    expect(
+      toEphemeralBoxConfig(
+        { lifecycle: { maxAgeMs: 5000, onIdle: "destroy" } },
+        {}
+      ).ttl
+    ).toBe(5);
+    expect(
+      toEphemeralBoxConfig({ onIdle: "destroy", ttlMs: 5000 }, {}).ttl
+    ).toBe(5);
+    expect(
+      toEphemeralBoxConfig({ lifecycle: { onIdle: "pause" } }, {})
+    ).not.toHaveProperty("ttl");
+  });
+  it("declares ephemeral lifecycle flags that match the TTL mapping", () => {
+    const eph = provider().flags;
+    expect(eph.specSupport?.maxAgeMs).toBe("approximate");
+    expect(eph.specSupport?.shmMB).toBe("rejected");
+    expect(eph.specSupport?.idleTimeoutMs).toBe("rejected");
+    expect(eph.limits).toMatchObject({
+      maxAgeStepMs: 1000,
+      maxLabels: 5,
+      minMaxAgeMs: 1000,
+    });
+    expect(eph.idempotency).toBe("exact");
+    const ordinary = upstashBox({ apiKey: "k" }).flags;
+    expect(ordinary.specSupport?.maxAgeMs).toBe("rejected");
+    expect(ordinary.limits).not.toHaveProperty("maxAgeStepMs");
+  });
   it("uses the default TTL and supports the legacy ttlMs alias", () => {
     expect(toEphemeralBoxConfig({}, {})).not.toHaveProperty("ttl");
     expect(toEphemeralBoxConfig({ ttlMs: 4500 }, {}).ttl).toBe(5);
@@ -1376,6 +1406,10 @@ describe("ephemeral Upstash Box", () => {
     { ports: [3000] },
     { previewVisibility: "private" as const },
     { lifecycle: { onIdle: "destroy" as const } },
+    // The TTL deletes the box, so pausing at max age cannot be honored.
+    { lifecycle: { maxAgeMs: 1000, onIdle: "pause" as const } },
+    { lifecycle: { maxAgeMs: 1000, onIdle: "stop" as const } },
+    { onIdle: "pause" as const, ttlMs: 1000 },
     { lifecycle: { idleTimeoutMs: 1000 } },
     { lifecycle: { autoResume: false } },
     { resources: { shmMB: 128 } },
@@ -1493,6 +1527,9 @@ describe("ephemeral Upstash Box", () => {
     ]);
     expect(a.id).toBe(b.id);
     expect(a.raw.expiresAt).toBe(b.raw.expiresAt);
+    // "exact" idempotency rests on the unique name sent to EphemeralBox.create.
+    const created = callsOf("EphemeralBox.create") as { name?: string }[];
+    expect(created[0]?.name).toMatch(/^sbox-[\da-f]{16}$/);
     const [c, d] = await Promise.all([
       p.getOrCreate!({ name: "temporary-worker" }, ctx()),
       p.getOrCreate!({ name: "temporary-worker" }, ctx()),

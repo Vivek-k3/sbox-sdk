@@ -17,7 +17,10 @@ export const live: LiveConfig = {
   name: "upstash-box",
 };
 
-/** Select explicitly with SBOX_LIVE=upstash-box-ephemeral. */
+/**
+ * Runs next to the ordinary variant whenever UPSTASH_BOX_API_KEY is set; run
+ * it alone with SBOX_LIVE=upstash-box-ephemeral.
+ */
 export const ephemeralLive: LiveConfig = {
   ...live,
   name: "upstash-box-ephemeral",
