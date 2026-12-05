@@ -4,10 +4,10 @@ description: One static table per adapter drives compile-time gating, a runtime 
 full: true
 ---
 
-<p className="font-data text-[10px] tracking-[0.22em] text-fd-muted-foreground uppercase not-prose">
+<div className="font-data text-[10px] tracking-[0.22em] text-fd-muted-foreground uppercase not-prose">
   The artifact
-</p>
+</div>
 
-One static table per adapter drives compile-time gating, a runtime read-model, and fail-fast errors. It's queryable in your code — and here it is in full.
+One static table per adapter drives compile-time gating, a runtime read-model, and fail-fast errors. It's queryable in your code — and here it is in full. Below the capabilities sit each adapter's create-contract flags: whether a failed create is safe to retry (`idempotency`), how faithfully each resource and lifecycle field is honoured (`specSupport`), what each size preset maps to (`sizes`), and the declared `limits`. See [Create contract](/general/capabilities#create-contract) for what each one means.
 
 <CapabilityMatrix />
