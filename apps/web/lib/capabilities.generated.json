@@ -623,80 +623,54 @@
     },
     "name": "upstash-box"
   },
-  "boat": {
+  "instabox": {
     "caps": {
       "background": "native",
       "codeInterpreter": "unsupported",
-      "egressControl": "native",
+      "egressControl": "unsupported",
       "exposePort": "native",
       "filesUpload": "native",
       "filesWatch": "unsupported",
       "fork": "emulated",
-      "gpu": "unsupported",
+      "gpu": "native",
       "killProcess": "native",
       "list": "native",
-      "metrics": "unsupported",
+      "metrics": "native",
       "pause": "native",
       "privatePreview": "native",
-      "proxiedFetch": "emulated",
+      "proxiedFetch": "unsupported",
       "pty": "unsupported",
       "region": "unsupported",
       "secretsVault": "unsupported",
-      "setTimeout": "native",
+      "setTimeout": "unsupported",
       "snapshot": "native",
       "ssh": "native",
       "statefulKernel": "unsupported",
-      "stdin": "unsupported",
+      "stdin": "native",
       "stop": "native",
       "streaming": "native",
-      "templateBuild": "emulated",
+      "templateBuild": "unsupported",
       "volumes": "unsupported"
     },
     "deprecated": false,
     "flags": {
       "idempotency": "exact",
-      "limits": {
-        "maxLabelKeyLength": 63,
-        "maxLabels": 20,
-        "maxLabelValueLength": 256,
-        "maxAgeStepMs": 1000
-      },
+      "limits": {},
       "previewBrowserAuth": true,
       "previewModel": "subdomain",
-      "sizes": {
-        "large": {
-          "diskMB": 113664,
-          "memoryMB": 16384,
-          "vcpus": 8
-        },
-        "medium": {
-          "diskMB": 52224,
-          "memoryMB": 8192,
-          "vcpus": 4
-        },
-        "small": {
-          "diskMB": 52224,
-          "memoryMB": 4096,
-          "vcpus": 2
-        },
-        "xlarge": {
-          "diskMB": 257024,
-          "memoryMB": 32768,
-          "vcpus": 16
-        }
-      },
+      "sizes": null,
       "specSupport": {
         "diskMB": "approximate",
-        "gpu": "rejected",
-        "idleTimeoutMs": "rejected",
-        "maxAgeMs": "approximate",
-        "memoryMB": "approximate",
+        "gpu": "exact",
+        "idleTimeoutMs": "exact",
+        "maxAgeMs": "rejected",
+        "memoryMB": "exact",
         "shmMB": "rejected",
-        "vcpus": "approximate"
+        "vcpus": "exact"
       },
-      "templateSources": ["snapshot"]
+      "templateSources": []
     },
-    "name": "boat"
+    "name": "instabox"
   },
   "blaxel": {
     "caps": {

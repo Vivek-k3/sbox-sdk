@@ -55,3 +55,5 @@ const creds = await sandbox.ssh!.create(); // { host, port, user, privateKey, ho
 When the provider returns the server's public host key over its authenticated API, `creds.hostKey` holds it (an OpenSSH public key line). Pin it in your `known_hosts` instead of trusting on first use.
 
 `sandbox.ssh` is gated on the `ssh` capability. The old `network.createSsh()` still works but is deprecated.
+
+Some providers return more than a key. `password` is set when the provider signs in with a token, and `command` is a ready-to-run `ssh` line. Certificate-based gateways ([Instabox](/adapters/instabox)) also return `certificate`, an OpenSSH user certificate to save beside the key as `<key>-cert.pub`, and `knownHosts`, the gateway's known-hosts entry. `expiresAt` tells you when short-lived credentials stop working.

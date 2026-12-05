@@ -3,7 +3,7 @@ name: sbox-sdk
 description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
-  Together, Upstash Box, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
+  Together, Upstash Box, Instabox, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
   Docker, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
   files, executing code, building templates from a Dockerfile, exposing ports
@@ -41,6 +41,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Boat → `@boatdev/sdk`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Instabox → `@insforge/instabox-sdk` 0.11.x, Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
@@ -174,3 +175,14 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+### Instabox
+
+Use `instabox` from `sbox-sdk/instabox` with `INSTABOX_API_KEY` and optional `INSTABOX_API_URL`.
+Install `@insforge/instabox-sdk@~0.11.0`. Foreground exec streams stdout/stderr separately and
+accepts fixed stdin; background output is merged and stdin is shell-piped. Lifetime timeouts
+are retired: use idle pause, never `ttlMs` or `lifecycle.maxAgeMs`. Snapshots and emulated
+forks copy disks only. Private previews use `_token` query auth, including browser WebSockets.
+No PTY, SDK template build, region/egress controls or volume mounts. CLI image imports can
+produce private snapshots for `fromSnapshot`. SSH returns a key, certificate and known-hosts
+entry that must be saved as documented. Set `vault:false` when account Vault delivery is unwanted.

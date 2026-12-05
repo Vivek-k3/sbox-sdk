@@ -42,6 +42,25 @@ describe("buildExecCommand", () => {
     expect(b.execOptions.stdin).toBeUndefined();
   });
 
+  it("hands stdin to the adapter untouched when stdinNative is set", () => {
+    const b = buildExecCommand(
+      "cat",
+      { stdin: "x" },
+      { ...native, stdinNative: true }
+    );
+    expect(b.command).toBe("cat");
+    expect(b.execOptions.stdin).toBe("x");
+    // Still emulates cwd/env around it, keeping stdin for the adapter.
+    const e = buildExecCommand(
+      "cat",
+      { cwd: "/tmp", stdin: "x" },
+      { ...emulated, stdinNative: true }
+    );
+    expect(e.command).not.toContain("base64 -d");
+    expect(e.execOptions.stdin).toBe("x");
+    expect(e.execOptions.cwd).toBeUndefined();
+  });
+
   it("appends the exit marker last so it reports the real status", () => {
     const b = buildExecCommand("false", { cwd: "/tmp" }, emulated);
     expect(b.parseExitMarker).toBe(true);

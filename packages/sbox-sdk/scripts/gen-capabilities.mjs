@@ -37,6 +37,7 @@ export const ADAPTERS = [
   "together",
   "upstash-box",
   "boat",
+  "instabox",
   "blaxel",
   "beam",
   "railway",

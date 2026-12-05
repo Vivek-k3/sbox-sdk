@@ -14,6 +14,7 @@
     "firecracker",
     "fly-sprites",
     "freestyle",
+    "instabox",
     "microvm",
     "sandbox",
     "superserve",
@@ -191,6 +192,10 @@
     "./boat": {
       "types": "./dist/boat/index.d.ts",
       "import": "./dist/boat/index.js"
+    },
+    "./instabox": {
+      "types": "./dist/instabox/index.d.ts",
+      "import": "./dist/instabox/index.js"
     }
   },
   "scripts": {
@@ -216,6 +221,7 @@
     "@daytona/sdk": "^2.1.0",
     "@e2b/code-interpreter": "^2.9.1",
     "@fly/sprites": "^0.2.5",
+    "@insforge/instabox-sdk": "0.11.0",
     "@langchain/core": "^0.3.0",
     "@mastra/core": "^1.46.0",
     "@northflank/js-client": "^0.13.0",
@@ -250,6 +256,7 @@
     "@daytona/sdk": ">=2.0.0",
     "@e2b/code-interpreter": ">=2.9.0",
     "@fly/sprites": ">=0.2.5",
+    "@insforge/instabox-sdk": ">=0.11.0 <0.12.0",
     "@langchain/core": ">=0.3.0",
     "@mastra/core": "^1.0.0",
     "@northflank/js-client": ">=0.13.0",
@@ -293,6 +300,9 @@
       "optional": true
     },
     "@fly/sprites": {
+      "optional": true
+    },
+    "@insforge/instabox-sdk": {
       "optional": true
     },
     "@langchain/core": {

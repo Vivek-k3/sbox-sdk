@@ -404,6 +404,10 @@ export interface SshCredentials {
   hostKey?: string;
   /** PEM private key. Empty string when the provider uses a token/password. */
   privateKey: string;
+  /** OpenSSH user certificate, saved beside the private key as <key>-cert.pub. */
+  certificate?: string;
+  /** Known-hosts entry for the provider gateway or its certificate authority. */
+  knownHosts?: string;
   /** Password or one-time token, for providers that authenticate that way. */
   password?: string;
   /** Ready-to-run command, e.g. `ssh token@host -p 2222`. */
