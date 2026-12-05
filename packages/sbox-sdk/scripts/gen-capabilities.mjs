@@ -26,7 +26,10 @@ const out = join(
 export const ADAPTERS = [
   "boxd",
   "memory",
+  "archil",
   "docker",
+  "microsandbox",
+  "microsandbox-cloud",
   "e2b",
   "daytona",
   "vercel",
@@ -37,6 +40,11 @@ export const ADAPTERS = [
   "freestyle",
   "together",
   "upstash-box",
+  "luxor",
+  "buddy",
+  "baseten",
+  "boat",
+  "instabox",
   "blaxel",
   "beam",
   "railway",
@@ -52,6 +60,7 @@ const DEPRECATED = new Set(["cloudflare", "codesandbox", "runloop"]);
 /** Factory export for adapter ids that aren't valid identifiers. */
 const FACTORY_NAMES = {
   "aws-lambda": "awsLambda",
+  "microsandbox-cloud": "microsandboxCloud",
   "upstash-box": "upstashBox",
 };
 

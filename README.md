@@ -4,7 +4,7 @@
 `Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
 and the rest of your code stays the same.
 
-> Status: **alpha** (`0.x`). 20 provider adapters plus a built-in in-memory
+> Status: **alpha** (`0.x`). 22 provider adapters plus a built-in in-memory
 > provider. Every adapter passes the shared conformance suite offline against a
 > fake of its real SDK. `docker` also passes it live; the cloud adapters need
 > live verification with real accounts (see `pnpm test:live`).
@@ -100,30 +100,38 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 
 ## Providers
 
-| Provider       | Import                 | Peer SDK                          | Templates  | Browser-safe private previews |
-| -------------- | ---------------------- | --------------------------------- | ---------- | ----------------------------- |
-| Docker (local) | `sbox-sdk/docker`      | _none (Engine API)_               | ✅         | n/a (localhost)               |
-| E2B            | `sbox-sdk/e2b`         | `@e2b/code-interpreter`           | ✅         | ❌ (header token)             |
-| Daytona        | `sbox-sdk/daytona`     | `@daytona/sdk`                    | ✅         | ✅                            |
-| Vercel         | `sbox-sdk/vercel`      | `@vercel/sandbox`                 | ❌         | ❌ (public only)              |
-| Modal          | `sbox-sdk/modal`       | `modal`                           | ✅         | ✅                            |
-| Tensorlake     | `sbox-sdk/tensorlake`  | _none_ (`tensorlake` for builds)  | ✅         | ❌ (header token)             |
-| Superserve     | `sbox-sdk/superserve`  | `@superserve/sdk`                 | ✅         | ✅                            |
-| Fly Sprites    | `sbox-sdk/sprites`     | `@fly/sprites`                    | ❌         | ❌                            |
-| Freestyle      | `sbox-sdk/freestyle`   | `freestyle`                       | ✅         | ❌                            |
-| Together       | `sbox-sdk/together`    | `together-sandbox`                | ✅         | n/a                           |
-| boxd           | `sbox-sdk/boxd`        | `@boxd-sh/sdk`                    | ❌         | public only                   |
-| Upstash Box    | `sbox-sdk/upstash-box` | `@upstash/box`                    | ❌         | ❌ (header token)             |
-| Blaxel         | `sbox-sdk/blaxel`      | `@blaxel/core`                    | ✅         | ✅                            |
-| Beam           | `sbox-sdk/beam`        | `@beamcloud/beam-js`              | ✅         | n/a                           |
-| Railway        | `sbox-sdk/railway`     | `railway`                         | ❌         | n/a                           |
-| Northflank     | `sbox-sdk/northflank`  | `@northflank/js-client`           | ✅ (image) | ❌                            |
-| Fly Machines   | `sbox-sdk/fly`         | _none (REST)_                     | ❌         | n/a                           |
-| AWS Lambda     | `sbox-sdk/aws-lambda`  | `@aws-sdk/client-lambda-microvms` | ✅         | ❌                            |
-| Morph ⚠️       | `sbox-sdk/morph`       | `morphcloud`                      | ✅         | ❌                            |
-| Cloudflare ⛔  | `sbox-sdk/cloudflare`  | `@cloudflare/sandbox` ~0.12       | ❌         | n/a                           |
-| CodeSandbox ⛔ | `sbox-sdk/codesandbox` | `@codesandbox/sdk`                | ❌         | ❌                            |
-| Runloop ⛔     | `sbox-sdk/runloop`     | `@runloop/api-client`             | ❌         | n/a                           |
+| Provider           | Import                        | Peer SDK                                  | Templates                   | Browser-safe private previews |
+| ------------------ | ----------------------------- | ----------------------------------------- | --------------------------- | ----------------------------- |
+| Docker (local)     | `sbox-sdk/docker`             | _none (Engine API)_                       | ✅                           | n/a (localhost)               |
+| E2B                | `sbox-sdk/e2b`                | `@e2b/code-interpreter`                   | ✅                           | ❌ (header token)              |
+| Daytona            | `sbox-sdk/daytona`            | `@daytona/sdk`                            | ✅                           | ✅                             |
+| Vercel             | `sbox-sdk/vercel`             | `@vercel/sandbox`                         | ❌                           | ❌ (public only)               |
+| Modal              | `sbox-sdk/modal`              | `modal`                                   | ✅                           | ✅                             |
+| Tensorlake         | `sbox-sdk/tensorlake`         | _none_ (`tensorlake` for builds)          | ✅                           | ❌ (header token)              |
+| Superserve         | `sbox-sdk/superserve`         | `@superserve/sdk`                         | ✅                           | ✅                             |
+| Fly Sprites        | `sbox-sdk/sprites`            | `@fly/sprites`                            | ❌                           | ❌                             |
+| Freestyle          | `sbox-sdk/freestyle`          | `freestyle`                               | ✅                           | ❌                             |
+| Together           | `sbox-sdk/together`           | `together-sandbox`                        | ✅                           | n/a                           |
+| Boat               | `sbox-sdk/boat`               | `@boatdev/sdk`                            | ✅ (snapshot-only, emulated) | ✅ (query token)               |
+| Upstash Box        | `sbox-sdk/upstash-box`        | `@upstash/box`                            | ❌                           | ❌ (header token)              |
+| Instabox           | `sbox-sdk/instabox`           | `@insforge/instabox-sdk`                  | ❌                           | ✅ (query token)               |
+| Microsandbox       | `sbox-sdk/microsandbox`       | `microsandbox` (Node 22+, native runtime) | ❌                           | n/a (localhost)               |
+| Microsandbox Cloud | `sbox-sdk/microsandbox-cloud` | `microsandbox` (Node 22+)                 | ❌                           | ❌ (Services not mapped)       |
+| Baseten            | `sbox-sdk/baseten`            | `@basetenlabs/sandbox@0.5.0`              | ✅                           | ⚠️ query; WS unverified       |
+| Buddy Sandboxes    | `sbox-sdk/buddy`              | `@buddy-works/sandbox-sdk@0.3.0`          | ❌                           | ❌ (Basic header)              |
+| Luxor              | `sbox-sdk/luxor`              | `@luxorai/sandbox` (Node 22+)             | ✅ (Luxor image/snapshot)    | ❌ (public only)               |
+| Archil             | `sbox-sdk/archil`             | `disk` >=1.15.1                           | OCI image                   | ❌ (header token)              |
+| boxd               | `sbox-sdk/boxd`               | `@boxd-sh/sdk`                            | ❌                           | public only                   |
+| Blaxel             | `sbox-sdk/blaxel`             | `@blaxel/core`                            | ✅                           | ✅                             |
+| Beam               | `sbox-sdk/beam`               | `@beamcloud/beam-js`                      | ✅                           | n/a                           |
+| Railway            | `sbox-sdk/railway`            | `railway`                                 | ❌                           | n/a                           |
+| Northflank         | `sbox-sdk/northflank`         | `@northflank/js-client`                   | ✅ (image)                   | ❌                             |
+| Fly Machines       | `sbox-sdk/fly`                | _none (REST)_                             | ❌                           | n/a                           |
+| AWS Lambda         | `sbox-sdk/aws-lambda`         | `@aws-sdk/client-lambda-microvms`         | ✅                           | ❌                             |
+| Morph ⚠️           | `sbox-sdk/morph`              | `morphcloud`                              | ✅                           | ❌                             |
+| Cloudflare ⛔       | `sbox-sdk/cloudflare`         | `@cloudflare/sandbox` ~0.12               | ❌                           | n/a                           |
+| CodeSandbox ⛔      | `sbox-sdk/codesandbox`        | `@codesandbox/sdk`                        | ❌                           | ❌                             |
+| Runloop ⛔          | `sbox-sdk/runloop`            | `@runloop/api-client`                     | ❌                           | n/a                           |
 
 ⚠️ maintenance-only (unmaintained upstream TS SDK) · ⛔ deprecated, removed in 0.2.
 Full capability matrix: [sbox-sdk.vercel.app/general/capabilities](https://sbox-sdk.vercel.app/general/capabilities).
@@ -149,6 +157,16 @@ const sandbox = await client.create();
 Adapters ship for the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic, and
 LangChain. See the [AI docs](https://sbox-sdk.vercel.app/ai/overview).
 
+Microsandbox is beta. `microsandbox()` selects local microVMs and
+`microsandboxCloud()` selects a retained cloud context. Both factories are also
+exported from `sbox-sdk/microsandbox`. Install a matching native binding as
+explained in the [adapter guide](https://sbox-sdk.vercel.app/docs/adapters/microsandbox).
+Image references go directly in `template`; Sandboxfiles are not Dockerfiles and
+`templates.build()` is unsupported. Local previews are public loopback HTTP.
+Cloud Services are not mapped because SDK 0.8.3 cannot bind them to a context.
+Network policies and whole-second idle/max-age limits apply at creation; live
+policy/timeout changes and secrets-vault lookups are unsupported.
+
 ## CLI
 
 The package ships a `sbox` bin. Credentials come from the environment
@@ -158,6 +176,7 @@ The package ships a `sbox` bin. Credentials come from the environment
 npx sbox caps daytona                        # print a provider's capability matrix
 npx sbox doctor e2b                          # check node + the provider SDK
 npx sbox verify e2b                          # check credentials without creating anything
+npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native runtime required
 npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
 npx sbox list e2b                            # list live sandboxes
 npx sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template

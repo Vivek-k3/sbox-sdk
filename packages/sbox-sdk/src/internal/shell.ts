@@ -65,7 +65,10 @@ function bytesToB64(bytes: Uint8Array): string {
 export function buildExecCommand(
   rawCmd: string,
   opts: ExecOptions,
-  flags: Pick<CapabilityFlags, "exitCodeNative" | "perCommandEnvCwd">
+  flags: Pick<
+    CapabilityFlags,
+    "exitCodeNative" | "perCommandEnvCwd" | "stdinNative"
+  >
 ): BuiltExec {
   assertEnvKeys(opts.env);
   const needsExitMarker = !flags.exitCodeNative;
@@ -73,7 +76,9 @@ export function buildExecCommand(
   const hasEnv = !!opts.env && Object.keys(opts.env).length > 0;
   const emulateCwdEnv = !flags.perCommandEnvCwd && (hasCwd || hasEnv);
   const stdin = opts.stdin;
-  const pipeStdin = typeof stdin === "string" || stdin instanceof Uint8Array;
+  const pipeStdin =
+    !flags.stdinNative &&
+    (typeof stdin === "string" || stdin instanceof Uint8Array);
 
   if (!emulateCwdEnv && !needsExitMarker && !pipeStdin) {
     return { command: rawCmd, execOptions: opts, parseExitMarker: false };
@@ -81,7 +86,7 @@ export function buildExecCommand(
 
   let inner = `{ ${rawCmd}
 }`;
-  if (pipeStdin) {
+  if (pipeStdin && (typeof stdin === "string" || stdin instanceof Uint8Array)) {
     const bytes =
       typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin;
     inner = `printf '%s' ${shellQuote(bytesToB64(bytes))} | base64 -d | ${inner}`;

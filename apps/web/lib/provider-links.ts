@@ -9,6 +9,14 @@ export interface ProviderLink {
 }
 
 export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
+  archil: [
+    { href: "https://archil.com", label: "Website" },
+    {
+      href: "https://docs.archil.com/compute/sandboxes/introduction",
+      label: "Docs",
+    },
+    { href: "https://github.com/archil-data/archil-sdk", label: "GitHub" },
+  ],
   "aws-lambda": [
     {
       href: "https://aws.amazon.com/lambda/lambda-microvms/",
@@ -18,6 +26,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
       href: "https://docs.aws.amazon.com/lambda/latest/dg/lambda-microvms-guide.html",
       label: "Docs",
     },
+  ],
+  baseten: [
+    { href: "https://www.baseten.co", label: "Website" },
+    { href: "https://docs.baseten.co/sandboxes/overview", label: "Docs" },
+    { href: "https://github.com/basetenlabs/baseten-js", label: "GitHub" },
   ],
   beam: [
     { href: "https://www.beam.cloud", label: "Website" },
@@ -33,6 +46,16 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://boxd.sh", label: "Website" },
     { href: "https://docs.boxd.sh/reference/typescript-sdk", label: "Docs" },
     { href: "https://github.com/boxd-sh/self-host", label: "Self-host" },
+  boat: [
+    { href: "https://boat.dev", label: "Website" },
+    { href: "https://docs.boat.dev", label: "Docs" },
+    { href: "https://www.npmjs.com/package/@boatdev/sdk", label: "SDK" },
+  ],
+  buddy: [
+    { href: "https://buddy.works/sandboxes", label: "Website" },
+    { href: "https://buddy.works/docs/sandboxes/sdk", label: "SDK docs" },
+    { href: "https://buddy.works/docs/api/sandboxes", label: "API reference" },
+    { href: "https://github.com/buddy/sandbox-sdk", label: "GitHub" },
   ],
   cloudflare: [
     { href: "https://www.cloudflare.com", label: "Website" },
@@ -69,6 +92,41 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
   freestyle: [
     { href: "https://www.freestyle.sh", label: "Website" },
     { href: "https://www.freestyle.sh/docs", label: "Docs" },
+  ],
+  instabox: [
+    { href: "https://instabox.sh", label: "Website" },
+    { href: "https://instabox.sh/docs/start.md", label: "Docs" },
+    {
+      href: "https://www.npmjs.com/package/@insforge/instabox-sdk",
+      label: "SDK",
+    },
+  ],
+  luxor: [
+    { href: "https://luxor.ai", label: "Website" },
+    { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
+    { href: "https://github.com/LuxorLabs/tenki-sdk-es", label: "GitHub" },
+  ],
+  microsandbox: [
+    { href: "https://microsandbox.dev", label: "Website" },
+    {
+      href: "https://docs.microsandbox.dev/sdk/typescript/sandbox",
+      label: "Docs",
+    },
+    {
+      href: "https://github.com/superradcompany/microsandbox",
+      label: "GitHub",
+    },
+  ],
+  "microsandbox-cloud": [
+    { href: "https://microsandbox.dev", label: "Website" },
+    {
+      href: "https://docs.microsandbox.dev/cloud/limitations",
+      label: "Cloud limitations",
+    },
+    {
+      href: "https://github.com/superradcompany/microsandbox",
+      label: "GitHub",
+    },
   ],
   modal: [
     { href: "https://modal.com", label: "Website" },
