@@ -81,10 +81,6 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://www.freestyle.sh", label: "Website" },
     { href: "https://www.freestyle.sh/docs", label: "Docs" },
   ],
-  luxor: [
-    { href: "https://luxor.ai", label: "Website" },
-    { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
-    { href: "https://github.com/LuxorLabs/tenki-sdk-es", label: "GitHub" },
   instabox: [
     { href: "https://instabox.sh", label: "Website" },
     { href: "https://instabox.sh/docs/start.md", label: "Docs" },
@@ -92,6 +88,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
       href: "https://www.npmjs.com/package/@insforge/instabox-sdk",
       label: "SDK",
     },
+  ],
+  luxor: [
+    { href: "https://luxor.ai", label: "Website" },
+    { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
+    { href: "https://github.com/LuxorLabs/tenki-sdk-es", label: "GitHub" },
   ],
   microsandbox: [
     { href: "https://microsandbox.dev", label: "Website" },

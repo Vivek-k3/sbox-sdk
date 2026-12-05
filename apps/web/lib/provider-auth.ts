@@ -338,14 +338,6 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
-  luxor: {
-    notes:
-      "Requires Node 22+. The SDK reads LUXOR_API_KEY or LUXOR_AUTH_TOKEN and legacy TENKI equivalents when options are omitted. verify() calls identity without creating a session.",
-    summary: "A Luxor sandbox API key or auth token.",
-    vars: [
-      {
-        description: "Luxor sandbox API key, prefix lx_.",
-        env: "LUXOR_API_KEY",
   instabox: {
     notes:
       "Uses X-API-Key. SDK falls back to INSTABOX_API_KEY and INSTABOX_API_URL. verify lists machines and requires machines:read. Vault delivery is enabled by the SDK unless vault:false is passed.",
@@ -354,6 +346,25 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       {
         description: "Instabox scoped API key.",
         env: "INSTABOX_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.instabox.sh.",
+        env: "INSTABOX_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+    ],
+  },
+  luxor: {
+    notes:
+      "Requires Node 22+. The SDK reads LUXOR_API_KEY or LUXOR_AUTH_TOKEN and legacy TENKI equivalents when options are omitted. verify() calls identity without creating a session.",
+    summary: "A Luxor sandbox API key or auth token.",
+    vars: [
+      {
+        description: "Luxor sandbox API key, prefix lx_.",
+        env: "LUXOR_API_KEY",
         option: "apiKey",
         required: true,
       },
@@ -367,9 +378,6 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         description: "API endpoint, defaults to https://api.luxor.ai.",
         env: "LUXOR_API_ENDPOINT",
         option: "baseUrl",
-        description: "Defaults to https://api.instabox.sh.",
-        env: "INSTABOX_API_URL",
-        option: "apiUrl",
         required: false,
       },
     ],

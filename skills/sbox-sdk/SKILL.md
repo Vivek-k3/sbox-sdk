@@ -202,6 +202,7 @@ The default fixed lifetime is 30 minutes and commands do not extend it. `maxAgeM
 `setTimeout()` accept up to 24 hours. Idle timeouts and auto-resume are unsupported.
 Pause and snapshots preserve memory and disk; snapshots restore into new sessions.
 Fork is limited to 1..10 children and cannot be used with attached volumes.
+
 ## Buddy Sandboxes
 
 Import `buddy` from `sbox-sdk/buddy`. Install the exact optional peer
