@@ -13,6 +13,7 @@ Returns an `ExecHandle` — both a `Promise<ExecResult>` and an `AsyncIterable<O
 // Buffered:
 const res = await sandbox.commands.run("npm test", { cwd: "/app" });
 res.exitCode; // number — non-zero is NOT an error
+res.durationMs; // wall-clock ms from start to completion
 res.stdout;
 res.stderr;
 
@@ -39,6 +40,7 @@ interface ExecResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
+  readonly durationMs: number; // wall-clock ms, start to completion
   readonly exitCodeSynthesized?: boolean; // true when parsed from a $? echo
 }
 ```

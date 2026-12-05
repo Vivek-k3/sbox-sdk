@@ -21,8 +21,13 @@ import {
   parseStatOutput,
   shellQuote,
 } from "./shell.js";
-import { durationBucket, errorCode } from "./telemetry.js";
-import type { TelemetryEventName, TelemetryReporter } from "./telemetry.js";
+import { durationBucket, errorCode, timing } from "./telemetry.js";
+import type {
+  TelemetryContext,
+  TelemetryEventName,
+  TelemetryReporter,
+  TelemetryValue,
+} from "./telemetry.js";
 import type {
   CallContext,
   CodeAPI,
@@ -63,6 +68,8 @@ export interface BuildSandboxBase {
   /** Plugins to graft onto every sandbox (applied here so forks inherit them). */
   plugins?: readonly SandboxPlugin[];
   telemetry?: TelemetryReporter;
+  /** Non-secret create-time dimensions added to this sandbox's events. */
+  telemetryContext?: TelemetryContext;
 }
 
 export function buildSandbox<Caps extends CapabilityMap, Raw>(
@@ -88,10 +95,11 @@ export function buildSandbox<Caps extends CapabilityMap, Raw>(
     event: TelemetryEventName,
     startedAt: number,
     ok: boolean,
-    extra: Record<string, string | number | boolean | null | undefined> = {}
+    extra: Record<string, TelemetryValue> = {}
   ): void => {
     base.telemetry?.track(event, {
-      duration_bucket: durationBucket(Date.now() - startedAt),
+      ...base.telemetryContext,
+      ...timing(Date.now() - startedAt),
       ok,
       provider: name,
       ...extra,
@@ -187,7 +195,8 @@ export function buildSandbox<Caps extends CapabilityMap, Raw>(
         mapError: wrapErr,
         onComplete: (outcome) => {
           base.telemetry?.track("command_run", {
-            duration_bucket: durationBucket(outcome.durationMs),
+            ...base.telemetryContext,
+            ...timing(outcome.durationMs),
             error_code: outcome.error ? errorCode(outcome.error) : undefined,
             exit_code:
               typeof outcome.exitCode === "number"

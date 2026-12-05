@@ -9,6 +9,11 @@ export interface ProviderLink {
 }
 
 export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
+  agent37: [
+    { href: "https://www.agent37.com", label: "Website" },
+    { href: "https://www.agent37.com/docs", label: "Docs" },
+    { href: "https://github.com/agent37-platform/templates", label: "GitHub" },
+  ],
   archil: [
     { href: "https://archil.com", label: "Website" },
     {

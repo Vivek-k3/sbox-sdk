@@ -1,9 +1,10 @@
 {
   "name": "sbox-sdk",
   "version": "0.2.3",
-  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Luxor, Archil, boxd, Maritime, Docker and more) — swap the adapter import, keep your code.",
+  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Luxor, Archil, boxd, Maritime, Agent37, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
+    "agent37",
     "ai",
     "archil",
     "baseten",
@@ -195,6 +196,10 @@
     "./styne": {
       "types": "./dist/styne/index.d.ts",
       "import": "./dist/styne/index.js"
+    },
+    "./agent37": {
+      "types": "./dist/agent37/index.d.ts",
+      "import": "./dist/agent37/index.js"
     },
     "./docker": {
       "types": "./dist/docker/index.d.ts",

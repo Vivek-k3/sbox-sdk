@@ -6,6 +6,7 @@
  */
 import { expectTypeOf } from "vitest";
 
+import type { AGENT37_CAPS } from "./agent37/index.js";
 import type { ARCHIL_CAPS } from "./archil/index.js";
 import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BASETEN_CAPS } from "./baseten/index.js";
@@ -238,6 +239,23 @@ export function _providerTypeChecks(): void {
   expectTypeOf<SB<typeof STYNE_CAPS>["pty"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof STYNE_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof STYNE_CAPS>["code"]>().toEqualTypeOf<undefined>();
+  // REST-only: templates + snapshots + egress, but no PTY, SSH or volumes.
+  expectTypeOf<
+    Client<typeof AGENT37_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    SB<typeof AGENT37_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<
+    SB<typeof AGENT37_CAPS>["network"]
+  >().toEqualTypeOf<NetworkAPI>();
+  expectTypeOf<SB<typeof AGENT37_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<SB<typeof AGENT37_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof AGENT37_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof AGENT37_CAPS>["volumes"]
+  >().toEqualTypeOf<undefined>();
+
   expectTypeOf<SB<typeof MARITIME_CAPS>["pty"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof MARITIME_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof MARITIME_CAPS>["code"]>().toEqualTypeOf<CodeAPI>();

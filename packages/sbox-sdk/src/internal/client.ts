@@ -22,10 +22,12 @@ import type { MergePlugins, SandboxPlugin } from "./plugin.js";
 import { buildSandbox } from "./sandbox.js";
 import { assertEnvKeys } from "./shell.js";
 import { checkSpec, createRetryAllowed } from "./spec-check.js";
+import type { TelemetryContext } from "./telemetry.js";
 import {
   createTelemetryReporter,
-  durationBucket,
   errorCode,
+  telemetryContextFromSpec,
+  timing,
 } from "./telemetry.js";
 import {
   defaultTemplateName,
@@ -246,7 +248,7 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         );
         emit({ status: "ready", type: "status" });
         telemetry.track("template_build", {
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...timing(Date.now() - startedAt),
           ok: true,
           provider: p.name,
         });
@@ -258,7 +260,7 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
           type: "status",
         });
         telemetry.track("template_build", {
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...timing(Date.now() - startedAt),
           error_code: errorCode(error),
           ok: false,
           provider: p.name,
@@ -416,9 +418,15 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
   const finishBuild = async (
     p: SandboxProvider,
     handle: DriverHandle,
-    createOptions?: SandboxCreateOptions
+    createOptions?: SandboxCreateOptions,
+    telemetryContext?: TelemetryContext
   ): Promise<Sandbox> => {
-    const sandbox = buildSandbox(p, handle, base, { createOptions });
+    const sandbox = buildSandbox(
+      p,
+      handle,
+      telemetryContext ? { ...base, telemetryContext } : base,
+      { createOptions }
+    );
     for (const pl of plugins) {
       await pl.onCreate?.(sandbox as Sandbox, { createOptions });
     }
@@ -458,14 +466,14 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         }
         const sandbox = await finishBuild(provider, active);
         telemetry.track("sandbox_connect", {
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...timing(Date.now() - startedAt),
           ok: true,
           provider: provider.name,
         });
         return sandbox;
       } catch (error) {
         telemetry.track("sandbox_connect", {
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...timing(Date.now() - startedAt),
           error_code: errorCode(error),
           ok: false,
           provider: provider.name,
@@ -488,9 +496,11 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         ? [provider, ...fallback]
         : [provider];
       const attempts: ProviderAttempt[] = [];
+      let context = telemetryContextFromSpec(spec);
       for (const p of chain) {
         try {
           const resolved = await resolveSpec(p, spec);
+          context = telemetryContextFromSpec(spec, resolved);
           const handle = await withRetry(
             (attempt) =>
               Promise.resolve(
@@ -500,9 +510,10 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
             true
           );
           await hooks?.afterCreate?.({ id: handle.id, provider: p.name });
-          const sandbox = await finishBuild(p, handle, createOptions);
+          const sandbox = await finishBuild(p, handle, createOptions, context);
           telemetry.track("sandbox_create", {
-            duration_bucket: durationBucket(Date.now() - startedAt),
+            ...context,
+            ...timing(Date.now() - startedAt),
             ok: true,
             provider: p.name,
           });
@@ -513,7 +524,8 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
       }
       if (attempts.length === 1) {
         telemetry.track("sandbox_create", {
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...context,
+          ...timing(Date.now() - startedAt),
           error_code: errorCode(attempts[0]!.error),
           ok: false,
           provider: attempts[0]!.provider,
@@ -521,7 +533,8 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         throw attempts[0]!.error;
       }
       telemetry.track("sandbox_create", {
-        duration_bucket: durationBucket(Date.now() - startedAt),
+        ...context,
+        ...timing(Date.now() - startedAt),
         error_code: "AllProvidersFailed",
         ok: false,
         provider_count: attempts.length,
@@ -534,13 +547,13 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
       try {
         await provider.dispose?.();
         telemetry.track("client_dispose", {
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...timing(Date.now() - startedAt),
           ok: true,
           provider: provider.name,
         });
       } catch (error) {
         telemetry.track("client_dispose", {
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...timing(Date.now() - startedAt),
           error_code: errorCode(error),
           ok: false,
           provider: provider.name,
@@ -572,7 +585,7 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         // termination is not a failure, so `ok` is false only when we caught.
         telemetry.track("sandbox_list", {
           count,
-          duration_bucket: durationBucket(Date.now() - startedAt),
+          ...timing(Date.now() - startedAt),
           ok: failure === undefined,
           provider: provider.name,
           ...(failure === undefined ? {} : { error_code: failure }),
