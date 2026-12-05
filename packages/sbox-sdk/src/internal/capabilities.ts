@@ -69,7 +69,12 @@ export interface CapabilityFlags {
   perCommandEnvCwd: boolean;
   /** false => core synthesizes exit code via `; echo __sbox_rc=$?`. */
   exitCodeNative: boolean;
-  /** Pass fixed stdin directly to exec/spawn instead of shell-piping it. */
+  /**
+   * true => the core hands buffered stdin (string/bytes; a stream is drained
+   * first) to the adapter's `exec` and `spawn`, which must then accept it,
+   * instead of piping it in via `printf <b64> | base64 -d`. Avoids the
+   * command-line size limit for large inputs. Defaults to false.
+   */
   stdinNative?: boolean;
   previewModel: PreviewModel;
   /**

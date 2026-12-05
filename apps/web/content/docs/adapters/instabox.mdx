@@ -65,9 +65,49 @@ Vault items may expose account credentials inside a machine by default. The quic
 
 Foreground `commands.run()` uses the SDK's streaming callbacks, keeps stdout and stderr separate, reports nonzero exits, and accepts fixed text or binary `stdin`. Stream input is buffered before calling the SDK. The SDK stages binary or large input in a temporary file. Foreground timeout is passed as `timeoutMs`, in whole seconds, with the provider's 10-minute maximum. `kill()` aborts the request, which the SDK documents as killing the command. The SDK exposes no foreground PID, so the handle's PID is an empty string.
 
-Background `commands.spawn()` uses the native job handle. Its stdout and stderr are **merged** by Instabox and delivered as stdout events. Background stdin is rejected. The returned process ID is the process-group shell PID. The native job ID is used internally by the SDK. Killing uses the native job `kill()`, which sends SIGTERM to the process group. Other requested signals are rejected. An explicit timeout is passed to job waiting, and abort or wait timeout also kills the job rather than leaving it detached. Process listing and killing by ID cover active jobs started by that adapter handle; reconnecting to arbitrary jobs is unsupported. Interactive `writeStdin()` and PTY sessions are unavailable.
+Background `commands.spawn()` uses the native job handle. Its stdout and stderr are **merged** by Instabox and delivered as stdout events. Native jobs take no stdin, so fixed background `stdin` is piped into the command through the shell (`printf <base64> | base64 -d`), which bounds it by the command-line size limit. The returned process ID is the process-group shell PID. The native job ID is used internally by the SDK. Killing uses the native job `kill()`, which sends SIGTERM to the process group. Other requested signals are rejected. An explicit timeout is passed to job waiting, and abort or wait timeout also kills the job rather than leaving it detached. Process listing and killing by ID cover active jobs started by that adapter handle; reconnecting to arbitrary jobs is unsupported. Interactive `writeStdin()` and PTY sessions are unavailable.
 
-## Spec mapping
+## Capabilities
+
+| Capability                                     |    Level    | Notes                                                                                  |
+| ---------------------------------------------- | :---------: | -------------------------------------------------------------------------------------- |
+| `streaming` / `background`                     |   native    | foreground stderr kept separate; background output merged                              |
+| `killProcess`                                  |   native    | SIGTERM to the job's process group; other signals rejected                             |
+| `stdin`                                        |   native    | fixed input sent natively (`stdinNative`); piped through the shell for background jobs |
+| `filesUpload`                                  |   native    | native streamed file transfers, up to 5 GiB per file                                   |
+| `list`                                         |   native    | `Sandbox.list`, all pages; metadata filtered server-side                               |
+| `stop`                                         |   native    | disks persist (`preservesDiskOnStop`)                                                  |
+| `pause`                                        |   native    | memory and processes persist (`preservesMemoryOnPause`)                                |
+| `snapshot`                                     |   native    | disk only (`includesMemory: false`)                                                    |
+| `fork`                                         |  emulated   | temporary snapshot plus sequential creates                                             |
+| `exposePort` / `privatePreview`                |   native    | `ports.publish()`; private previews use `_token` query auth (`previewBrowserAuth`)     |
+| `ssh`                                          |   native    | short-lived OpenSSH certificate                                                        |
+| `gpu`                                          |   native    | `TYPE[:COUNT]`, paid plans                                                             |
+| `metrics`                                      |   native    | newest host sample                                                                     |
+| `pty` / `setTimeout`                           | unsupported | no PTY in the SDK; lifetime timeouts were retired                                      |
+| `templateBuild`                                | unsupported | import images with the Instabox CLI, then use `fromSnapshot`                           |
+| `egressControl` / `region` / `volumes`         | unsupported |                                                                                        |
+| `codeInterpreter` / `statefulKernel`           | unsupported |                                                                                        |
+| `filesWatch` / `proxiedFetch` / `secretsVault` | unsupported | Vault items stay available through the SDK's own `vault` option                        |
+
+`perCommandEnvCwd` and `exitCodeNative` are `true`: `cwd`, `env` and `timeoutMs` go to `commands.run` natively.
+
+### Create contract
+
+| Flag                            | Value          | Why                                                                                                                                                                             |
+| ------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `idempotency`                   | `exact`        | The core's key is sent as the machine-create `Idempotency-Key`, which the API honours, and the request body, including a name derived from the key, is identical on every retry |
+| `specSupport.vcpus`, `memoryMB` | `exact`        | Passed through as given (both or neither); fixed-size services such as `api.instabox.sh` refuse them with `spec_not_allowed`                                                    |
+| `specSupport.diskMB`            | `approximate`  | Rounded up to whole GiB of the persistent `/data` disk                                                                                                                          |
+| `specSupport.gpu`               | `exact`        | `gpu` plus `gpuCount` becomes `TYPE:COUNT`                                                                                                                                      |
+| `specSupport.idleTimeoutMs`     | `exact`        | Sent as whole seconds; fractional seconds throw `Validation`                                                                                                                    |
+| `specSupport.maxAgeMs`, `shmMB` | `rejected`     | `create()` throws `Validation`                                                                                                                                                  |
+| `limits`                        | none declared  | The server validates metadata keys and idle times; the adapter enforces no numeric limit itself                                                                                 |
+| `sizes`                         | default ladder | Instabox sizes depend on the deployment and plan, so presets expand to the default ladder and the server accepts or refuses them                                                |
+
+On `api.instabox.sh` every machine is 4 vCPU, 8 GiB memory and a 20 GiB `/data` disk, and any explicit size (including one from `spec.size`) fails with a non-retryable `QuotaExceeded` (`spec_not_allowed`). Leave `resources` and `size` unset there.
+
+## How the spec maps
 
 | Field                              | Instabox mapping                                                                              |
 | ---------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -135,7 +175,7 @@ Metrics select the newest native sample and convert byte counts to MiB. Samples 
 
 No PTY, code interpreter, egress controls, region placement, volume registry or template builds are declared. Desktop and computer-use APIs remain available through the typed `sandbox.raw()` escape hatch.
 
-Errors normalize auth, not-found, conflict, quota/plan limits, timeouts and validation failures. Plan-limit errors can use HTTP 400/403 and still map to retryable `QuotaExceeded`, as the SDK's quota class specifies.
+Errors normalize auth, not-found, conflict, quota/plan limits, timeouts and validation failures. Every SDK limit code maps to `QuotaExceeded`, even on HTTP 400/403, as the SDK's quota class specifies. Only rate and concurrency limits (HTTP 429, `rate_limited`, `concurrency_limit`) are `retryable`; plan limits such as `spec_not_allowed`, `template_not_allowed` or `credit_exhausted` are not, because waiting does not clear them.
 
 The adapter was checked against the published 0.11.0 declarations, implementation and current official docs on 2026-12-01. Offline tests use a typed fake SDK backed by MiniShell and run the full conformance battery with `live:true`. These tests do not prove hosted runtime behavior, SSH gateway access, browser WebSocket auth or billing limits. Live tests require an authorized account and may create billable machines and snapshots:
 

@@ -654,8 +654,20 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": true,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "exact",
+        "idleTimeoutMs": "exact",
+        "maxAgeMs": "rejected",
+        "memoryMB": "exact",
+        "shmMB": "rejected",
+        "vcpus": "exact"
+      },
       "templateSources": []
     },
     "name": "instabox"

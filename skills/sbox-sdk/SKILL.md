@@ -172,7 +172,7 @@ When you need exact signatures or provider capability tables, fetch the relevant
 
 Use `instabox` from `sbox-sdk/instabox` with `INSTABOX_API_KEY` and optional `INSTABOX_API_URL`.
 Install `@insforge/instabox-sdk@~0.11.0`. Foreground exec streams stdout/stderr separately and
-accepts fixed stdin; background output is merged and stdin is rejected. Lifetime timeouts
+accepts fixed stdin; background output is merged and stdin is shell-piped. Lifetime timeouts
 are retired: use idle pause, never `ttlMs` or `lifecycle.maxAgeMs`. Snapshots and emulated
 forks copy disks only. Private previews use `_token` query auth, including browser WebSockets.
 No PTY, SDK template build, region/egress controls or volume mounts. CLI image imports can

@@ -549,7 +549,31 @@ describe("Instabox mapping and edge behavior", () => {
   });
   it("maps plan limits, timeout subclasses, aborts and retired options", () => {
     expect(
-      mapInstaboxError(new real.InstaboxQuotaError("plan", { status: 403 }))!
+      mapInstaboxError(
+        new real.InstaboxQuotaError("plan", {
+          status: 403,
+          code: "template_not_allowed",
+        })
+      )!
+    ).toMatchObject({ code: "QuotaExceeded", retryable: false });
+    expect(
+      mapInstaboxError(
+        new real.InstaboxQuotaError("size", {
+          status: 400,
+          code: "spec_not_allowed",
+        })
+      )!
+    ).toMatchObject({ code: "QuotaExceeded", retryable: false });
+    expect(
+      mapInstaboxError(
+        new real.InstaboxQuotaError("busy", {
+          status: 403,
+          code: "concurrency_limit",
+        })
+      )!
+    ).toMatchObject({ code: "QuotaExceeded", retryable: true });
+    expect(
+      mapInstaboxError(new real.InstaboxQuotaError("slow", { status: 429 }))!
     ).toMatchObject({ code: "QuotaExceeded", retryable: true });
     expect(mapInstaboxError(new real.InstaboxTimeoutError("late"))?.code).toBe(
       "Timeout"
@@ -626,7 +650,7 @@ describe("Instabox mapping and edge behavior", () => {
       )
     ).toContainEqual({ type: "stdout", data: "stdin" });
   });
-  it("public client uses native stdin and rejects background input before launching", async () => {
+  it("public client uses native stdin and pipes background input via the shell", async () => {
     const client = createSandboxClient({ provider: provider() });
     const sb = await client.create();
     const result = await sb.commands.run("cat", { stdin: "native input" });
@@ -635,13 +659,18 @@ describe("Instabox mapping and edge behavior", () => {
       cmd: "cat",
       opts: { stdin: "native input" },
     });
-    const count = callsOf("commands.run").length;
-    await expect(
-      sb.commands.spawn("cat", { stdin: "rejected" })
-    ).rejects.toThrow(/stdin/);
-    expect(callsOf("commands.run")).toHaveLength(count);
+    const job = await sb.commands.spawn("cat", { stdin: "piped input" });
+    const done = await job.wait();
+    expect(done.stdout).toBe("piped input");
+    const last = callsOf("commands.run").at(-1) as {
+      cmd: string;
+      opts: SDK.CommandOptions;
+    };
+    expect(last.opts).toMatchObject({ background: true });
+    expect(last.opts.stdin).toBeUndefined();
+    expect(last.cmd).toContain("base64 -d");
   });
-  it("background merges both streams, emits a nonzero exit and rejects stdin", async () => {
+  it("background merges both streams, emits a nonzero exit and pipes stdin", async () => {
     const h = await provider().create({}, ctx());
     const job = await h.spawn!("echo out; echo err >&2; exit 7", {}, ctx());
     const out = await events(job);
@@ -653,9 +682,12 @@ describe("Instabox mapping and edge behavior", () => {
         .join("")
     ).toBe("out\nerr\n");
     expect(out.at(-1)).toEqual({ type: "exit", exitCode: 7 });
-    await expect(
-      Promise.resolve(h.spawn!("cat", { stdin: "no" }, ctx()))
-    ).rejects.toThrow(/stdin/);
+    const piped = await h.spawn!(
+      "cat",
+      { stdin: new Uint8Array([104, 105]) },
+      ctx()
+    );
+    expect(await events(piped)).toContainEqual({ type: "stdout", data: "hi" });
     await expect(job.kill("SIGKILL")).rejects.toThrow(/SIGTERM/);
   });
   it("background wait gets the deadline and abort kills its process group", async () => {
@@ -827,10 +859,33 @@ describe("Instabox mapping and edge behavior", () => {
       method: "POST",
       headers: { "Idempotency-Key": "other" },
     });
+    await opts.fetch!("https://proxy.test/instabox/v1/machines", {
+      method: "POST",
+      headers: { "Idempotency-Key": "sdk-random" },
+    });
     expect(requests.map((r) => r.headers.get("Idempotency-Key"))).toEqual([
       "core-key",
       "other",
+      "core-key",
     ]);
+  });
+  it("declares the create contract the mapping implements", () => {
+    const flags = provider().flags;
+    expect(flags.idempotency).toBe("exact");
+    expect(flags.sizes).toBeUndefined();
+    expect(flags.specSupport).toMatchObject({
+      diskMB: "approximate",
+      maxAgeMs: "rejected",
+      shmMB: "rejected",
+    });
+    // Each "rejected" field really throws before any SDK call.
+    expect(() =>
+      toInstaboxOptions({ lifecycle: { maxAgeMs: 60_000 } })
+    ).toThrow(SandboxError);
+    expect(() => toInstaboxOptions({ resources: { shmMB: 64 } })).toThrow(
+      SandboxError
+    );
+    expect(toInstaboxOptions({ resources: { diskMB: 1500 } }).diskGiB).toBe(2);
   });
   it("validates mapping without SDK load", () => {
     expect(toInstaboxOptions({})).toMatchObject({ envs: {} });

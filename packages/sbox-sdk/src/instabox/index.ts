@@ -12,9 +12,15 @@ import type {
   Snapshot,
 } from "@insforge/instabox-sdk";
 
-import { AsyncQueue, SandboxError, shellQuote } from "../adapter/index.js";
+import {
+  AsyncQueue,
+  SandboxError,
+  buildExecCommand,
+  shellQuote,
+} from "../adapter/index.js";
 import type {
   CallContext,
+  CapabilityFlags,
   CapabilityMap,
   DriverExec,
   DriverHandle,
@@ -69,6 +75,40 @@ export const INSTABOX_CAPS = {
 export type InstaboxCaps = typeof INSTABOX_CAPS;
 export type InstaboxRaw = Sandbox;
 
+const INSTABOX_FLAGS: CapabilityFlags = {
+  exitCodeNative: true,
+  // The SDK sends stdin in the exec request, or stages it as a temp file.
+  stdinNative: true,
+  perCommandEnvCwd: true,
+  preservesDiskOnStop: true,
+  preservesMemoryOnPause: true,
+  previewModel: "subdomain",
+  previewBrowserAuth: true,
+  resumeChangesId: false,
+  templateSources: [],
+  // The core's key is sent as the machine-create Idempotency-Key, which the
+  // API honours server-side, and the body (incl. a name derived from the key)
+  // is identical on every retry, so a retry gets the first machine back.
+  idempotency: "exact",
+  // No limits are enforced client-side; the server validates metadata keys
+  // and idle times (2 min to 24 h, or 0 for never).
+  specSupport: {
+    // Rounded up to whole GiB of the persistent /data disk.
+    diskMB: "approximate",
+    // Passed through as `TYPE[:COUNT]`.
+    gpu: "exact",
+    // Passed as whole seconds; fractional seconds are rejected.
+    idleTimeoutMs: "exact",
+    // Instabox retired lifetime timeouts; create() throws.
+    maxAgeMs: "rejected",
+    // vcpus/memoryMB go through as given (both or neither). Fixed-size
+    // services such as api.instabox.sh refuse them (spec_not_allowed).
+    memoryMB: "exact",
+    shmMB: "rejected",
+    vcpus: "exact",
+  },
+};
+
 type Mod = typeof import("@insforge/instabox-sdk");
 let modulePromise: Promise<Mod> | undefined;
 const load = () => (modulePromise ??= import("@insforge/instabox-sdk"));
@@ -106,13 +146,18 @@ export function mapInstaboxError(error: unknown): SandboxError | undefined {
     error.name === "InstaboxQuotaError" ||
     status === 402 ||
     status === 429 ||
-    /quota|rate_limit|concurrency_limit|credit_exhausted|spec_not_allowed|template_(?:not_allowed|limit|job_only)|spend_limit/.test(
+    /quota|rate_limit|concurrency_limit|credit_exhausted|spec_not_allowed|template_(?:not_allowed|limit|job_only)|spend_limit|subscription_required|payment_/.test(
       code
     )
   ) {
+    // Only rate and concurrency limits clear by waiting; a plan limit
+    // (spec_not_allowed, template_not_allowed, credit_exhausted...) does not.
     return new SandboxError("QuotaExceeded", error.message, {
       ...init,
-      retryable: true,
+      retryable:
+        status === 429 ||
+        code === "rate_limited" ||
+        code === "concurrency_limit",
     });
   }
   if (
@@ -322,10 +367,11 @@ export function instabox(
         const req = new Request(input, init);
         // SDK generates its own key per mutation. Override only machine creation,
         // so core retries reuse the same key without affecting other mutations.
+        // endsWith: apiUrl may carry a base path (self-hosted behind a proxy).
         if (
           key &&
           req.method === "POST" &&
-          new URL(req.url).pathname === "/v1/machines"
+          new URL(req.url).pathname.endsWith("/v1/machines")
         )
           req.headers.set("Idempotency-Key", key);
         return ctx.fetch(req);
@@ -453,11 +499,20 @@ export function instabox(
       exec: foreground,
       async spawn(cmd, opts, ctx) {
         const mapped = commandOptions(opts);
-        if (opts.stdin !== undefined)
-          throw validation("Instabox background jobs do not accept stdin");
         const signal = opts.signal ?? ctx.signal;
         signal?.throwIfAborted();
-        const job: CommandHandle = await native.commands.run(cmd, {
+        // With `stdinNative` the core hands stdin over, but native background
+        // jobs take none: pipe it through the shell as the core would.
+        const command =
+          opts.stdin === undefined
+            ? cmd
+            : buildExecCommand(
+                cmd,
+                { stdin: await stdinBytes(opts.stdin) },
+                { exitCodeNative: true, perCommandEnvCwd: true }
+              ).command;
+        signal?.throwIfAborted();
+        const job: CommandHandle = await native.commands.run(command, {
           ...mapped,
           background: true,
           signal,
@@ -686,17 +741,7 @@ export function instabox(
   return {
     name: provider,
     capabilities: INSTABOX_CAPS,
-    flags: {
-      exitCodeNative: true,
-      stdinNative: true,
-      perCommandEnvCwd: true,
-      preservesDiskOnStop: true,
-      preservesMemoryOnPause: true,
-      previewModel: "subdomain",
-      previewBrowserAuth: true,
-      resumeChangesId: false,
-      templateSources: [],
-    },
+    flags: INSTABOX_FLAGS,
     mapError: mapInstaboxError,
     create,
     async connect(id, ctx) {
