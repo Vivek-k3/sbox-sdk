@@ -45,6 +45,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     region: "FLY_REGION",
   },
   freestyle: { apiKey: "FREESTYLE_API_KEY", baseUrl: "FREESTYLE_BASE_URL" },
+  instabox: { apiKey: "INSTABOX_API_KEY", apiUrl: "INSTABOX_API_URL" },
   modal: {
     environment: "MODAL_ENVIRONMENT",
     tokenId: "MODAL_TOKEN_ID",
@@ -97,6 +98,11 @@ function optionsFromEnv(id: string): Record<string, unknown> {
 
 /** Registry of the network-backed adapters the CLI can drive by id. */
 const PROVIDERS: Record<string, ProviderMeta> = {
+  instabox: {
+    caps: "INSTABOX_CAPS",
+    factory: "instabox",
+    pkg: "@insforge/instabox-sdk",
+  },
   e2b: { caps: "E2B_CAPS", factory: "e2b", pkg: "@e2b/code-interpreter" },
   vercel: { caps: "VERCEL_CAPS", factory: "vercel", pkg: "@vercel/sandbox" },
   cloudflare: {
