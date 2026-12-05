@@ -10,6 +10,7 @@ import type { ComponentType, SVGProps } from "react";
 import { AwsLambdaIcon } from "./aws-lambda";
 import { BeamIcon } from "./beam";
 import { BlaxelIcon } from "./blaxel";
+import { BoxdIcon } from "./boxd";
 import { CloudflareIcon } from "./cloudflare";
 import { CodesandboxIcon } from "./codesandbox";
 import { DaytonaIcon } from "./daytona";
@@ -32,6 +33,7 @@ import { VercelIcon } from "./vercel";
 
 export {
   AwsLambdaIcon,
+  BoxdIcon,
   BeamIcon,
   BlaxelIcon,
   CloudflareIcon,
@@ -61,6 +63,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   "aws-lambda": AwsLambdaIcon,
   beam: BeamIcon,
   blaxel: BlaxelIcon,
+  boxd: BoxdIcon,
   cloudflare: CloudflareIcon,
   codesandbox: CodesandboxIcon,
   daytona: DaytonaIcon,

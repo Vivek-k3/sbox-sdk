@@ -5,6 +5,7 @@
   "keywords": [
     "agent",
     "ai",
+    "boxd",
     "cloudflare-sandbox",
     "code-interpreter",
     "daytona",
@@ -186,6 +187,10 @@
     "./docker": {
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
+    },
+    "./boxd": {
+      "types": "./dist/boxd/index.d.ts",
+      "import": "./dist/boxd/index.js"
     }
   },
   "scripts": {
@@ -205,6 +210,7 @@
     "@aws-sdk/client-s3": "^3.1075.0",
     "@beamcloud/beam-js": "^1.1.6",
     "@blaxel/core": "^0.3.40",
+    "@boxd-sh/sdk": "0.3.7",
     "@cloudflare/sandbox": "^0.12.14",
     "@codesandbox/sdk": "*",
     "@daytona/sdk": "^2.1.0",
@@ -238,6 +244,7 @@
     "@aws-sdk/client-lambda-microvms": ">=3.1100.0",
     "@beamcloud/beam-js": ">=1.1.0",
     "@blaxel/core": ">=0.3.0",
+    "@boxd-sh/sdk": "^0.3.7",
     "@cloudflare/sandbox": "~0.12.14",
     "@codesandbox/sdk": "^2.4.0",
     "@daytona/sdk": ">=2.0.0",
@@ -334,6 +341,9 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "@boxd-sh/sdk": {
       "optional": true
     }
   },

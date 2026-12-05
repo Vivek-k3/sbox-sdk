@@ -206,6 +206,11 @@ const META: [id: string, name: string, note: string][] = [
     "CodeSandbox successor: Dockerfile snapshots, hibernate/resume.",
   ],
   [
+    "boxd",
+    "boxd",
+    "Persistent Linux microVMs with memory snapshots, fork and public HTTPS previews.",
+  ],
+  [
     "upstash-box",
     "Upstash Box",
     "Persistent containers that pause when idle; previews and snapshots.",

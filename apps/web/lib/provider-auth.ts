@@ -114,6 +114,43 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  boxd: {
+    notes:
+      "Node gRPC transport. baseUrl selects a hosted or self-hosted cluster; region selects its region.",
+    summary: "An API key or session token.",
+    vars: [
+      {
+        description: "boxd API key.",
+        env: "BOXD_API_KEY",
+        option: "apiKey",
+        required: false,
+      },
+      {
+        description: "Session token, takes precedence over the API key.",
+        env: "BOXD_TOKEN",
+        option: "token",
+        required: false,
+      },
+      {
+        description: "Cluster endpoint, defaults to https://boxd.sh:9443.",
+        env: "BOXD_BASE_URL",
+        option: "baseUrl",
+        required: false,
+      },
+      {
+        description: "Default region, such as fra or nyc.",
+        env: "BOXD_REGION",
+        option: "region",
+        required: false,
+      },
+      {
+        description: "Organization to create and list machines in.",
+        env: "BOXD_ORG",
+        option: "org",
+        required: false,
+      },
+    ],
+  },
   cloudflare: {
     notes:
       "Cloudflare runs inside a Worker; authorization is the binding configured in wrangler.toml, not an environment variable.",

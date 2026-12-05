@@ -29,6 +29,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://docs.blaxel.ai", label: "Docs" },
     { href: "https://github.com/blaxel-ai/sdk-typescript", label: "GitHub" },
   ],
+  boxd: [
+    { href: "https://boxd.sh", label: "Website" },
+    { href: "https://docs.boxd.sh/reference/typescript-sdk", label: "Docs" },
+    { href: "https://github.com/boxd-sh/self-host", label: "Self-host" },
+  ],
   cloudflare: [
     { href: "https://www.cloudflare.com", label: "Website" },
     { href: "https://developers.cloudflare.com/containers/", label: "Docs" },
