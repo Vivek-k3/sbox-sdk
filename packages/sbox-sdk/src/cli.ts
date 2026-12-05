@@ -98,6 +98,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     apiKey: "TENSORLAKE_API_KEY",
     projectId: "TENSORLAKE_PROJECT_ID",
   },
+  styne: { apiKey: "STYNE_API_KEY", region: "STYNE_REGION" },
   boxd: {
     apiKey: "BOXD_API_KEY",
     token: "BOXD_TOKEN",
@@ -232,6 +233,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     factory: "upstashBox",
     pkg: "@upstash/box",
   },
+  styne: { caps: "STYNE_CAPS", factory: "styne", pkg: null },
   agent37: { caps: "AGENT37_CAPS", factory: "agent37", pkg: null },
 };
 

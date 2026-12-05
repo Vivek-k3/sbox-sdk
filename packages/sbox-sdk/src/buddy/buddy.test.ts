@@ -648,7 +648,9 @@ describe.skipIf(!sdkSupported)(
           .every((r) => r.url.searchParams.get("project_name") === "demo")
       ).toBe(true);
       expect(requests.every((r) => !r.url.searchParams.has("page"))).toBe(true);
-    });
+      // 25 creates over the MiniShell transport outrun the 5 s default on a
+      // loaded CI runner.
+    }, 30_000);
     it("reads changing state and preserves raw setup status", async () => {
       const p = provider();
       const handle = await p.create({}, ctx);

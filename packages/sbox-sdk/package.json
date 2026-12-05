@@ -26,6 +26,7 @@
     "microvm",
     "rivet",
     "sandbox",
+    "styne",
     "superserve",
     "tensorlake",
     "together-sandbox",
@@ -193,6 +194,10 @@
     "./upstash-box": {
       "types": "./dist/upstash-box/index.d.ts",
       "import": "./dist/upstash-box/index.js"
+    },
+    "./styne": {
+      "types": "./dist/styne/index.d.ts",
+      "import": "./dist/styne/index.js"
     },
     "./agent37": {
       "types": "./dist/agent37/index.d.ts",

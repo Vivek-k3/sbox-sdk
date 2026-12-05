@@ -908,6 +908,82 @@
     },
     "name": "upstash-box"
   },
+  "styne": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "native",
+      "pty": "unsupported",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "best-effort",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000,
+        "maxPorts": 32,
+        "minIdleTimeoutMs": 1000,
+        "minMaxAgeMs": 1000
+      },
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 113664,
+          "memoryMB": 16384,
+          "vcpus": 8
+        },
+        "medium": {
+          "diskMB": 52224,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "small": {
+          "diskMB": 52224,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "xlarge": {
+          "diskMB": 257024,
+          "memoryMB": 32768,
+          "vcpus": 16
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "ignored",
+        "vcpus": "approximate"
+      },
+      "templateSources": ["image", "snapshot"]
+    },
+    "name": "styne"
+  },
   "agent37": {
     "caps": {
       "background": "native",
