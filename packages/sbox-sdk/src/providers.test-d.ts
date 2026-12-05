@@ -126,6 +126,7 @@ export function _providerTypeChecks(): void {
   >().toEqualTypeOf<VolumesAPI>();
   expectTypeOf<
     Client<typeof MICROSANDBOX_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof INSTABOX_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
   expectTypeOf<
     SB<typeof INSTABOX_CAPS>["snapshots"]

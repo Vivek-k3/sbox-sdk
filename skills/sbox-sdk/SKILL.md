@@ -194,6 +194,7 @@ When you need exact signatures or provider capability tables, fetch the relevant
 - SDK 0.8.3's full npm package omits platform binary dependencies. Follow the
   adapter install guide for a matching binary or lean provider registration.
   Offline fake conformance works on Node 20.10; real SDK tests require Node 22.
+
 ### Instabox
 
 Use `instabox` from `sbox-sdk/instabox` with `INSTABOX_API_KEY` and optional `INSTABOX_API_URL`.
