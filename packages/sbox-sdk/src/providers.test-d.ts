@@ -10,11 +10,13 @@ import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BASETEN_CAPS } from "./baseten/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
 import type { BLAXEL_CAPS } from "./blaxel/index.js";
+import type { BOAT_CAPS } from "./boat/index.js";
 import type { CLOUDFLARE_CAPS } from "./cloudflare/index.js";
 import type { DAYTONA_CAPS } from "./daytona/index.js";
 import type { DOCKER_CAPS } from "./docker/index.js";
 import type { E2B_CAPS } from "./e2b/index.js";
 import type { FREESTYLE_CAPS } from "./freestyle/index.js";
+import type { INSTABOX_CAPS } from "./instabox/index.js";
 import type {
   CodeAPI,
   NetworkAPI,
@@ -28,6 +30,10 @@ import type {
   VolumesAPI,
 } from "./internal/types.js";
 import type { MemoryCaps } from "./memory/index.js";
+import type {
+  MICROSANDBOX_CAPS,
+  MICROSANDBOX_CLOUD_CAPS,
+} from "./microsandbox/index.js";
 import type { MODAL_CAPS } from "./modal/index.js";
 import type { RAILWAY_CAPS } from "./railway/index.js";
 import type { SPRITES_CAPS } from "./sprites/index.js";
@@ -60,6 +66,11 @@ export function _providerTypeChecks(): void {
     SB<typeof BASETEN_CAPS>["snapshots"]
   >().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof BASETEN_CAPS>["network"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof BOAT_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof BOAT_CAPS>["ssh"]>().toEqualTypeOf<SshAPI>();
+  expectTypeOf<
+    Client<typeof BOAT_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
   // Borat's targets: templates + PTY + previews
   expectTypeOf<
     Client<typeof DOCKER_CAPS>["templates"]
@@ -112,6 +123,32 @@ export function _providerTypeChecks(): void {
     Client<typeof RAILWAY_CAPS>["templates"]
   >().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof AWS_LAMBDA_CAPS>["code"]>().toEqualTypeOf<undefined>();
+
+  expectTypeOf<
+    SB<typeof MICROSANDBOX_CAPS>["ports"]
+  >().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<
+    SB<typeof MICROSANDBOX_CLOUD_CAPS>["ports"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof MICROSANDBOX_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<
+    SB<typeof MICROSANDBOX_CAPS>["network"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof MICROSANDBOX_CAPS>["volumes"]
+  >().toEqualTypeOf<VolumesAPI>();
+  expectTypeOf<
+    Client<typeof MICROSANDBOX_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof INSTABOX_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<
+    SB<typeof INSTABOX_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<typeof INSTABOX_CAPS>["ssh"]>().toEqualTypeOf<SshAPI>();
+  expectTypeOf<SB<typeof INSTABOX_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof INSTABOX_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
 
   // New adapters
   expectTypeOf<SB<typeof FREESTYLE_CAPS>["ssh"]>().toEqualTypeOf<SshAPI>();

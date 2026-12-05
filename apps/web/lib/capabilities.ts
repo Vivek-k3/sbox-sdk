@@ -168,6 +168,16 @@ const META: [id: string, name: string, note: string][] = [
     "Docker",
     "Local containers via the Engine API: OrbStack, Docker Desktop, Colima, Podman.",
   ],
+  [
+    "microsandbox",
+    "Microsandbox",
+    "Local libkrun microVMs with retained jobs, snapshots and forks. Beta; Node 22+.",
+  ],
+  [
+    "microsandbox-cloud",
+    "Microsandbox Cloud",
+    "Managed microVMs with streamed exec, PTY, files and stopped disk snapshots. Beta.",
+  ],
   ["e2b", "E2B", "Firecracker microVMs, code interpreter, Template builds."],
   [
     "daytona",
@@ -206,6 +216,11 @@ const META: [id: string, name: string, note: string][] = [
     "CodeSandbox successor: Dockerfile snapshots, hibernate/resume.",
   ],
   [
+    "instabox",
+    "Instabox",
+    "Persistent Firecracker machines with memory-preserving pause, disk snapshots and browser-authenticated previews.",
+  ],
+  [
     "upstash-box",
     "Upstash Box",
     "Persistent containers that pause when idle; previews and snapshots.",
@@ -219,6 +234,11 @@ const META: [id: string, name: string, note: string][] = [
     "blaxel",
     "Blaxel",
     "Standby sandboxes with snapshots, fork and preview tokens.",
+  ],
+  [
+    "boat",
+    "Boat",
+    "Persistent Ubuntu VMs, disk snapshots, SSH and protected previews.",
   ],
   ["beam", "Beam", "Serverless sandboxes with GPUs, images and snapshots."],
   [
@@ -289,6 +309,8 @@ export const LEVEL_LABEL: Record<Level, string> = {
  * the page's `icon` frontmatter).
  */
 export const BETA_PROVIDERS: ReadonlySet<string> = new Set([
+  "microsandbox",
+  "microsandbox-cloud",
   "railway",
   "together",
 ]);

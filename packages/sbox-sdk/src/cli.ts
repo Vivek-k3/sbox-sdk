@@ -45,6 +45,13 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   codesandbox: { apiKey: "CSB_API_KEY" },
   daytona: { apiKey: "DAYTONA_API_KEY", target: "DAYTONA_TARGET" },
   docker: { socketPath: "DOCKER_HOST" },
+  microsandbox: { image: "MSB_IMAGE" },
+  "microsandbox-cloud": {
+    apiKey: "MSB_API_KEY",
+    apiUrl: "MSB_API_URL",
+    profile: "MSB_PROFILE",
+    image: "MSB_IMAGE",
+  },
   e2b: { apiKey: "E2B_API_KEY", domain: "E2B_DOMAIN" },
   fly: {
     apiToken: "FLY_API_TOKEN",
@@ -52,6 +59,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     region: "FLY_REGION",
   },
   freestyle: { apiKey: "FREESTYLE_API_KEY", baseUrl: "FREESTYLE_BASE_URL" },
+  instabox: { apiKey: "INSTABOX_API_KEY", apiUrl: "INSTABOX_API_URL" },
   modal: {
     environment: "MODAL_ENVIRONMENT",
     tokenId: "MODAL_TOKEN_ID",
@@ -71,6 +79,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     apiKey: "TENSORLAKE_API_KEY",
     projectId: "TENSORLAKE_PROJECT_ID",
   },
+  boat: { apiKey: "BOAT_API_KEY", baseUrl: "BOAT_API_BASE" },
   together: { apiKey: "TOGETHER_API_KEY", baseUrl: "TOGETHER_BASE_URL" },
   "upstash-box": {
     apiKey: "UPSTASH_BOX_API_KEY",
@@ -110,6 +119,11 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     pkg: "@basetenlabs/sandbox",
   },
 
+  instabox: {
+    caps: "INSTABOX_CAPS",
+    factory: "instabox",
+    pkg: "@insforge/instabox-sdk",
+  },
   e2b: { caps: "E2B_CAPS", factory: "e2b", pkg: "@e2b/code-interpreter" },
   vercel: { caps: "VERCEL_CAPS", factory: "vercel", pkg: "@vercel/sandbox" },
   cloudflare: {
@@ -144,7 +158,18 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   blaxel: { caps: "BLAXEL_CAPS", factory: "blaxel", pkg: "@blaxel/core" },
   beam: { caps: "BEAM_CAPS", factory: "beam", pkg: "@beamcloud/beam-js" },
   railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
+  boat: { caps: "BOAT_CAPS", factory: "boat", pkg: "@boatdev/sdk" },
   docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
+  microsandbox: {
+    caps: "MICROSANDBOX_CAPS",
+    factory: "microsandbox",
+    pkg: "microsandbox",
+  },
+  "microsandbox-cloud": {
+    caps: "MICROSANDBOX_CLOUD_CAPS",
+    factory: "microsandboxCloud",
+    pkg: "microsandbox",
+  },
   superserve: {
     caps: "SUPERSERVE_CAPS",
     factory: "superserve",

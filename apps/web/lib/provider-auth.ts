@@ -139,6 +139,23 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  boat: {
+    summary: "A Boat API key.",
+    vars: [
+      {
+        description: "Boat API key (boat_...).",
+        env: "BOAT_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "API base URL. Defaults to https://boat.dev/api/v1.",
+        env: "BOAT_API_BASE",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   cloudflare: {
     notes:
       "Cloudflare runs inside a Worker; authorization is the binding configured in wrangler.toml, not an environment variable.",
@@ -284,9 +301,74 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  instabox: {
+    notes:
+      "Uses X-API-Key. SDK falls back to INSTABOX_API_KEY and INSTABOX_API_URL. verify lists machines and requires machines:read. Vault delivery is enabled by the SDK unless vault:false is passed.",
+    summary: "An Instabox API key, scoped to the operations you use.",
+    vars: [
+      {
+        description: "Instabox scoped API key.",
+        env: "INSTABOX_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.instabox.sh.",
+        env: "INSTABOX_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+    ],
+  },
   memory: {
     summary: "No credentials — runs in-process.",
     vars: [],
+  },
+  microsandbox: {
+    notes:
+      "Node 22+. The local factory uses a retained LocalContext and ignores MSB_BACKEND. Linux needs KVM, macOS needs Apple Silicon, Windows needs WHP.",
+    summary:
+      "No account or API key. Requires the local native runtime and hardware virtualization.",
+    vars: [
+      {
+        description: "Default OCI image. alpine:3.22 when omitted.",
+        env: "MSB_IMAGE",
+        option: "image",
+        required: false,
+      },
+    ],
+  },
+  "microsandbox-cloud": {
+    notes:
+      "The SDK reads MSB_API_KEY/MSB_API_URL when options are omitted. profile is explicit in TypeScript and mapped from MSB_PROFILE by the CLI. Cloud has a smaller capability map.",
+    summary: "An organization API key or stored Microsandbox remote profile.",
+    vars: [
+      {
+        description: "Cloud key, required unless a stored profile supplies it.",
+        env: "MSB_API_KEY",
+        option: "apiKey",
+        required: false,
+      },
+      {
+        description: "API endpoint. Defaults to https://api.microsandbox.dev.",
+        env: "MSB_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+      {
+        description:
+          "Stored remote profile. Pass profile explicitly; cannot combine with explicit key/URL/timeout.",
+        env: "MSB_PROFILE",
+        option: "profile",
+        required: false,
+      },
+      {
+        description: "Default OCI image.",
+        env: "MSB_IMAGE",
+        option: "image",
+        required: false,
+      },
+    ],
   },
   modal: {
     notes:
