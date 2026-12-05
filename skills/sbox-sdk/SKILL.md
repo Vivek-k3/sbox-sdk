@@ -3,7 +3,7 @@ name: sbox-sdk
 description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
-  Together, Upstash Box, Agent37, Luxor, Baseten, Instabox, Blaxel, Beam,
+  Together, Upstash Box, Styne, Agent37, Luxor, Baseten, Instabox, Blaxel, Beam,
   Railway, Northflank, Fly, AWS Lambda MicroVMs, local
   Docker, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
@@ -52,7 +52,8 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Instabox → `@insforge/instabox-sdk` 0.11.x, Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
-   (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, `sbox-sdk/agent37`
+   (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, `sbox-sdk/styne`
+   (REST), `sbox-sdk/agent37`
    (REST), and the
    **in-memory** provider (`sbox-sdk/memory`), which is the zero-config default
    for tests. Deprecated: `cloudflare`, `codesandbox` (use `together`), `runloop`.

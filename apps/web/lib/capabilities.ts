@@ -321,6 +321,11 @@ const META: [id: string, name: string, note: string][] = [
     "Persistent containers that pause when idle; previews and snapshots.",
   ],
   [
+    "styne",
+    "Styne",
+    "MicroVMs from warm pools: pause with memory, fork, snapshots, volumes, live egress rules.",
+  ],
+  [
     "agent37",
     "Agent37",
     "Always-on sandboxes that sleep when idle; signed previews, fork, Dockerfile builds.",

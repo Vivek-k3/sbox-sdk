@@ -35,6 +35,7 @@ import { NorthflankIcon } from "./northflank";
 import { RailwayIcon } from "./railway";
 import { RunloopIcon } from "./runloop";
 import { SpritesIcon } from "./sprites";
+import { StyneIcon } from "./styne";
 import { SuperserveIcon } from "./superserve";
 import { TensorlakeIcon } from "./tensorlake";
 import { TogetherIcon } from "./together";
@@ -74,6 +75,7 @@ export {
   FreestyleIcon,
   TogetherIcon,
   UpstashBoxIcon,
+  StyneIcon,
 };
 
 export type ProviderIcon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -107,6 +109,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   railway: RailwayIcon,
   runloop: RunloopIcon,
   sprites: SpritesIcon,
+  styne: StyneIcon,
   superserve: SuperserveIcon,
   tensorlake: TensorlakeIcon,
   together: TogetherIcon,

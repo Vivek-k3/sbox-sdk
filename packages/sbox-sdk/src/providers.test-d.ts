@@ -43,6 +43,7 @@ import type {
 import type { MODAL_CAPS } from "./modal/index.js";
 import type { RAILWAY_CAPS } from "./railway/index.js";
 import type { SPRITES_CAPS } from "./sprites/index.js";
+import type { STYNE_CAPS } from "./styne/index.js";
 import type { SUPERSERVE_CAPS } from "./superserve/index.js";
 import type { TENSORLAKE_CAPS } from "./tensorlake/index.js";
 import type { TOGETHER_CAPS } from "./together/index.js";
@@ -223,6 +224,21 @@ export function _providerTypeChecks(): void {
     Client<typeof UPSTASH_BOX_CAPS>["templates"]
   >().toEqualTypeOf<undefined>();
 
+  // REST-only: fork, snapshots, live egress, ports and volumes; no PTY or SSH.
+  expectTypeOf<
+    Client<typeof STYNE_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    Client<typeof STYNE_CAPS>["volumes"]
+  >().toEqualTypeOf<VolumesAPI>();
+  expectTypeOf<
+    SB<typeof STYNE_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<typeof STYNE_CAPS>["network"]>().toEqualTypeOf<NetworkAPI>();
+  expectTypeOf<SB<typeof STYNE_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<SB<typeof STYNE_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof STYNE_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof STYNE_CAPS>["code"]>().toEqualTypeOf<undefined>();
   // REST-only: templates + snapshots + egress, but no PTY, SSH or volumes.
   expectTypeOf<
     Client<typeof AGENT37_CAPS>["templates"]
