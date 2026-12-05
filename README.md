@@ -115,6 +115,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Together           | `sbox-sdk/together`           | `together-sandbox`                        | ✅                           | n/a                           |
 | Boat               | `sbox-sdk/boat`               | `@boatdev/sdk`                            | ✅ (snapshot-only, emulated) | ✅ (query token)              |
 | Upstash Box        | `sbox-sdk/upstash-box`        | `@upstash/box`                            | ❌                           | ❌ (header token)             |
+| Agent37            | `sbox-sdk/agent37`            | _none (REST)_                             | ✅                           | ✅ (signed URL)               |
 | Instabox           | `sbox-sdk/instabox`           | `@insforge/instabox-sdk`                  | ❌                           | ✅ (query token)              |
 | Microsandbox       | `sbox-sdk/microsandbox`       | `microsandbox` (Node 22+, native runtime) | ❌                           | n/a (localhost)               |
 | Microsandbox Cloud | `sbox-sdk/microsandbox-cloud` | `microsandbox` (Node 22+)                 | ❌                           | ❌ (Services not mapped)      |
