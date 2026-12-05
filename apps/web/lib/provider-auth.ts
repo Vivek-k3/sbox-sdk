@@ -442,6 +442,27 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  styne: {
+    notes:
+      "The adapter sends the key as `Authorization: Bearer` to api.styne.ai. Token-gated ports take the per-sandbox traffic token in an `e2b-traffic-access-token` header, which the adapter returns in `Preview.auth`.",
+    summary: "A Styne API key.",
+    vars: [
+      {
+        description:
+          "API key (styne.ai dashboard → API keys). Read from STYNE_API_KEY when omitted.",
+        env: "STYNE_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description:
+          'Default region: "ash" (US East). "ams" is accepted and served in Ashburn for now.',
+        env: "STYNE_REGION",
+        option: "region",
+        required: false,
+      },
+    ],
+  },
   superserve: {
     notes: "The region is derived from the key prefix unless `baseUrl` is set.",
     summary: "A Superserve API key.",

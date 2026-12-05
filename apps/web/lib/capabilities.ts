@@ -211,6 +211,11 @@ const META: [id: string, name: string, note: string][] = [
     "Persistent containers that pause when idle; previews and snapshots.",
   ],
   [
+    "styne",
+    "Styne",
+    "MicroVMs from warm pools: pause with memory, fork, snapshots, volumes, live egress rules.",
+  ],
+  [
     "blaxel",
     "Blaxel",
     "Standby sandboxes with snapshots, fork and preview tokens.",

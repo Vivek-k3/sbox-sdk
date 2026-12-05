@@ -64,6 +64,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     apiKey: "TENSORLAKE_API_KEY",
     projectId: "TENSORLAKE_PROJECT_ID",
   },
+  styne: { apiKey: "STYNE_API_KEY", region: "STYNE_REGION" },
   together: { apiKey: "TOGETHER_API_KEY", baseUrl: "TOGETHER_BASE_URL" },
   "upstash-box": {
     apiKey: "UPSTASH_BOX_API_KEY",
@@ -154,6 +155,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     factory: "upstashBox",
     pkg: "@upstash/box",
   },
+  styne: { caps: "STYNE_CAPS", factory: "styne", pkg: null },
 };
 
 const LEVEL_SYMBOL: Record<CapabilityLevel, string> = {

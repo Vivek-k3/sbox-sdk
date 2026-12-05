@@ -36,6 +36,7 @@ export const ADAPTERS = [
   "freestyle",
   "together",
   "upstash-box",
+  "styne",
   "blaxel",
   "beam",
   "railway",

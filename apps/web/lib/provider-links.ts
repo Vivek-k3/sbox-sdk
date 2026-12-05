@@ -101,6 +101,10 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://docs.fly.io/sprites/", label: "Docs" },
     { href: "https://github.com/superfly/sprites-js", label: "GitHub" },
   ],
+  styne: [
+    { href: "https://styne.ai/sandboxes", label: "Website" },
+    { href: "https://docs.styne.ai", label: "Docs" },
+  ],
   superserve: [
     { href: "https://superserve.ai", label: "Website" },
     { href: "https://docs.superserve.ai", label: "Docs" },
