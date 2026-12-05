@@ -66,6 +66,9 @@ class ExecHandleImpl implements ExecHandle {
       this.#resolveResult = res;
       this.#rejectResult = rej;
     });
+    // Iteration and byte streams can consume errors without awaiting the
+    // buffered result. Keep that promise observed while preserving rejection.
+    void this.#resultPromise.catch(() => {});
   }
 
   #notify(): void {

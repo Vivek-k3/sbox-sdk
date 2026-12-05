@@ -29,6 +29,10 @@ import type {
   VolumesAPI,
 } from "./internal/types.js";
 import type { MemoryCaps } from "./memory/index.js";
+import type {
+  MICROSANDBOX_CAPS,
+  MICROSANDBOX_CLOUD_CAPS,
+} from "./microsandbox/index.js";
 import type { MODAL_CAPS } from "./modal/index.js";
 import type { RAILWAY_CAPS } from "./railway/index.js";
 import type { SPRITES_CAPS } from "./sprites/index.js";
@@ -107,6 +111,22 @@ export function _providerTypeChecks(): void {
   >().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof AWS_LAMBDA_CAPS>["code"]>().toEqualTypeOf<undefined>();
 
+  expectTypeOf<
+    SB<typeof MICROSANDBOX_CAPS>["ports"]
+  >().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<
+    SB<typeof MICROSANDBOX_CLOUD_CAPS>["ports"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof MICROSANDBOX_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<
+    SB<typeof MICROSANDBOX_CAPS>["network"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof MICROSANDBOX_CAPS>["volumes"]
+  >().toEqualTypeOf<VolumesAPI>();
+  expectTypeOf<
+    Client<typeof MICROSANDBOX_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof INSTABOX_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
   expectTypeOf<
     SB<typeof INSTABOX_CAPS>["snapshots"]

@@ -38,6 +38,13 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   codesandbox: { apiKey: "CSB_API_KEY" },
   daytona: { apiKey: "DAYTONA_API_KEY", target: "DAYTONA_TARGET" },
   docker: { socketPath: "DOCKER_HOST" },
+  microsandbox: { image: "MSB_IMAGE" },
+  "microsandbox-cloud": {
+    apiKey: "MSB_API_KEY",
+    apiUrl: "MSB_API_URL",
+    profile: "MSB_PROFILE",
+    image: "MSB_IMAGE",
+  },
   e2b: { apiKey: "E2B_API_KEY", domain: "E2B_DOMAIN" },
   fly: {
     apiToken: "FLY_API_TOKEN",
@@ -140,6 +147,16 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
   boat: { caps: "BOAT_CAPS", factory: "boat", pkg: "@boatdev/sdk" },
   docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
+  microsandbox: {
+    caps: "MICROSANDBOX_CAPS",
+    factory: "microsandbox",
+    pkg: "microsandbox",
+  },
+  "microsandbox-cloud": {
+    caps: "MICROSANDBOX_CLOUD_CAPS",
+    factory: "microsandboxCloud",
+    pkg: "microsandbox",
+  },
   superserve: {
     caps: "SUPERSERVE_CAPS",
     factory: "superserve",

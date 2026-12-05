@@ -4,6 +4,8 @@
   "pages": [
     "memory",
     "docker",
+    "microsandbox",
+    "microsandbox-cloud",
     "e2b",
     "daytona",
     "vercel",

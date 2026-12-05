@@ -168,6 +168,16 @@ const META: [id: string, name: string, note: string][] = [
     "Docker",
     "Local containers via the Engine API: OrbStack, Docker Desktop, Colima, Podman.",
   ],
+  [
+    "microsandbox",
+    "Microsandbox",
+    "Local libkrun microVMs with retained jobs, snapshots and forks. Beta; Node 22+.",
+  ],
+  [
+    "microsandbox-cloud",
+    "Microsandbox Cloud",
+    "Managed microVMs with streamed exec, PTY, files and stopped disk snapshots. Beta.",
+  ],
   ["e2b", "E2B", "Firecracker microVMs, code interpreter, Template builds."],
   [
     "daytona",
@@ -294,6 +304,8 @@ export const LEVEL_LABEL: Record<Level, string> = {
  * the page's `icon` frontmatter).
  */
 export const BETA_PROVIDERS: ReadonlySet<string> = new Set([
+  "microsandbox",
+  "microsandbox-cloud",
   "railway",
   "together",
 ]);

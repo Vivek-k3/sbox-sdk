@@ -40,6 +40,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Microsandbox → `microsandbox` (Node 22+, matching native runtime), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Boat → `@boatdev/sdk`, Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Instabox → `@insforge/instabox-sdk` 0.11.x, Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
@@ -175,6 +176,24 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+### Microsandbox
+
+- Import `microsandbox` or `microsandboxCloud` from `sbox-sdk/microsandbox`.
+  The cloud factory also has a `sbox-sdk/microsandbox-cloud` discovery alias.
+- Both factories capture their destination without changing `process.env`.
+  Cloud options are `apiKey`, `apiUrl`, or an explicit stored `profile`.
+- `template` is an OCI image, default `alpine:3.22`. No Dockerfile/Sandboxfile
+  build API maps to `templates.build()`.
+- Local supports retained jobs, PTY, pause, disk/full snapshots, fork, metrics,
+  named volumes and public loopback HTTP previews. Cloud has no retained jobs,
+  pause, fork, metrics or mapped Services; its disk snapshots require `stop()`.
+- Network allow/deny rules and whole-second lifecycle limits are creation-only.
+  Inline env secret values are supported; vault refs, egress SecretRef and
+  header injection are rejected. Placeholder substitution is not header insertion.
+- SDK 0.8.3's full npm package omits platform binary dependencies. Follow the
+  adapter install guide for a matching binary or lean provider registration.
+  Offline fake conformance works on Node 20.10; real SDK tests require Node 22.
 
 ### Instabox
 
