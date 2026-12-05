@@ -482,6 +482,7 @@ describe("Boat published SDK transport", () => {
       noEnv: true,
     });
     expect(await s.commands.run("echo hi")).toEqual({
+      durationMs: expect.any(Number),
       stdout: "héllo",
       stderr: "oops",
       exitCode: 7,

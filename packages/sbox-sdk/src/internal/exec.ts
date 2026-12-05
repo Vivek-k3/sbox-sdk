@@ -188,27 +188,32 @@ class ExecHandleImpl implements ExecHandle {
         stderr += ev.data;
       }
     }
+    const durationMs = Math.max(0, Date.now() - this.#startedAt);
     const result: ExecResult = {
+      durationMs,
       exitCode: this.#synthesized ? this.#synthExit : this.#exitCode,
       stderr,
       stdout,
       ...(this.#synthesized ? { exitCodeSynthesized: true } : {}),
     };
-    this.#complete({ exitCode: result.exitCode, ok: result.exitCode === 0 });
+    this.#complete(
+      { exitCode: result.exitCode, ok: result.exitCode === 0 },
+      durationMs
+    );
     this.#resolveResult(result);
     this.#notify();
   }
 
-  #complete(outcome: {
-    error?: unknown;
-    exitCode?: number;
-    ok: boolean;
-  }): void {
+  #complete(
+    outcome: {
+      error?: unknown;
+      exitCode?: number;
+      ok: boolean;
+    },
+    durationMs = Math.max(0, Date.now() - this.#startedAt)
+  ): void {
     try {
-      this.#opts.onComplete?.({
-        ...outcome,
-        durationMs: Math.max(0, Date.now() - this.#startedAt),
-      });
+      this.#opts.onComplete?.({ ...outcome, durationMs });
     } catch {
       // Observers must not affect command behavior.
     }
