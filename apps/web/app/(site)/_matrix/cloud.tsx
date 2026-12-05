@@ -307,6 +307,13 @@ const HEALTH_TEXT: Record<Health, string> = {
   outage: "outage detected: every account reroutes",
 };
 
+// Phones get the short form so the provider name keeps its room.
+const HEALTH_SHORT: Record<Health, string> = {
+  limited: "rate limited",
+  ok: "",
+  outage: "outage detected",
+};
+
 export const Outage = () => {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { amount: 0.3 });
@@ -371,7 +378,16 @@ export const Outage = () => {
                 className="text-right font-mono text-[12px] transition-colors duration-500"
                 style={{ color: state === "ok" ? "#868691" : tone }}
               >
-                {state === "ok" ? `${status} ↗` : HEALTH_TEXT[state]}
+                {state === "ok" ? (
+                  `${status} ↗`
+                ) : (
+                  <>
+                    <span className="sm:hidden">{HEALTH_SHORT[state]}</span>
+                    <span className="hidden sm:inline">
+                      {HEALTH_TEXT[state]}
+                    </span>
+                  </>
+                )}
               </span>
             </div>
           );
