@@ -153,8 +153,13 @@ const AGENT37_FLAGS: CapabilityFlags = {
   // No native key: a retry lists instances for the key stored in metadata, so
   // a retry racing the first create can still make a second instance.
   idempotency: "best-effort",
-  // Idle timeouts are clamped to 300-86400 s.
-  limits: { minIdleTimeoutMs: 300_000 },
+  limits: {
+    // Whole seconds, clamped to 300-86400 s (longer ones are cut to a day).
+    idleTimeoutStepMs: 1000,
+    // Public ports per instance; private previews are signed URLs, unlimited.
+    maxPorts: 50,
+    minIdleTimeoutMs: 300_000,
+  },
   // Documented shapes, in vCPU / GB: 2/4, 4/8, 4/16, 4/32 (8/64 on vm and
   // performance instances). Disk is set separately, so presets leave it out.
   sizes: {
@@ -499,7 +504,7 @@ export function toCreateBody(
     body.auto_sleep = true;
     if (lc.idleTimeoutMs !== undefined) {
       body.idle_timeout_seconds = clamp(
-        Math.round(lc.idleTimeoutMs / 1000),
+        Math.ceil(lc.idleTimeoutMs / 1000),
         300,
         86_400
       );
@@ -736,6 +741,32 @@ const factory = defineProvider<Agent37Caps, Agent37Instance, Agent37Options>(
           );
         }
         await sleep(pollMs, ctx.signal);
+      }
+    }
+
+    /** Best-effort delete that outlives an aborted caller signal. */
+    const discard = (ctx: CallContext, id: string) =>
+      client(ctx, AbortSignal.timeout(30_000))
+        .deleteInstance(id)
+        .catch(() => undefined);
+
+    /**
+     * Wait for an instance this call made to reach `running`. If it never
+     * does (failed, timed out, aborted), delete it: the caller never sees its
+     * id, so it would otherwise keep billing as an orphan.
+     */
+    async function adopt(
+      ctx: CallContext,
+      inst: Agent37Instance
+    ): Promise<Agent37Instance> {
+      if (inst.status === "running") {
+        return inst;
+      }
+      try {
+        return await waitRunning(ctx, inst.id);
+      } catch (error) {
+        await discard(ctx, inst.id);
+        throw error;
       }
     }
 
@@ -1184,7 +1215,7 @@ const factory = defineProvider<Agent37Caps, Agent37Instance, Agent37Options>(
             });
             const child =
               status === 202 || body.status !== "running"
-                ? await waitRunning(ctx, body.id)
+                ? await adopt(ctx, { ...body, status: "provisioning" })
                 : body;
             out.push(makeHandle(child));
           }
@@ -1458,26 +1489,23 @@ const factory = defineProvider<Agent37Caps, Agent37Instance, Agent37Options>(
       async create(spec, ctx) {
         // No native idempotency key: a retried create finds the instance its
         // first attempt made through the key stored in metadata.
+        const body = toCreateBody(spec, opts, ctx.idempotencyKey);
         if (ctx.idempotencyKey) {
           for (const inst of await client(ctx).listInstances()) {
+            if (inst.metadata?.[IDEM_KEY] !== ctx.idempotencyKey) {
+              continue;
+            }
             const state = mapAgent37Status(inst.status);
-            if (
-              inst.metadata?.[IDEM_KEY] === ctx.idempotencyKey &&
-              state !== "destroyed" &&
-              state !== "error"
-            ) {
-              return makeHandle(
-                inst.status === "running"
-                  ? inst
-                  : await waitRunning(ctx, inst.id)
-              );
+            if (state === "error") {
+              // An earlier attempt's instance that failed to provision.
+              await discard(ctx, inst.id);
+            } else if (state !== "destroyed") {
+              return makeHandle(await adopt(ctx, inst));
             }
           }
         }
-        const body = toCreateBody(spec, opts, ctx.idempotencyKey);
-        const inst = await client(ctx).createInstance(body);
         return makeHandle(
-          inst.status === "running" ? inst : await waitRunning(ctx, inst.id)
+          await adopt(ctx, await client(ctx).createInstance(body))
         );
       },
 

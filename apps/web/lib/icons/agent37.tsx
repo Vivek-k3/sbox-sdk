@@ -1,24 +1,23 @@
 import type { SVGProps } from "react";
 
-// Authored glyph (not a brand mark) for Agent37: an always-on box with a
-// crescent, for instances that sleep when idle. `currentColor`, matching the
-// other provider icons.
+// Agent37's brand mark, the official SVG from agent37.com/logo.svg (the same
+// mark as the site header's /192.png). Monochrome, so it uses `currentColor`.
 export const Agent37Icon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     aria-hidden="true"
     fill="none"
     height="1em"
     stroke="currentColor"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    strokeWidth="1.7"
-    viewBox="0 0 24 24"
+    strokeWidth="12.46"
+    viewBox="0 0 512 512"
     width="1em"
     xmlns="http://www.w3.org/2000/svg"
     {...props}
   >
-    <rect height="16" rx="3" width="18" x="3" y="4" />
-    <path d="M14.5 8.5a3.5 3.5 0 1 0 3 5.2 2.8 2.8 0 0 1-3-5.2z" />
-    <path d="M7 15h3" />
+    <path d="M226.31 69.18 L280.18 69.18 L442.82 231.82 L442.82 278.38 L284.11 437.1 L230.73 437.1 L68.93 275.3 L68.93 226.56 Z" />
+    <path d="M281.22 70.22 L126.17 225.26 L256.67 355.76" />
+    <path d="M73.6 221.89 L232.07 380.36 L354.43 258" />
+    <path d="M230.19 436.56 L381.59 285.16 L249.23 152.8" />
+    <path d="M438.45 282.76 L278.86 123.17 L151.47 250.56" />
   </svg>
 );

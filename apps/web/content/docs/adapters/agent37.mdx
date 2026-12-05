@@ -49,7 +49,7 @@ await sandbox.destroy();
 | `template` / `fromSnapshot`   | `template` (a template name, or `name@revision` from a snapshot)      |
 | `env` / `secrets` with value  | `env` (Agent37 has no secret store, so secret values become env vars) |
 | `metadata`                    | `metadata` (filtered client-side on list)                             |
-| `resources`                   | `cpu` / `memory_gb` (rounded up to a documented shape)                |
+| `resources`                   | `cpu` / `memory` / `disk` in GB (rounded up to a documented shape)    |
 | `region`                      | `region` (`eu` and `ap-south` need `vm` or `performance`)             |
 | `network`                     | `network`: `allow-all`, `deny-all` or `{ allow: [...] }`              |
 | `previewVisibility: "public"` | `public_ports` from `spec.ports`                                      |
@@ -58,6 +58,16 @@ await sandbox.destroy();
 | `idempotencyKey`              | `sbox-idem` metadata; a retried create returns the existing instance  |
 
 `gpu`, `volumes` and `lifecycle.maxAgeMs` are rejected with a `Validation` error: Agent37 has no GPUs, no volume API and no wall-clock TTL.
+
+### Create contract
+
+- **Idempotency is `best-effort`.** Agent37 has no idempotency key, so the adapter stores the client's key in `sbox-idem` metadata (hidden from `getInfo()`). A retried create lists instances first and returns the one carrying that key, waiting for it to reach `running`. A retry that races a still-in-flight first attempt can still make a second instance. An earlier attempt's instance that ended `failed` is deleted before the retry creates a new one.
+- **No orphans on a failed create.** `POST /v1/instances` answers once the instance is `running`. If an instance (or a fork) instead has to be polled and ends `failed`, times out (`waitTimeoutMs`, default 15 minutes) or the call is aborted, the adapter deletes it before throwing, since the caller never sees its id.
+- **Sizing is approximate.** Agent37 only accepts fixed shapes: 2/4, 4/8, 4/16 and 4/32 vCPU/GB, plus 8/64 on `vm` and `performance` instances. `vcpus` and `memoryMB` are rounded up to the smallest shape that fits both (asking for more than every shape throws `Validation`). `diskMB` is rounded up to whole GB, at least 2 GB; each shape has its own maximum, and Agent37 rejects disk above it. Without `diskMB`, Agent37 picks the shape's default disk.
+- **Idle timeout is approximate.** `idleTimeoutMs` turns on auto-sleep (never a stop): it is rounded up to whole seconds and clamped to 300-86400 s, so anything under five minutes becomes five minutes and anything over a day becomes a day. `onIdle: "destroy"` also sets `auto_delete_seconds` to Agent37's minimum, one hour after the instance falls asleep.
+- **Rejected fields.** `gpu`/`gpuCount` and `lifecycle.maxAgeMs` throw `Validation` before any request. `shmMB` is ignored (Agent37 has no setting for it), so `strictSpec` turns it into an error.
+- **Limits.** `minIdleTimeoutMs: 300000`, `idleTimeoutStepMs: 1000`, and `maxPorts: 50` (Agent37's cap on public ports per instance). Metadata has no entry limit, only a 4 KB cap on the serialized object, so no label limits are declared.
+- **Sizes.** `spec.size` maps onto the native shapes: `small` 2 vCPU / 4 GB, `medium` 4 / 8 GB, `large` 4 / 16 GB, `xlarge` 4 / 32 GB. Disk is left to the shape default.
 
 ## Exec and files
 
@@ -128,7 +138,7 @@ const sb = await client.create({ template: tpl });
 | `setTimeout`                    | unsupported | no wall-clock TTL                                        |
 | `pty` / `stdin` / `gpu`         | unsupported |                                                          |
 
-Flags: `perCommandEnvCwd: false`, `preservesMemoryOnPause: true`, `preservesDiskOnStop: true`, `previewModel: "subdomain"`, `previewBrowserAuth: true`.
+Flags: `perCommandEnvCwd: false`, `preservesMemoryOnPause: true`, `preservesDiskOnStop: true`, `previewModel: "subdomain"`, `previewBrowserAuth: true`, `idempotency: "best-effort"`. See [Create contract](#create-contract) for `specSupport`, `limits` and `sizes`.
 
 ## Limitations
 

@@ -108,6 +108,10 @@ class FakeAgent37 {
   readonly requests: Recorded[] = [];
   /** Answer the next fork with `202` + `provisioning`. */
   forkAccepted = false;
+  /** Answer the next create with `202` + `provisioning`. */
+  createAccepted = false;
+  /** Provisioning instances end `failed` instead of `running`. */
+  provisioningFails = false;
   #n = 0;
   #pid = 100;
   readonly ctx: CallContext = { attempt: 1, fetch: globalThis.fetch };
@@ -222,7 +226,13 @@ class FakeAgent37 {
           `unknown template ${body.template}`
         );
       }
-      return json((await this.newInstance(body)).inst, 201);
+      const fi = await this.newInstance(body);
+      if (this.createAccepted) {
+        this.createAccepted = false;
+        fi.inst.status = "provisioning";
+        return json(fi.inst, 202);
+      }
+      return json(fi.inst, 201);
     }
     if (p === "/instances" && method === "GET") {
       return json({
@@ -359,6 +369,14 @@ class FakeAgent37 {
     switch (`${method} ${action}`) {
       case "GET ": {
         if (inst.status === "provisioning") {
+          if (this.provisioningFails) {
+            inst.status = "failed";
+            inst.status_reason = {
+              code: "provisioning_failed",
+              message: "boom",
+            };
+            return json(inst);
+          }
           inst.status = "running"; // the platform finishes the 202 fork
           return json({ ...inst, status: "provisioning" });
         }
@@ -755,6 +773,55 @@ describe("agent37 adapter (offline)", () => {
     expect(fake.instances.size).toBe(1);
     // The idempotency marker never leaks into user metadata.
     expect((await a.getInfo(ctx)).metadata).toEqual({});
+  });
+
+  it("deletes an instance that fails to come up instead of orphaning it", async () => {
+    const fake = new FakeAgent37();
+    const p = make(fake);
+    fake.createAccepted = true;
+    fake.provisioningFails = true;
+    await expect(p.create({}, fake.ctx)).rejects.toMatchObject({
+      code: "Provider",
+    });
+    const [only] = [...fake.instances.values()];
+    expect(only!.inst.status).toBe("deleted");
+    expect(
+      fake.requests.filter((r) => r.method === "DELETE").map((r) => r.path)
+    ).toEqual([`/v1/instances/${only!.inst.id}`]);
+  });
+
+  it("clears a failed earlier attempt before a retried create", async () => {
+    const fake = new FakeAgent37();
+    const p = make(fake);
+    const failed = await fake.newInstance({ metadata: { "sbox-idem": "k9" } });
+    failed.inst.status = "failed";
+    const ctx = { attempt: 2, fetch: fake.fetch, idempotencyKey: "k9" };
+    const sb = await p.create({}, ctx);
+    expect(sb.id).not.toBe(failed.inst.id);
+    expect(failed.inst.status).toBe("deleted");
+    expect(fake.instances.get(sb.id)!.inst.status).toBe("running");
+  });
+
+  it("deletes a fork that fails to come up", async () => {
+    const fake = new FakeAgent37();
+    const sb = await clientFor(fake).create();
+    fake.forkAccepted = true;
+    fake.provisioningFails = true;
+    await expect(sb.fork()).rejects.toMatchObject({ code: "Provider" });
+    const child = [...fake.instances.values()].find((f) => f.inst.id !== sb.id);
+    expect(child!.inst.status).toBe("deleted");
+    expect(fake.instances.get(sb.id)!.inst.status).toBe("running");
+  });
+
+  it("rounds idle timeouts up to whole seconds within 300-86400 s", async () => {
+    const fake = new FakeAgent37();
+    const p = make(fake);
+    for (const idleTimeoutMs of [300_001, 1000, 90_000_000]) {
+      await p.create({ lifecycle: { idleTimeoutMs } }, fake.ctx);
+    }
+    expect(createBodies(fake).map((b) => b.idle_timeout_seconds)).toEqual([
+      301, 300, 86_400,
+    ]);
   });
 
   it("lists every instance and filters metadata, state and limit client-side", async () => {
