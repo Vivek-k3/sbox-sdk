@@ -22,8 +22,11 @@ import type {
  * Freestyle's model differs from container sandboxes in a few ways the adapter
  * bridges:
  * - `vm.exec()` is request/response (no streaming) with no `cwd`; the core
- *   bakes `cd` into the command, and output arrives when the command ends.
- *   `kill()` works by recording the shell's pid and killing its process tree.
+ *   bakes `cd` into the command. Commands stream anyway: the adapter runs them
+ *   detached inside the VM and tails their output files with short execs
+ *   (`createTailStreamer`), which also gives `spawn()`, `commands.kill()` and
+ *   process-group `kill()`. Where the VM cannot host that (or with
+ *   `streaming: { mode: "off" }`) exec falls back to one buffered request.
  * - There are no env vars at create: the adapter keeps them in
  *   `/etc/sbox-env.json` inside the VM and passes them to every exec.
  * - Templates are snapshots. `templates.build({ dockerfile })` is an emulated
@@ -31,6 +34,7 @@ import type {
  */
 import {
   AsyncQueue,
+  createTailStreamer,
   defaultTemplateName,
   loadTemplateContext,
   NotSupportedError,
@@ -40,6 +44,7 @@ import {
   joinPath,
   parseEnvArgs,
   resolveCopy,
+  resolveTailStreaming,
   shellForm,
   splitFlags,
   splitShellWords as tokenize,
@@ -70,6 +75,7 @@ import type {
   SandboxState,
   SnapshotRef,
   TemplateBuildEvent,
+  TailStreamingOptions,
   TemplateRef,
   TemplateSpec,
 } from "../adapter/index.js";
@@ -91,10 +97,16 @@ export interface FreestyleOptions {
   execTimeoutMs?: number;
   /** Domain previews are published under. Default `style.dev` (free, no DNS). */
   previewDomain?: string;
+  /**
+   * Live streaming through the VM (see the Commands docs). Default
+   * `{ mode: "auto" }`; `mode: "off"` runs every command as one buffered
+   * `vm.exec` request and disables `spawn()`.
+   */
+  streaming?: TailStreamingOptions;
 }
 
 export const FREESTYLE_CAPS = {
-  background: "unsupported",
+  background: "emulated",
   codeInterpreter: "unsupported",
   egressControl: "native",
   exposePort: "native",
@@ -102,7 +114,7 @@ export const FREESTYLE_CAPS = {
   filesWatch: "unsupported",
   fork: "native",
   gpu: "unsupported",
-  killProcess: "unsupported",
+  killProcess: "emulated",
   list: "native",
   metrics: "unsupported",
   pause: "native",
@@ -555,6 +567,8 @@ export function freestyle(
   opts: FreestyleOptions = {}
 ): SandboxProvider<FreestyleCaps, Vm> {
   const execTimeout = opts.execTimeoutMs ?? 300_000;
+  // Reject bad streaming options at construction, not on the first exec.
+  resolveTailStreaming(opts.streaming);
   const previewDomain = opts.previewDomain ?? "style.dev";
   let clientPromise: Promise<Freestyle> | undefined;
   const client = (): Promise<Freestyle> => {
@@ -644,7 +658,8 @@ export function freestyle(
       });
     };
 
-    const exec = (cmd: string, o: ExecOptions): DriverExec => {
+    /** One buffered `vm.exec` request (the transport the streamer builds on). */
+    const plainExec = (cmd: string, o: ExecOptions): DriverExec => {
       const tag = globalThis.crypto.randomUUID().slice(0, 12);
       const pidFile = `/tmp/.sbox-exec-${tag}.pid`;
       const queue = new AsyncQueue<OutputEvent>();
@@ -701,6 +716,11 @@ export function freestyle(
         pid: Promise.resolve(tag),
       };
     };
+    const tail = createTailStreamer({
+      provider: NAME,
+      streaming: opts.streaming,
+      transport: (cmd, o) => plainExec(cmd, o),
+    });
 
     const wrapPty = (
       session: PtySession,
@@ -809,7 +829,7 @@ export function freestyle(
           ctx.signal ? { signal: ctx.signal } : {}
         );
       },
-      exec: (cmd, o) => exec(cmd, o),
+      exec: (cmd, o, ctx) => tail.exec(cmd, o, ctx),
       async exposePort(port) {
         const fs = await client();
         const { tls } = await vmRules(fs, id);
@@ -869,6 +889,8 @@ export function freestyle(
         return toInfo(await vm.data());
       },
       id,
+      killProcess: (processId, signal, ctx) =>
+        tail.kill(processId, signal, ctx),
       async listDir(path) {
         const entries = await vm.fs.readDir(path);
         return entries.map(
@@ -928,6 +950,18 @@ export function freestyle(
           }
         }
       },
+      async rename(from, to) {
+        // A native method keeps this one request instead of a streamed exec.
+        const r = await vm.exec({
+          command: `mv ${shellQuote(from)} ${shellQuote(to)}`,
+          timeoutMs: 60_000,
+        });
+        if (r.statusCode !== 0) {
+          throw new SandboxError("Provider", `mv failed: ${r.stderr ?? ""}`, {
+            provider: NAME,
+          });
+        }
+      },
       async resume() {
         await vm.start();
       },
@@ -968,6 +1002,7 @@ export function freestyle(
         );
         return toSnapRef(created.snapshot);
       },
+      spawn: (cmd, o, ctx) => tail.spawn(cmd, o, ctx),
       async stat(path): Promise<FileInfo> {
         const s = await vm.fs.stat(path);
         return {

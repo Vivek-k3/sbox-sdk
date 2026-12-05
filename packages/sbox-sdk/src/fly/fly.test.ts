@@ -5,6 +5,11 @@
  * and each machine's `/exec` runs on the in-memory provider's MiniShell so shell
  * semantics (exit codes, stderr, sleep/kill, files) are real.
  */
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { shellQuote } from "../adapter/index.js";
@@ -74,6 +79,8 @@ class FakeFly {
   pageSize = 1000;
   /** Max JSON stdout per /exec before a 413 `exec_output_too_large`. */
   outputLimit = Number.POSITIVE_INFINITY;
+  /** Run `/exec` argv on the host's real `/bin/sh` (tail-streaming tests). */
+  realShell = false;
   #pid = 100;
   #n = 0;
   #secretsVersion = 0;
@@ -252,6 +259,19 @@ class FakeFly {
     signal?: AbortSignal
   ): Promise<Response> {
     const argv = body.command;
+    if (this.realShell) {
+      return new Promise((resolve) => {
+        execFile(
+          argv[0]!,
+          argv.slice(1),
+          { timeout: (body.timeout ?? 10) * 1000 },
+          (err, stdout, stderr) => {
+            const code = err && typeof err.code === "number" ? err.code : 0;
+            resolve(json({ exit_code: code, exit_signal: 0, stderr, stdout }));
+          }
+        );
+      });
+    }
     if (argv[0] === "kill") {
       const target = fm.procs.get(Number(argv.at(-1)));
       await target?.exec.kill("SIGKILL");
@@ -343,10 +363,15 @@ describe("fly adapter (offline)", () => {
 
   it("passes the offline conformance suite through the fake Machines API", async () => {
     const fake = new FakeFly();
-    const report = await runConformance(make(fake), { live: true });
+    // MiniShell cannot detach processes: exec falls back to one buffered
+    // /exec, and spawn (no fallback) is covered on a real shell below.
+    const report = await runConformance(make(fake), {
+      live: true,
+      skip: ["exec: spawn background process", "exec: kill process by id"],
+    });
     const failed = report.checks.filter((c) => !c.ok);
     expect(failed).toEqual([]);
-    expect(report.checks.length).toBe(32);
+    expect(report.checks.length).toBe(31);
   }, 60_000);
 
   it("maps a rich spec onto the create request", async () => {
@@ -531,6 +556,77 @@ describe("fly adapter (offline)", () => {
     expect(procs).toHaveLength(1);
     await sb.commands.kill(procs[0]!.id);
     await expect(h).resolves.toMatchObject({ exitCode: 143 });
+  });
+
+  it("streams, spawns and kills through the machine's shell", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "sbox-fly-tail-"));
+    try {
+      const fake = new FakeFly();
+      const sb = await createSandboxClient({
+        provider: make(fake, {
+          streaming: { maxPollMs: 50, minPollMs: 20, tmpDir: scratch },
+        }),
+        telemetry: false,
+      }).create();
+      fake.realShell = true;
+
+      const t0 = Date.now();
+      let firstAt = -1;
+      let exitAt = 0;
+      for await (const ev of sb.commands.run("echo one; sleep 0.6; echo two")) {
+        if (ev.type === "stdout" && firstAt < 0) {
+          firstAt = Date.now() - t0;
+        } else if (ev.type === "exit") {
+          exitAt = Date.now() - t0;
+        }
+      }
+      expect(firstAt).toBeGreaterThanOrEqual(0);
+      expect(exitAt - firstAt).toBeGreaterThan(300);
+
+      const r = await sb.commands.run("echo out; echo err >&2; exit 4");
+      expect(r).toMatchObject({
+        exitCode: 4,
+        stderr: "err\n",
+        stdout: "out\n",
+      });
+
+      const p = await sb.commands.spawn("echo bg");
+      expect((await p.wait()).stdout).toBe("bg\n");
+      const sleeper = await sb.commands.spawn("sleep 30");
+      await sb.commands.kill(sleeper.id);
+      expect((await sleeper.wait()).exitCode).toBe(143);
+
+      // Native fs methods are one /exec each, never the streamed path.
+      const before = fake.requests.length;
+      // (`stat -c` is GNU-only, so this host-shell test sticks to ls.)
+      const names = async (dir: string) =>
+        (await sb.files.list(dir)).map((e) => e.name);
+      await sb.files.mkdir(`${scratch}/d/e`, { recursive: true });
+      await sb.files.rename(`${scratch}/d/e`, `${scratch}/d/f`);
+      expect(await names(`${scratch}/d`)).toEqual(["f"]);
+      await sb.files.remove(`${scratch}/d`, { recursive: true });
+      expect(await names(scratch)).not.toContain("d");
+      expect(fake.requests.length - before).toBe(5);
+    } finally {
+      rmSync(scratch, { force: true, recursive: true });
+    }
+  }, 30_000);
+
+  it('runs one buffered /exec per command with mode "off"', async () => {
+    const fake = new FakeFly();
+    const sb = await createSandboxClient({
+      provider: make(fake, { streaming: { mode: "off" } }),
+      telemetry: false,
+    }).create();
+    const before = fake.requests.length;
+    expect((await sb.commands.run("echo hi")).stdout).toBe("hi\n");
+    expect(fake.requests.length - before).toBe(1);
+    await expect(sb.commands.spawn("echo bg")).rejects.toMatchObject({
+      code: "NotSupported",
+    });
+    expect(() => make(fake, { streaming: { maxChunkBytes: -1 } })).toThrow(
+      /maxChunkBytes/
+    );
   });
 
   it("manages volumes", async () => {

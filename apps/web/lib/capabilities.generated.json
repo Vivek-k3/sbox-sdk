@@ -668,7 +668,7 @@
   },
   "freestyle": {
     "caps": {
-      "background": "unsupported",
+      "background": "emulated",
       "codeInterpreter": "unsupported",
       "egressControl": "native",
       "exposePort": "native",
@@ -676,7 +676,7 @@
       "filesWatch": "unsupported",
       "fork": "native",
       "gpu": "unsupported",
-      "killProcess": "unsupported",
+      "killProcess": "emulated",
       "list": "native",
       "metrics": "unsupported",
       "pause": "native",
@@ -1582,7 +1582,7 @@
   },
   "fly": {
     "caps": {
-      "background": "unsupported",
+      "background": "emulated",
       "codeInterpreter": "unsupported",
       "egressControl": "unsupported",
       "exposePort": "native",

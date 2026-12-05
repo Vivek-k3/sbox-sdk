@@ -5,8 +5,12 @@
  *
  * - exec is the buffered `/exec` endpoint (timeout ≤ 600 s per call; no
  *   per-command cwd/env, so the core folds those into a wrapper via
- *   `perCommandEnvCwd: false`). `kill()` finds the command through `/ps` (each
- *   exec carries a unique `$0` marker) and SIGKILLs its process tree.
+ *   `perCommandEnvCwd: false`). Commands stream anyway: the adapter runs them
+ *   detached in the machine and tails their output files with short `/exec`
+ *   calls (`createTailStreamer`), which also lifts the 600 s cap and gives
+ *   `spawn()`. When the machine cannot host that (or with
+ *   `streaming: { mode: "off" }`) a command is one buffered `/exec`, whose
+ *   `kill()` finds it through `/ps` (unique `$0` marker) and SIGKILLs its tree.
  * - Files move over `/exec` with the payload in the request's `stdin` field
  *   (never argv), chunked, so large and binary files round-trip.
  * - Machines boot `init.exec = ["sleep","inf"]` with `restart: no` so plain
@@ -24,7 +28,11 @@ import {
   AsyncQueue,
   base64ToBytes,
   bytesToBase64,
+  createTailStreamer,
   defineProvider,
+  parseLsOutput,
+  parseStatOutput,
+  resolveTailStreaming,
   SandboxError,
   shellQuote as sq,
 } from "../adapter/index.js";
@@ -45,6 +53,7 @@ import type {
   SandboxInfo,
   SandboxProvider,
   SandboxState,
+  TailStreamingOptions,
   VolumeInfo,
 } from "../adapter/index.js";
 
@@ -75,9 +84,16 @@ export interface FlyOptions {
   persistRootfs?: boolean;
   /**
    * `/exec` timeout in seconds for commands without `timeoutMs` (default and
-   * maximum 600). Fly kills commands that run longer.
+   * maximum 600). Fly kills commands that run longer. Streamed commands (the
+   * default) are not bound by it.
    */
   execTimeoutSec?: number;
+  /**
+   * Live streaming through the machine (see the Commands docs). Default
+   * `{ mode: "auto" }`; `mode: "off"` runs every command as one buffered
+   * `/exec` request and disables `spawn()`.
+   */
+  streaming?: TailStreamingOptions;
 }
 
 /** The Fly Machine object (subset of the Machines API `Machine` schema). */
@@ -131,7 +147,7 @@ interface FlyVolume {
 }
 
 export const FLY_CAPS = {
-  background: "unsupported",
+  background: "emulated",
   codeInterpreter: "unsupported",
   egressControl: "unsupported",
   exposePort: "native",
@@ -335,6 +351,8 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
     Math.max(opts.execTimeoutSec ?? MAX_EXEC_SEC, 1),
     MAX_EXEC_SEC
   );
+  // Reject bad streaming options at construction, not on the first exec.
+  resolveTailStreaming(opts.streaming);
 
   const flags: CapabilityFlags = {
     exitCodeNative: true,
@@ -619,6 +637,102 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
       await waitFor(ctx, id, "started");
     };
 
+    /** One buffered `/exec` request (the transport the streamer builds on). */
+    const plainExec = (
+      cmd: string,
+      options: ExecOptions,
+      ctx: CallContext
+    ): DriverExec => {
+      const queue = new AsyncQueue<OutputEvent>();
+      const marker = `sbox-${globalThis.crypto.randomUUID().slice(0, 12)}`;
+      const ac = new AbortController();
+      ctx.signal?.addEventListener("abort", () => ac.abort(), { once: true });
+      let done = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (fn: () => void) => {
+        if (done) {
+          return;
+        }
+        done = true;
+        if (timer) {
+          clearTimeout(timer);
+        }
+        fn();
+      };
+      const killRemote = async () => {
+        const procs = await listProcs(ctx, id).catch(() => []);
+        for (const p of procs) {
+          if (p.command.includes(marker)) {
+            await killTree(ctx, id, p.pid);
+          }
+        }
+      };
+      const { timeoutMs } = options;
+      const timeoutSec = timeoutMs
+        ? Math.min(Math.ceil(timeoutMs / 1000) + 1, MAX_EXEC_SEC)
+        : execDefaultSec;
+      if (timeoutMs !== undefined && timeoutMs > 0) {
+        timer = setTimeout(() => {
+          finish(() =>
+            queue.fail(
+              new SandboxError(
+                "Timeout",
+                `command timed out after ${timeoutMs}ms`,
+                { provider: P, timedOut: true }
+              )
+            )
+          );
+          void killRemote().finally(() => ac.abort());
+        }, timeoutMs);
+      }
+      const stdin =
+        typeof options.stdin === "string"
+          ? options.stdin
+          : options.stdin instanceof Uint8Array
+            ? new TextDecoder().decode(options.stdin)
+            : undefined;
+      // `$0` = marker, so /ps can find (and kill) this exact command.
+      void execOnce(ctx, id, ["sh", "-c", cmd, marker], {
+        signal: ac.signal,
+        stdin,
+        timeoutSec,
+      })
+        .then((r) =>
+          finish(() => {
+            if (r.stdout) {
+              queue.push({ data: r.stdout, type: "stdout" });
+            }
+            if (r.stderr) {
+              queue.push({ data: r.stderr, type: "stderr" });
+            }
+            const code =
+              r.exit_code ?? (r.exit_signal ? 128 + r.exit_signal : 0);
+            queue.push({ exitCode: code, type: "exit" });
+            queue.close();
+          })
+        )
+        .catch((error: unknown) =>
+          finish(() => queue.fail(mapFlyError(error) ?? error))
+        );
+      return {
+        async kill() {
+          await killRemote();
+          finish(() => {
+            queue.push({ exitCode: 137, signal: "SIGKILL", type: "exit" });
+            queue.close();
+          });
+          ac.abort();
+        },
+        pid: Promise.resolve(marker),
+        [Symbol.asyncIterator]: () => queue.iterator(),
+      };
+    };
+    const tail = createTailStreamer({
+      provider: P,
+      streaming: opts.streaming,
+      transport: plainExec,
+    });
+
     return {
       id,
       name: machine.name,
@@ -641,91 +755,8 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
         await waitFor(ctx, id, "started");
       },
 
-      exec(cmd: string, options: ExecOptions, ctx: CallContext): DriverExec {
-        const queue = new AsyncQueue<OutputEvent>();
-        const marker = `sbox-${globalThis.crypto.randomUUID().slice(0, 12)}`;
-        const ac = new AbortController();
-        ctx.signal?.addEventListener("abort", () => ac.abort(), { once: true });
-        let done = false;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const finish = (fn: () => void) => {
-          if (done) {
-            return;
-          }
-          done = true;
-          if (timer) {
-            clearTimeout(timer);
-          }
-          fn();
-        };
-        const killRemote = async () => {
-          const procs = await listProcs(ctx, id).catch(() => []);
-          for (const p of procs) {
-            if (p.command.includes(marker)) {
-              await killTree(ctx, id, p.pid);
-            }
-          }
-        };
-        const { timeoutMs } = options;
-        const timeoutSec = timeoutMs
-          ? Math.min(Math.ceil(timeoutMs / 1000) + 1, MAX_EXEC_SEC)
-          : execDefaultSec;
-        if (timeoutMs !== undefined && timeoutMs > 0) {
-          timer = setTimeout(() => {
-            finish(() =>
-              queue.fail(
-                new SandboxError(
-                  "Timeout",
-                  `command timed out after ${timeoutMs}ms`,
-                  { provider: P, timedOut: true }
-                )
-              )
-            );
-            void killRemote().finally(() => ac.abort());
-          }, timeoutMs);
-        }
-        const stdin =
-          typeof options.stdin === "string"
-            ? options.stdin
-            : options.stdin instanceof Uint8Array
-              ? new TextDecoder().decode(options.stdin)
-              : undefined;
-        // `$0` = marker, so /ps can find (and kill) this exact command.
-        void execOnce(ctx, id, ["sh", "-c", cmd, marker], {
-          signal: ac.signal,
-          stdin,
-          timeoutSec,
-        })
-          .then((r) =>
-            finish(() => {
-              if (r.stdout) {
-                queue.push({ data: r.stdout, type: "stdout" });
-              }
-              if (r.stderr) {
-                queue.push({ data: r.stderr, type: "stderr" });
-              }
-              const code =
-                r.exit_code ?? (r.exit_signal ? 128 + r.exit_signal : 0);
-              queue.push({ exitCode: code, type: "exit" });
-              queue.close();
-            })
-          )
-          .catch((error: unknown) =>
-            finish(() => queue.fail(mapFlyError(error) ?? error))
-          );
-        return {
-          async kill() {
-            await killRemote();
-            finish(() => {
-              queue.push({ exitCode: 137, signal: "SIGKILL", type: "exit" });
-              queue.close();
-            });
-            ac.abort();
-          },
-          pid: Promise.resolve(marker),
-          [Symbol.asyncIterator]: () => queue.iterator(),
-        };
-      },
+      exec: (cmd, options, ctx) => tail.exec(cmd, options, ctx),
+      spawn: (cmd, options, ctx) => tail.spawn(cmd, options, ctx),
 
       async listProcesses(ctx): Promise<ProcessInfo[]> {
         return (await listProcs(ctx, id)).map((p) => ({
@@ -734,6 +765,10 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
         }));
       },
       async killProcess(processId, signal, ctx) {
+        if (tail.owns(processId)) {
+          await tail.kill(processId, signal, ctx);
+          return;
+        }
         // `/signal` only reaches the machine's main process, so arbitrary
         // pids are signalled from inside the machine.
         const pid = /^\d+$/.test(processId)
@@ -768,6 +803,66 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
           );
         }
         return base64ToBytes(r.stdout ?? "");
+      },
+      // One `/exec` each: without these the core would polyfill them through
+      // `exec`, i.e. through the (multi-request) streamed path.
+      async listDir(path, ctx) {
+        const r = await execOnce(ctx, id, ["ls", "-1Ap", path]);
+        if ((r.exit_code ?? 1) !== 0) {
+          throw new SandboxError("NotFound", `cannot list '${path}'`, {
+            provider: P,
+          });
+        }
+        return parseLsOutput(r.stdout ?? "", path);
+      },
+      async mkdir(path, recursive, ctx) {
+        const r = await execOnce(
+          ctx,
+          id,
+          recursive ? ["mkdir", "-p", path] : ["mkdir", path]
+        );
+        if ((r.exit_code ?? 1) !== 0) {
+          throw new SandboxError(
+            "Provider",
+            `mkdir failed: ${(r.stderr ?? "").trim()}`,
+            { provider: P }
+          );
+        }
+      },
+      async remove(path, recursive, ctx) {
+        const r = await execOnce(ctx, id, [
+          "rm",
+          recursive ? "-rf" : "-f",
+          path,
+        ]);
+        if ((r.exit_code ?? 1) !== 0) {
+          throw new SandboxError(
+            "Provider",
+            `rm failed: ${(r.stderr ?? "").trim()}`,
+            { provider: P }
+          );
+        }
+      },
+      async rename(from, to, ctx) {
+        const r = await execOnce(ctx, id, ["mv", from, to]);
+        if ((r.exit_code ?? 1) !== 0) {
+          throw new SandboxError(
+            "Provider",
+            `mv failed: ${(r.stderr ?? "").trim()}`,
+            { provider: P }
+          );
+        }
+      },
+      async stat(path, ctx) {
+        const r = await execOnce(ctx, id, ["stat", "-c", "%F|%s|%Y", path]);
+        const parsed =
+          (r.exit_code ?? 1) === 0 ? parseStatOutput(r.stdout ?? "") : null;
+        if (!parsed) {
+          throw new SandboxError("NotFound", `not found: '${path}'`, {
+            provider: P,
+          });
+        }
+        return { path, ...parsed };
       },
       async writeFile(path, data, ctx) {
         // Payload travels in the request's `stdin` field (not argv), chunked.
