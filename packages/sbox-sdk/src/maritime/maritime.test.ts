@@ -386,6 +386,7 @@ const offlineFetch: typeof fetch = async (input, init) => {
     if (state.startupDelay) await pause(state.startupDelay);
     return json(data, 201);
   }
+  if (vm.data.state === "ended") return failure("sandbox_ended", 409);
   if (pathname.startsWith("/v1/commands/")) {
     const c = vm.commands.get(pathname.split("/")[3] ?? "");
     if (!c) return failure("resource_not_found");
@@ -470,7 +471,6 @@ describe("Maritime", () => {
         resources: { vcpus: 4, memoryMB: 8192, diskMB: 20 * 1024 },
         lifecycle: {
           idleTimeoutMs: 120_000,
-          maxAgeMs: 600_000,
           onIdle: "pause",
           autoResume: true,
         },
@@ -489,7 +489,6 @@ describe("Maritime", () => {
       memoryMib: 8192,
       diskGib: 20,
       idleMinutes: 2,
-      timeLimitMinutes: 10,
       onIdle: "pause",
       network: { egress: "allowlist", hosts: ["*.github.com"] },
       idempotencyKey: "ctx-key",
@@ -514,7 +513,8 @@ describe("Maritime", () => {
     { lifecycle: { autoResume: false } },
     { lifecycle: { onIdle: "stop" as const } },
     { lifecycle: { idleTimeoutMs: 10 } },
-    { lifecycle: { maxAgeMs: 86_460_000 } },
+    { lifecycle: { maxAgeMs: 300_000 } },
+    { ttlMs: 300_000 },
     { network: { mode: "allow-all" as const, cidrs: ["0.0.0.0/0"] } },
     { network: { mode: "allow-all" as const, deny: { domains: ["x"] } } },
     { templateRef: { id: "x", provider: "e2b", raw: null } },
@@ -798,5 +798,22 @@ describe("Maritime", () => {
       expect(() => toMaritimeTemplate({ ...base, source })).toThrow();
     }
     expect(state.calls).toEqual([]);
+  });
+  it("destroys a VM with a running command without reporting redundant kill failures", async () => {
+    const h = await maritime({}).create({}, ctx);
+    const execution = h.exec("sleep 30", {}, ctx);
+    await execution.pid;
+    await expect(h.destroy(ctx)).resolves.toBeUndefined();
+    expect((await h.getInfo(ctx)).state).toBe("destroyed");
+  });
+  it("uses the provider running-time option without weakening maxAgeMs", async () => {
+    const h = await maritime({ timeLimitMinutes: 30 }).create({}, ctx);
+    expect(state.calls[0]?.body).toMatchObject({ timeLimitMinutes: 30 });
+    await h.setTimeout?.(600_000, ctx);
+    expect(state.calls.at(-1)?.body).toMatchObject({ timeLimitMinutes: 10 });
+    await expect(
+      maritime({ timeLimitMinutes: 4 }).create({}, ctx)
+    ).rejects.toMatchObject({ code: "Validation" });
+    await h.destroy(ctx);
   });
 });

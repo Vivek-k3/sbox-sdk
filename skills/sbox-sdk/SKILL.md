@@ -171,8 +171,9 @@ When you need exact signatures or provider capability tables, fetch the relevant
 ### Maritime short-lived VMs
 
 `maritime()` from `sbox-sdk/maritime` drives Maritime short-lived VMs (`MARITIME_API_KEY`,
-optional `MARITIME_API_URL`). Idle timeout is whole minutes 1-60 and max age whole minutes
-5-1440; `onIdle` is `"pause"` or `"destroy"`. Exec is polled, so streaming is emulated;
+optional `MARITIME_API_URL`). Idle timeout is whole minutes 1-60; `onIdle` is `"pause"` or `"destroy"`.
+`maxAgeMs` is rejected. Provider `timeLimitMinutes` accepts 5-1440 minutes of running time,
+restarting after resume. Exec is polled, so streaming is emulated;
 stdin and PTY are unsupported. Python code contexts need `template: "code-interpreter"`.
 Snapshots capture disk and memory. Region, volumes, secrets, GPUs, CIDR/deny egress rules
 and credential injection are rejected.

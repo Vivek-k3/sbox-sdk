@@ -51,7 +51,7 @@ describe("Maritime published SDK without module mocking", () => {
       return Response.json({ id: "missing-required-fields" });
     };
     const client = createSandboxClient({
-      provider: maritime({ apiKey: "mk_offline" }),
+      provider: maritime({ apiKey: "mk_offline", timeLimitMinutes: 5 }),
       fetch,
       telemetry: false,
       retry: { retries: 0 },
@@ -60,7 +60,7 @@ describe("Maritime published SDK without module mocking", () => {
       client.create({
         template: "python",
         idempotencyKey: "stable",
-        lifecycle: { idleTimeoutMs: 60_000, maxAgeMs: 300_000 },
+        lifecycle: { idleTimeoutMs: 60_000 },
       })
     ).rejects.toMatchObject({ code: "Provider" });
     expect(new Headers(request?.headers).get("Idempotency-Key")).toBe("stable");

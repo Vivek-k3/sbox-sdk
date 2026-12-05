@@ -40,6 +40,8 @@ export interface MaritimeOptions {
   apiKey?: string;
   /** Defaults to MARITIME_API_URL or https://api.maritime.sh. */
   baseUrl?: string;
+  /** Native running-time limit, 5-1440 whole minutes. Restarts after resume. */
+  timeLimitMinutes?: CreateEphemeralSandboxParams["timeLimitMinutes"];
 }
 
 export const MARITIME_CAPS = {
@@ -265,7 +267,10 @@ export function toMaritimeSpec(
   if (onIdle === "stop")
     throw validation("Maritime supports onIdle pause or destroy, not stop");
   const idle = life.idleTimeoutMs;
-  const maxAge = life.maxAgeMs ?? spec.ttlMs;
+  if (life.maxAgeMs !== undefined || spec.ttlMs !== undefined)
+    throw validation(
+      "Maritime cannot enforce maxAgeMs across pauses; use provider timeLimitMinutes for its running-time limit"
+    );
   return {
     ...(spec.name ? { name: spec.name } : {}),
     ...((spec.fromSnapshot ?? spec.templateRef?.id ?? spec.template)
@@ -277,9 +282,6 @@ export function toMaritimeSpec(
     ...(idle === undefined
       ? {}
       : { idleMinutes: minutes(idle, 1, 60, "idleTimeoutMs") }),
-    ...(maxAge === undefined
-      ? {}
-      : { timeLimitMinutes: minutes(maxAge, 5, 1440, "maxAgeMs") }),
     ...(onIdle ? { onIdle: onIdle === "destroy" ? "kill" : onIdle } : {}),
     ...(spec.network ? { network: toMaritimeNetwork(spec.network) } : {}),
     ...((ctx.idempotencyKey ?? spec.idempotencyKey)
@@ -314,8 +316,8 @@ export function toMaritimeTemplate(
     ("context" in spec.source && spec.source.context !== undefined) ||
     ("registryAuth" in spec.source && spec.source.registryAuth) ||
     spec.env ||
-    spec.workdir ||
-    spec.user
+    spec.workdir !== undefined ||
+    spec.user !== undefined
   )
     throw validation(
       "Maritime template builds do not accept contexts, registry auth or separate env/workdir/user; put settings in the Dockerfile"
@@ -387,6 +389,7 @@ export const maritime = defineProvider<
     api: Client,
     visibility?: "public" | "private"
   ): DriverHandle<MaritimeRaw> => {
+    let destroying = false;
     const cleanupFailures: SandboxError[] = [];
     const pending = new Set<Promise<void>>();
     const cleanupPending = new Set<Promise<void>>();
@@ -430,7 +433,20 @@ export const maritime = defineProvider<
       };
       const onAbort = () => cancel(abortError());
       const killNative = async (id: string, signal: "SIGKILL" | "SIGTERM") => {
-        await box.commands.kill(id, { signal });
+        try {
+          await box.commands.kill(id, { signal });
+        } catch (error) {
+          if (
+            destroying &&
+            (wrap(error).code === "NotFound" ||
+              (error &&
+                typeof error === "object" &&
+                "code" in error &&
+                error.code === "sandbox_ended"))
+          )
+            return;
+          throw error;
+        }
       };
       const started = (async () => {
         if (exec.signal?.aborted) throw abortError();
@@ -524,7 +540,7 @@ export const maritime = defineProvider<
             await delay(100);
           }
         } catch (error) {
-          if (nativeId && !cancelled) {
+          if (nativeId && !cancelled && !destroying) {
             try {
               await killNative(nativeId, "SIGKILL");
             } catch (cleanup) {
@@ -570,10 +586,14 @@ export const maritime = defineProvider<
       raw: box,
       getInfo: async () => info(await box.info()),
       async destroy() {
+        destroying = true;
         try {
           await api.ephemeral.killEphemeral(box.id);
         } catch (error) {
-          if (wrap(error).code !== "NotFound") throw error;
+          if (wrap(error).code !== "NotFound") {
+            destroying = false;
+            throw error;
+          }
         }
         await Promise.all(pending);
         await Promise.all(cleanupPending);
@@ -776,7 +796,19 @@ export const maritime = defineProvider<
     };
   };
   const create = async (spec: ResolvedSandboxSpec, ctx: CallContext) => {
-    const params = toMaritimeSpec(spec, ctx);
+    const params: CreateEphemeralSandboxParams = {
+      ...toMaritimeSpec(spec, ctx),
+      ...(opts.timeLimitMinutes === undefined
+        ? {}
+        : {
+            timeLimitMinutes: integer(
+              opts.timeLimitMinutes,
+              5,
+              1440,
+              "timeLimitMinutes"
+            ),
+          }),
+    };
     if (ctx.signal?.aborted || spec.signal?.aborted) throw abortError();
     const api = await client(ctx);
     if (ctx.signal?.aborted || spec.signal?.aborted) throw abortError();
