@@ -197,6 +197,9 @@ importers:
       '@mastra/core':
         specifier: ^1.46.0
         version: 1.46.0(@bufbuild/protobuf@2.17.0)(@cfworker/json-schema@4.1.1)(@grpc/grpc-js@1.14.7)(ai@5.0.206(zod@4.4.3))(bufferutil@4.1.0)(express@5.2.1)(utf-8-validate@6.0.6)(zod@4.4.3)
+      '@microsandbox/remote':
+        specifier: 0.8.3
+        version: 0.8.3
       '@northflank/js-client':
         specifier: ^0.13.0
         version: 0.13.0
@@ -233,6 +236,9 @@ importers:
       freestyle:
         specifier: ^0.2.23
         version: 0.2.23(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+      microsandbox:
+        specifier: 0.8.3
+        version: 0.8.3
       modal:
         specifier: ^0.11.2
         version: 0.11.2
@@ -1284,6 +1290,47 @@ packages:
 
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
+
+  '@microsandbox/core@0.8.3':
+    resolution: {integrity: sha512-Q5Cm0tGE1xR2DQIFLTC86wVCVRvghV4R3kXMS2hay1xQWuSEhPHzcJV1fbZsN0nDtHZc/yaqDZVrFpqp7X+u+A==}
+    engines: {node: '>= 22'}
+
+  '@microsandbox/remote-darwin-arm64@0.8.3':
+    resolution: {integrity: sha512-872Hn/au5RW/C0A8VXhXbrDpGHeZRP+rEEAI/XIL+Y/bJmN/AgvgMbmOJsvXlxeNRgTR7uOQKotg/JBv+KiQCA==}
+    engines: {node: '>= 22'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@microsandbox/remote-linux-arm64-gnu@0.8.3':
+    resolution: {integrity: sha512-gLDSbjKxOHJwpTwSd9AH/NXFogAPAiYf8y3ZI1HuhrImW+ZUWrCsrl1cOC/FMpurGhr9zSd4kV/LUj7b+dHWXQ==}
+    engines: {node: '>= 22'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@microsandbox/remote-linux-x64-gnu@0.8.3':
+    resolution: {integrity: sha512-z498q7kQrU+zvd+OobmkoWIfbFXNxE5xfyKxeu6fxfyyma0T8lF79U3U9l6IyGkJa453VEJ0bBmN/it120jdaQ==}
+    engines: {node: '>= 22'}
+    cpu: [x64]
+    os: [linux]
+
+  '@microsandbox/remote-win32-arm64-msvc@0.8.3':
+    resolution: {integrity: sha512-5FaTyYDxnRcB+XEbKMleGzqe0FTwFHp7VDU2zNfrwCfe8zV5bbg2B3zhZj+zCHf59fBU9902DVgd59g+xhQEFg==}
+    engines: {node: '>= 22'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@microsandbox/remote-win32-x64-msvc@0.8.3':
+    resolution: {integrity: sha512-cvfHho+vF0uKQTg1UrMbC/w0Afqy7wyBAaNbiBH4Kvpqeoi+76nopdoA3M0z98175BfjbEJMYCA+pl6HJJue/Q==}
+    engines: {node: '>= 22'}
+    cpu: [x64]
+    os: [win32]
+
+  '@microsandbox/remote@0.8.3':
+    resolution: {integrity: sha512-HRxbfHqswqLbF1M8hjs+tglEMFDiksAFVzp9R3zFqgDze0QSyQUMFWwOZbTWy86eHfluaETRKwEcaFHnvqCF7A==}
+    engines: {node: '>= 22'}
+
+  '@microsandbox/types@0.8.3':
+    resolution: {integrity: sha512-7CPRpDFvUvaCelDWWFFoxjrNBrBrlXWvaM80jutAzGf84lPmoBgXA8xou83ACcuVlWoRav7G3bUREHyjOTbXQg==}
 
   '@modelcontextprotocol/sdk@1.29.0':
     resolution: {integrity: sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==}
@@ -5277,6 +5324,11 @@ packages:
   micromark@4.0.2:
     resolution: {integrity: sha512-zpe98Q6kvavpCr1NPVSCMebCKfD7CA2NqZ+rykeNhONIJBpc1tFKt9hucLGwha3jNTNI8lHpctWJWoimVF4PfA==}
 
+  microsandbox@0.8.3:
+    resolution: {integrity: sha512-v2i8LKeRRMtQ6A95P1ulEoGKK2THUM/n0TF6MBUka+tuWBXVnpftxI6Gl8OfQVYto4EnAkM4A9YI+R/umBdxkA==}
+    engines: {node: '>= 22'}
+    hasBin: true
+
   mime-db@1.52.0:
     resolution: {integrity: sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg==}
     engines: {node: '>= 0.6'}
@@ -8055,6 +8107,37 @@ snapshots:
       vfile: 6.0.3
     transitivePeerDependencies:
       - supports-color
+
+  '@microsandbox/core@0.8.3':
+    dependencies:
+      '@microsandbox/types': 0.8.3
+
+  '@microsandbox/remote-darwin-arm64@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-linux-arm64-gnu@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-linux-x64-gnu@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-win32-arm64-msvc@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-win32-x64-msvc@0.8.3':
+    optional: true
+
+  '@microsandbox/remote@0.8.3':
+    dependencies:
+      '@microsandbox/core': 0.8.3
+    optionalDependencies:
+      '@microsandbox/remote-darwin-arm64': 0.8.3
+      '@microsandbox/remote-linux-arm64-gnu': 0.8.3
+      '@microsandbox/remote-linux-x64-gnu': 0.8.3
+      '@microsandbox/remote-win32-arm64-msvc': 0.8.3
+      '@microsandbox/remote-win32-x64-msvc': 0.8.3
+
+  '@microsandbox/types@0.8.3': {}
 
   '@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)':
     dependencies:
@@ -12539,6 +12622,10 @@ snapshots:
       micromark-util-types: 2.0.2
     transitivePeerDependencies:
       - supports-color
+
+  microsandbox@0.8.3:
+    dependencies:
+      '@microsandbox/core': 0.8.3
 
   mime-db@1.52.0: {}
 

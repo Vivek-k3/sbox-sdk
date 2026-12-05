@@ -65,6 +65,28 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://www.freestyle.sh", label: "Website" },
     { href: "https://www.freestyle.sh/docs", label: "Docs" },
   ],
+  microsandbox: [
+    { href: "https://microsandbox.dev", label: "Website" },
+    {
+      href: "https://docs.microsandbox.dev/sdk/typescript/sandbox",
+      label: "Docs",
+    },
+    {
+      href: "https://github.com/superradcompany/microsandbox",
+      label: "GitHub",
+    },
+  ],
+  "microsandbox-cloud": [
+    { href: "https://microsandbox.dev", label: "Website" },
+    {
+      href: "https://docs.microsandbox.dev/cloud/limitations",
+      label: "Cloud limitations",
+    },
+    {
+      href: "https://github.com/superradcompany/microsandbox",
+      label: "GitHub",
+    },
+  ],
   modal: [
     { href: "https://modal.com", label: "Website" },
     { href: "https://modal.com/docs", label: "Docs" },

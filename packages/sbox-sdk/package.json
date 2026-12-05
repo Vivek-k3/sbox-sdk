@@ -186,6 +186,14 @@
     "./docker": {
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
+    },
+    "./microsandbox": {
+      "types": "./dist/microsandbox/index.d.ts",
+      "import": "./dist/microsandbox/index.js"
+    },
+    "./microsandbox-cloud": {
+      "types": "./dist/microsandbox-cloud/index.d.ts",
+      "import": "./dist/microsandbox-cloud/index.js"
     }
   },
   "scripts": {
@@ -212,6 +220,7 @@
     "@fly/sprites": "^0.2.5",
     "@langchain/core": "^0.3.0",
     "@mastra/core": "^1.46.0",
+    "@microsandbox/remote": "0.8.3",
     "@northflank/js-client": "^0.13.0",
     "@openai/agents": "^0.12.0",
     "@runloop/api-client": "*",
@@ -224,6 +233,7 @@
     "ai": "^5.0.0",
     "e2b": "^2.64.0",
     "freestyle": "^0.2.23",
+    "microsandbox": "0.8.3",
     "modal": "^0.11.2",
     "morphcloud": "*",
     "railway": "^3.17.0",
@@ -253,6 +263,7 @@
     "@vercel/sandbox": ">=4.0.0",
     "ai": "^5.0.0 || ^6.0.0",
     "freestyle": ">=0.2.20",
+    "microsandbox": "~0.8.3",
     "modal": ">=0.11.0",
     "morphcloud": ">=0.0.20",
     "railway": ">=3.4.0",
@@ -334,6 +345,9 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "microsandbox": {
       "optional": true
     }
   },
