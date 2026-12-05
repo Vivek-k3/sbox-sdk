@@ -48,7 +48,30 @@ try {
 
 The native adapter provides egress allowlists, cursor listing, file watching and templates beyond an E2B preset. Existing `sbox-sdk/e2b` applications can also use Maritime's E2B-compatible API with domain `sb.mtm.sh`, but that adapter's capabilities do not describe this native adapter.
 
-## Spec mapping
+## Capabilities
+
+| Capability                                                              |    Level    | Notes                                                                        |
+| ----------------------------------------------------------------------- | :---------: | ---------------------------------------------------------------------------- |
+| `streaming`                                                             |  emulated   | polls retained stdout and stderr of a native background command every 100 ms |
+| `background` / `killProcess`                                            |   native    | background commands with a native ID; `SIGTERM` and `SIGKILL`                |
+| `list`                                                                  |   native    | all ephemeral cursors; metadata and state filtered client-side               |
+| `filesUpload`                                                           |   native    | binary file API, 5 MB round trip                                             |
+| `filesWatch`                                                            |   native    | recursive only; rename becomes delete plus create                            |
+| `exposePort` / `privatePreview`                                         |   native    | subdomain URLs; private previews carry a `?token=` query token               |
+| `egressControl`                                                         |   native    | allow-all, block-all or hostname allow-list; no CIDRs, deny or injection     |
+| `pause`                                                                 |   native    | keeps disk, memory and processes (`preservesMemoryOnPause`)                  |
+| `setTimeout`                                                            |   native    | restarts the running-time limit, 5-1440 minutes                              |
+| `snapshot`                                                              |   native    | disk and memory together; filesystem-only mode is rejected                   |
+| `codeInterpreter` / `statefulKernel`                                    |   native    | Python only, needs `template: "code-interpreter"`                            |
+| `templateBuild`                                                         |   native    | Dockerfile or public image, built in your account                            |
+| `metrics`                                                               |   native    | CPU, memory and disk usage                                                   |
+| `stop`                                                                  | unsupported | use `pause`, or destroy                                                      |
+| `stdin` / `pty` / `ssh`                                                 | unsupported | buffered stdin is handled by the core                                        |
+| `fork` / `volumes` / `region` / `gpu` / `proxiedFetch` / `secretsVault` | unsupported |                                                                              |
+
+Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause: true`, `previewModel: "subdomain"`, `previewBrowserAuth: true`, `templateSources: ["dockerfile", "image"]`, `idempotency: "exact"`.
+
+### How the spec maps
 
 | Request                                                  | Maritime mapping                                                                                                                                                                    |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,6 +89,14 @@ The native adapter provides egress allowlists, cursor listing, file watching and
 | `previewVisibility`                                      | Default for previews created by this handle. A private default stays private.                                                                                                       |
 | `ports`, `region`, `volumes`, `secrets`, GPU and `shmMB` | Rejected before creation. Use `ports.expose()` afterwards. Inline `env` is not a provider secret vault.                                                                             |
 | Network CIDRs, deny rules, header injection              | Rejected at create and at runtime.                                                                                                                                                  |
+
+### Create contract
+
+- **Idempotency is `exact`.** Every create sends an `Idempotency-Key`: the client's key, or a random one when you call `getOrCreate`. Maritime replays the same VM for a repeated key, and a live `name` is unique, so creating it again returns the existing VM. A create that times out is therefore retried by the client without risking a second VM.
+- **Sizing is applied as given.** `vcpus`, `memoryMB`, `diskMB` and `idleTimeoutMs` are `exact`, with no rounding. Values off the native grid are rejected with a `Validation` error instead of being snapped: whole vCPUs 1-16, memory in multiples of 1024 MB (1-64 GiB), disk in whole GiB (5-500 GiB), idle timeout in whole minutes (1-60).
+- **Rejected fields.** `shmMB`, `gpu`/`gpuCount` and `lifecycle.maxAgeMs` (and the deprecated `ttlMs`) throw `Validation` before any request. No field is ignored, so `strictSpec` changes nothing here.
+- **Limits.** None are declared. Maritime documents no cap on `metadata` entries, and `ports` in the spec are rejected outright (expose ports after creation).
+- **Sizes.** `spec.size` expands through the default ladder into exact custom resources, since Maritime accepts any vCPU, memory and disk within the ranges above. Maritime's own `small`/`medium`/`large`/`xlarge` presets are not used, and `small` there is 2 vCPU, 4 GiB, 12 GB.
 
 ## Lifecycle and limits
 

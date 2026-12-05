@@ -19,6 +19,7 @@ import type {
 } from "../adapter/index.js";
 import { runConformance } from "../conformance/index.js";
 import { createSandboxClient } from "../index.js";
+import { DEFAULT_SIZES } from "../internal/capabilities.js";
 import { memory } from "../memory/index.js";
 import {
   maritime,
@@ -628,6 +629,39 @@ describe("Maritime", () => {
     for await (const _ of p.list?.({ limit: 0 }, ctx) ?? [])
       throw new Error("unexpected");
     expect(state.calls.length).toBe(calls);
+  });
+  it("declares a create contract that matches toMaritimeSpec", () => {
+    const flags = maritime({}).flags;
+    expect(flags?.idempotency).toBe("exact");
+    // Custom resources are accepted, so there are no fixed tiers to declare.
+    expect(flags?.sizes).toEqual(DEFAULT_SIZES);
+    const rejected = {
+      gpu: { resources: { gpu: "a100" } },
+      maxAgeMs: { lifecycle: { maxAgeMs: 3_600_000 } },
+      shmMB: { resources: { shmMB: 64 } },
+    } as const;
+    for (const [field, spec] of Object.entries(rejected)) {
+      expect(flags?.specSupport?.[field as keyof typeof rejected]).toBe(
+        "rejected"
+      );
+      expect(() => toMaritimeSpec(spec, {})).toThrowError(
+        expect.objectContaining({ code: "Validation" })
+      );
+    }
+    for (const field of [
+      "vcpus",
+      "memoryMB",
+      "diskMB",
+      "idleTimeoutMs",
+    ] as const)
+      expect(flags?.specSupport?.[field]).toBe("exact");
+    // Exact fields are never rounded: off-grid values throw instead.
+    expect(() =>
+      toMaritimeSpec({ lifecycle: { idleTimeoutMs: 90_000 } }, {})
+    ).toThrowError(expect.objectContaining({ code: "Validation" }));
+    expect(() =>
+      toMaritimeSpec({ resources: { memoryMB: 1500 } }, {})
+    ).toThrowError(expect.objectContaining({ code: "Validation" }));
   });
   it("verify only authenticates a list; create uses the caller's key header", async () => {
     const p = maritime({});

@@ -654,8 +654,41 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": true,
       "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 40960,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "diskMB": 20480,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "diskMB": 10240,
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "diskMB": 81920,
+          "memoryMB": 16384,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "exact",
+        "gpu": "rejected",
+        "idleTimeoutMs": "exact",
+        "maxAgeMs": "rejected",
+        "memoryMB": "exact",
+        "shmMB": "rejected",
+        "vcpus": "exact"
+      },
       "templateSources": ["dockerfile", "image"]
     },
     "name": "maritime"

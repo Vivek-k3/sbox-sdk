@@ -83,6 +83,22 @@ export const MARITIME_FLAGS = defaultFlags({
   previewBrowserAuth: true,
   previewModel: "subdomain",
   templateSources: ["dockerfile", "image"],
+  // createEphemeral always sends an Idempotency-Key (the core's key, or a
+  // random one for getOrCreate) and the server replays the same VM for it. A
+  // live `name` is also unique: creating it again returns the existing VM.
+  idempotency: "exact",
+  specSupport: {
+    // vcpus, memoryMB and diskMB are applied as given. Values off the native
+    // grid (fractional vCPUs, memory/disk not in whole GiB) throw Validation.
+    // shmMB and GPU requests throw Validation in resources().
+    gpu: "rejected",
+    shmMB: "rejected",
+    // Whole minutes only (1-60); anything else throws Validation.
+    idleTimeoutMs: "exact",
+    // toMaritimeSpec() throws for maxAgeMs and ttlMs: Maritime's running-time
+    // limit restarts after resume, so it is not an absolute deadline.
+    maxAgeMs: "rejected",
+  },
 });
 
 function validation(message: string): SandboxError {
