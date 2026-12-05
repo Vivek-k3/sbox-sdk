@@ -343,6 +343,15 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
     preservesMemoryOnPause: true, // suspend snapshots memory
     previewModel: "declaredPorts",
     previewBrowserAuth: false, // routing needs the fly-force-instance-id header
+    idempotency: "best-effort", // list machines by key metadata before creating
+    specSupport: {
+      diskMB: "approximate",
+      gpu: "rejected",
+      idleTimeoutMs: "ignored",
+      maxAgeMs: "ignored",
+      memoryMB: "approximate",
+      shmMB: "ignored",
+    },
   };
 
   const doFetch = (ctx: CallContext): typeof fetch => opts.fetch ?? ctx.fetch;

@@ -4,7 +4,19 @@ import type {
   CapabilityMap,
   CapabilityName,
   EgressMode,
+  ProviderLimits,
+  ResolvedCapabilityFlags,
+  SizePreset,
+  SpecField,
   TemplateSourceKind,
+} from "../internal/capabilities.js";
+import {
+  DEFAULT_SIZES,
+  expandSize,
+  SIZE_PRESETS,
+  resolveFlags,
+  weakerFidelity,
+  weakerIdempotency,
 } from "../internal/capabilities.js";
 /**
  * `sbox-sdk/router` — route `create()` across several providers, the way an LLM
@@ -42,6 +54,7 @@ import type {
   DriverHandle,
   DriverPty,
   ListFilter,
+  ResourceSpec,
   ResolvedSandboxSpec,
   SandboxInfo,
   SandboxProvider,
@@ -264,7 +277,50 @@ function mergeFlags(providers: SandboxProvider[]): CapabilityFlags {
     previewModel: fs[0]!.previewModel,
     resumeChangesId: fs.some((f) => f.resumeChangesId === true),
     templateSources: [] as TemplateSourceKind[],
+    ...mergeContractFlags(fs.map((f) => resolveFlags(f))),
   };
+}
+
+/**
+ * Idempotency, spec support and limits must hold whichever route serves the
+ * create, so take the weakest mode, the weakest fidelity per field and the
+ * tightest limit per field.
+ */
+function mergeContractFlags(
+  fs: ResolvedCapabilityFlags[]
+): Pick<CapabilityFlags, "idempotency" | "specSupport" | "limits" | "sizes"> {
+  const [first, ...rest] = fs;
+  const specSupport = { ...first!.specSupport };
+  let idempotency = first!.idempotency;
+  for (const f of rest) {
+    idempotency = weakerIdempotency(idempotency, f.idempotency);
+    for (const k of Object.keys(specSupport) as SpecField[]) {
+      specSupport[k] = weakerFidelity(specSupport[k], f.specSupport[k]);
+    }
+  }
+  const limits: ProviderLimits = {};
+  const keys = new Set(fs.flatMap((f) => Object.keys(f.limits))) as Set<
+    keyof ProviderLimits
+  >;
+  for (const k of keys) {
+    const values = fs
+      .map((f) => f.limits[k])
+      .filter((v): v is number => v !== undefined);
+    // Step and minimum: the coarsest route wins. Maximums: the tightest.
+    limits[k] =
+      k.endsWith("StepMs") || k.startsWith("min")
+        ? Math.max(...values)
+        : Math.min(...values);
+  }
+  // Union of presets: `create` expands the preset again per route, and a
+  // route without it fails with `Validation`, which fails over.
+  const sizes: Partial<Record<SizePreset, ResourceSpec>> = {};
+  for (const size of SIZE_PRESETS) {
+    if (fs.some((f) => f.sizes[size])) {
+      sizes[size] = DEFAULT_SIZES[size];
+    }
+  }
+  return { idempotency, limits, sizes, specSupport };
 }
 
 // ---------------------------------------------------------------------------
@@ -787,6 +843,14 @@ export function router<const Req extends CapabilityName = never>(
         const startedAt = Date.now();
         let inner: DriverHandle;
         try {
+          if (spec.size !== undefined) {
+            routed.resources = expandSize(
+              r.name,
+              resolveFlags(r.provider.flags).sizes,
+              spec.size,
+              spec.requestedResources
+            );
+          }
           inner = await r.provider.create(routed, ctx);
         } catch (e) {
           const err = mapErr(r.provider, e);

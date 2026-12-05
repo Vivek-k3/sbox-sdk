@@ -116,6 +116,11 @@ const MODAL_FLAGS: CapabilityFlags = {
   previewBrowserAuth: true,
   previewModel: "tunnel",
   templateSources: ["dockerfile", "image", "snapshot"],
+  idempotency: "exact", // unique name derived from the key; a retry gets a conflict
+  specSupport: {
+    diskMB: "ignored",
+    shmMB: "ignored",
+  },
 };
 
 const PROVIDER = "modal";

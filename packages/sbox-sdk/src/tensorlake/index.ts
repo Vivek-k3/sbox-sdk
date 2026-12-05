@@ -147,6 +147,15 @@ const TENSORLAKE_FLAGS: CapabilityFlags = {
   previewBrowserAuth: false,
   previewModel: "subdomain",
   templateSources: ["dockerfile", "image"],
+  idempotency: "exact", // unique name derived from the key (ephemeral sandboxes, onIdle "destroy" without a name, get none)
+  limits: {
+    idleTimeoutStepMs: 1000,
+  },
+  specSupport: {
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "ignored",
+    shmMB: "ignored",
+  },
 };
 
 const PROVIDER = "tensorlake";

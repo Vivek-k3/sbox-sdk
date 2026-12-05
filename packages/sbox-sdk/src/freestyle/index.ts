@@ -132,6 +132,27 @@ const FREESTYLE_FLAGS: CapabilityFlags = {
   previewBrowserAuth: false,
   previewModel: "subdomain",
   templateSources: ["snapshot", "dockerfile"],
+  idempotency: "best-effort", // list VMs by key metadata on retry
+  limits: {
+    idleTimeoutStepMs: 1000,
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    diskMB: "approximate",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    memoryMB: "approximate",
+    shmMB: "ignored",
+    vcpus: "approximate",
+  },
+  // The Ubuntu base snapshots (ubuntu-sm, ubuntu, ubuntu-lg, ubuntu-xl).
+  sizes: {
+    large: { diskMB: 65_536, memoryMB: 16_384, vcpus: 8 },
+    medium: { diskMB: 32_768, memoryMB: 8192, vcpus: 4 },
+    small: { diskMB: 16_384, memoryMB: 4096, vcpus: 2 },
+    xlarge: { diskMB: 131_072, memoryMB: 32_768, vcpus: 16 },
+  },
 };
 
 /** Where the adapter keeps a VM's env vars (readable while paused). */

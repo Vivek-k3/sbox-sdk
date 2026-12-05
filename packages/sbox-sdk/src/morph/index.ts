@@ -123,6 +123,16 @@ const MORPH_FLAGS: CapabilityFlags = {
   previewModel: "subdomain",
   resumeChangesId: false,
   templateSources: ["dockerfile", "image", "snapshot"],
+  idempotency: "best-effort", // list instances by key metadata on retry
+  limits: {
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    gpu: "rejected",
+    idleTimeoutMs: "ignored",
+    maxAgeMs: "approximate",
+    shmMB: "ignored",
+  },
 };
 
 const PROVIDER = "morph";

@@ -75,6 +75,73 @@ Some differences aren't present/absent — they change semantics. These are `cap
 | `perCommandEnvCwd`       | If `false`, the core wraps exec in `sh -c 'cd … && KEY=v …'`                            |
 | `exitCodeNative`         | If `false`, the core synthesizes the exit code via a `$?` echo                          |
 | `previewModel`           | How exposed-port URLs are formed (`subdomain`, `declaredPorts`, `wildcardDNS`, `ip`, …) |
+| `idempotency`            | How safely `create()` can be retried with the same key (see below)                      |
+| `specSupport`            | How each sizing and lifecycle field is applied (see below)                              |
+| `limits`                 | Port, label and timeout limits the provider enforces (see below)                        |
+| `sizes`                  | What each `size` preset means on this provider (see below)                              |
+
+## Create contract
+
+Three flags describe what happens to the spec you pass to `create()`. Read them from `sandbox.capabilities.flags` (or `provider.flags` before you create anything).
+
+### `idempotency`
+
+| Value         | Meaning                                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `exact`       | One sandbox per `idempotencyKey`, guaranteed by the provider (a native token, or a unique name derived from the key)       |
+| `best-effort` | A retry looks the key up before creating; a retry that races the first attempt can still make a second sandbox             |
+| `none`        | No protection. The client retries a create only after errors that prove nothing was made (see [Retries](/general/retries)) |
+
+### `specSupport`
+
+One value per field: `vcpus`, `memoryMB`, `diskMB`, `shmMB`, `gpu` (covers `gpuCount`), `idleTimeoutMs` and `maxAgeMs`.
+
+| Value         | Meaning                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| `exact`       | Applied as given                                                                                    |
+| `approximate` | Applied, but rounded up, snapped to a fixed size or plan, or mapped onto the nearest native setting |
+| `ignored`     | Accepted with no effect                                                                             |
+| `rejected`    | `create()` throws when the field is set                                                             |
+
+Pass `strictSpec: true` to turn `ignored` into an error, so a size or timeout never silently does nothing:
+
+```ts
+const client = createSandboxClient({ provider: docker(), strictSpec: true });
+
+// Docker has no per-container disk quota:
+await client.create({ resources: { diskMB: 20_000 } });
+// NotSupportedError: 'resources.diskMB' is not supported by provider 'docker'
+```
+
+### `sizes`
+
+`spec.size` picks a named size instead of exact numbers. Fields you set in `resources` override the preset:
+
+```ts
+await client.create({ size: "medium" });
+await client.create({ size: "large", resources: { diskMB: 100_000 } });
+```
+
+| Preset   | Default ladder                   |
+| -------- | -------------------------------- |
+| `small`  | 1 vCPU, 2 GB memory, 10 GB disk  |
+| `medium` | 2 vCPU, 4 GB memory, 20 GB disk  |
+| `large`  | 4 vCPU, 8 GB memory, 40 GB disk  |
+| `xlarge` | 8 vCPU, 16 GB memory, 80 GB disk |
+
+Providers with fixed tiers declare their own `sizes`, so a preset lands on a real tier rather than being rounded up. [Upstash Box](/adapters/upstash-box) maps to its `small`/`medium`/`large` boxes and has no `xlarge`. [Freestyle](/adapters/freestyle) maps to its Ubuntu base snapshots (`ubuntu-sm` to `ubuntu-xl`). A preset the provider doesn't offer throws a `Validation` error. Through a `router()`, each route expands the preset with its own sizes, and a route without it fails over to the next.
+
+### `limits`
+
+| Limit                                      | Meaning                                                  |
+| ------------------------------------------ | -------------------------------------------------------- |
+| `maxPorts`                                 | Ports in `spec.ports`                                    |
+| `maxLabels`                                | Entries in `spec.metadata` (including `defaultMetadata`) |
+| `maxLabelKeyLength`, `maxLabelValueLength` | Characters per metadata key or value                     |
+| `idleTimeoutStepMs`, `maxAgeStepMs`        | Timeouts are rounded up to a multiple of this            |
+| `minIdleTimeoutMs`, `minMaxAgeMs`          | Shorter timeouts are raised to this                      |
+
+An omitted limit means none is known. The client checks ports and labels before calling the provider and throws a `Validation` error, so a bad spec fails the same way everywhere. A `router()` reports the weakest `idempotency`, the weakest `specSupport` per field and the tightest `limits` across its routes.
 
 ## Per-provider matrix
 

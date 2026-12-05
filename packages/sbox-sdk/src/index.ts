@@ -40,10 +40,17 @@ export type {
   CapabilityFlags,
   Capabilities,
   Gated,
+  IdempotencyMode,
   PreviewModel,
+  ProviderLimits,
   ResolvedCapabilityFlags,
+  SpecFidelity,
+  SpecField,
+  SizePreset,
+  SpecSupport,
   TemplateSourceKind,
 } from "./internal/capabilities.js";
+export { DEFAULT_SIZES, SIZE_PRESETS } from "./internal/capabilities.js";
 
 export type * from "./internal/types.js";
 

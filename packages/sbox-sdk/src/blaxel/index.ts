@@ -140,6 +140,21 @@ const BLAXEL_FLAGS: CapabilityFlags = {
   previewBrowserAuth: true, // bl_preview_token query parameter
   previewModel: "subdomain",
   templateSources: ["dockerfile", "image"],
+  idempotency: "exact", // createIfNotExists on a name derived from the key
+  limits: {
+    idleTimeoutStepMs: 1000,
+    maxAgeStepMs: 1000,
+    minIdleTimeoutMs: 60_000,
+    minMaxAgeMs: 300_000,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    shmMB: "ignored",
+    vcpus: "approximate",
+  },
 };
 
 const PROVIDER = "blaxel";

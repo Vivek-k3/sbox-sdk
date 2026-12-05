@@ -20,6 +20,8 @@ const client = createSandboxClient({
 });
 ```
 
+A create is retried only when it is safe to. If the provider's [`idempotency`](/general/capabilities#idempotency) flag is `none`, an ambiguous failure (a timeout or a 5xx, where the sandbox may already exist) is not retried; only errors that prove nothing was made are, such as a rate limit (`QuotaExceeded`). This applies on top of your `shouldRetry`.
+
 ## Provider fallback
 
 Supply a `fallback` chain and the client will try the next provider when one fails:
