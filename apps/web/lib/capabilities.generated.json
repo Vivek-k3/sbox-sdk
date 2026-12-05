@@ -654,8 +654,46 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxLabelKeyLength": 63,
+        "maxLabels": 20,
+        "maxLabelValueLength": 256,
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": true,
       "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 113664,
+          "memoryMB": 16384,
+          "vcpus": 8
+        },
+        "medium": {
+          "diskMB": 52224,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "small": {
+          "diskMB": 52224,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "xlarge": {
+          "diskMB": 257024,
+          "memoryMB": 32768,
+          "vcpus": 16
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
       "templateSources": ["snapshot"]
     },
     "name": "boat"

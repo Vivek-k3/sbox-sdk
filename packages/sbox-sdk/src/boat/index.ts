@@ -21,6 +21,7 @@ import type {
   OutputEvent,
   Preview,
   ResolvedSandboxSpec,
+  ResourceSpec,
   SandboxInfo,
   SandboxState,
   SnapshotRef,
@@ -197,6 +198,22 @@ function ttl(ms: number): number | null {
     throw bad("Boat TTL must be 0 through 30 days");
   return ms === 0 ? null : Math.ceil(ms / 1000);
 }
+/** Boat machine types, smallest first. Resource requests snap to the first fit. */
+const BOAT_MACHINE_TYPES = [
+  { type: "small", cpu: 2, ram: 4096, disk: 51 * 1024 },
+  { type: "default", cpu: 4, ram: 8192, disk: 51 * 1024 },
+  { type: "large", cpu: 8, ram: 16_384, disk: 111 * 1024 },
+  { type: "xlarge", cpu: 16, ram: 32_768, disk: 251 * 1024 },
+] as const satisfies readonly {
+  type: NonNullable<CreateSandboxRequest["type"]>;
+  cpu: number;
+  ram: number;
+  disk: number;
+}[];
+const boatSize = (i: number): ResourceSpec => {
+  const t = BOAT_MACHINE_TYPES[i]!;
+  return { diskMB: t.disk, memoryMB: t.ram, vcpus: t.cpu };
+};
 export function boatCreateSpec(
   spec: ResolvedSandboxSpec,
   opts: BoatOptions
@@ -236,19 +253,7 @@ export function boatCreateSpec(
     for (const v of [r.vcpus, r.memoryMB, r.diskMB])
       if (v !== undefined && (!Number.isFinite(v) || v <= 0))
         throw bad("Boat resources must be positive");
-    type = (
-      [
-        { type: "small", cpu: 2, ram: 4096, disk: 51 * 1024 },
-        { type: "default", cpu: 4, ram: 8192, disk: 51 * 1024 },
-        { type: "large", cpu: 8, ram: 16_384, disk: 111 * 1024 },
-        { type: "xlarge", cpu: 16, ram: 32_768, disk: 251 * 1024 },
-      ] satisfies {
-        type: NonNullable<CreateSandboxRequest["type"]>;
-        cpu: number;
-        ram: number;
-        disk: number;
-      }[]
-    ).find(
+    type = BOAT_MACHINE_TYPES.find(
       (s) =>
         s.cpu >= (r.vcpus ?? 0) &&
         s.ram >= (r.memoryMB ?? 0) &&
@@ -527,7 +532,19 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
         `Boat create completion unconfirmed; recovery key ${key}. Retry the identical body with this key within 24 hours to locate the accepted VM.`,
         {
           provider: "boat",
-          cause: { error, idempotencyKey: key, createSandboxRequest: body },
+          // Env may carry inline secrets: keep the keys, never the values.
+          cause: {
+            error,
+            idempotencyKey: key,
+            createSandboxRequest: body.env
+              ? {
+                  ...body,
+                  env: Object.fromEntries(
+                    Object.keys(body.env).map((k) => [k, "[redacted]"])
+                  ),
+                }
+              : body,
+          },
           retryable: false,
         }
       );
@@ -1181,6 +1198,34 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       previewModel: "subdomain",
       resumeChangesId: false,
       templateSources: ["snapshot"],
+      // Native Idempotency-Key header: Boat binds one VM to a key and body
+      // for 24 hours and answers a racing retry with 409 in-progress.
+      idempotency: "exact",
+      limits: {
+        maxLabelKeyLength: 63,
+        maxLabels: 20,
+        // Boat counts UTF-8 bytes; boatCreateSpec enforces the byte limit.
+        maxLabelValueLength: 256,
+        // ttlSeconds is whole seconds, rounded up.
+        maxAgeStepMs: 1000,
+      },
+      // Boat's machine types; resources snap to the smallest fitting one.
+      sizes: {
+        large: boatSize(2),
+        medium: boatSize(1),
+        small: boatSize(0),
+        xlarge: boatSize(3),
+      },
+      specSupport: {
+        diskMB: "approximate",
+        gpu: "rejected",
+        // Boat has wall-clock auto-stop only.
+        idleTimeoutMs: "rejected",
+        maxAgeMs: "approximate",
+        memoryMB: "approximate",
+        shmMB: "rejected",
+        vcpus: "approximate",
+      },
     },
     mapError: mapBoatError,
     templates,
@@ -1194,7 +1239,25 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       try {
         await ready(api, r.sandbox.id, ctx.signal);
       } catch (error) {
-        await deleteVm(api, r.sandbox.id).catch(() => undefined);
+        const deleted = await deleteVm(api, r.sandbox.id).then(
+          () => true,
+          () => false
+        );
+        const mapped = mapBoatError(error);
+        // Boat replays this key's (now deleted) VM for 24 hours, so a core
+        // retry with the same key could only fail again and mask this error.
+        if (deleted && mapped?.retryable)
+          throw new SandboxError(
+            mapped.code,
+            mapped.message.replace(/^\[sbox\](?: \[boat\])? /, ""),
+            {
+              aborted: mapped.aborted,
+              cause: error,
+              provider: "boat",
+              retryable: false,
+              ...(mapped.status === undefined ? {} : { status: mapped.status }),
+            }
+          );
         throw error;
       }
       return makeHandle(api, r.sandbox, spec.previewVisibility, config.env);

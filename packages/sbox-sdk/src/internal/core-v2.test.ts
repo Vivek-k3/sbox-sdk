@@ -303,3 +303,32 @@ describe("provider-level error normalization", () => {
     expect((err as SandboxError).retryable).toBe(false);
   });
 });
+
+describe("ports.expose visibility", () => {
+  it("passes an omitted visibility through as undefined; explicit values win", async () => {
+    const base = memory();
+    const seen: (boolean | undefined)[] = [];
+    const client = createSandboxClient({
+      provider: {
+        ...base,
+        create: async (spec, ctx) => {
+          const h = await base.create(spec, ctx);
+          const expose = h.exposePort!.bind(h);
+          h.exposePort = (port, o, c) => {
+            seen.push(o.private);
+            return expose(port, o, c);
+          };
+          return h;
+        },
+      },
+      telemetry: false,
+    });
+    const sb = await client.create();
+    await sb.ports!.expose(3000);
+    await sb.ports!.expose(3000, { visibility: "public" });
+    await sb.ports!.expose(3000, { visibility: "private" });
+    await sb.ports!.expose(3000, { private: true });
+    await sb.ports!.expose(3000, { private: true, visibility: "public" });
+    expect(seen).toEqual([undefined, false, true, true, false]);
+  });
+});

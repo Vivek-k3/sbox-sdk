@@ -546,9 +546,14 @@ export interface CodeAPI {
 }
 
 export interface ExposeOptions {
-  /** Omit for the provider/handle default. "private" requires auth, see `Preview.auth`. */
+  /**
+   * "private" requires auth, see `Preview.auth`. Omitted, the provider's
+   * default applies: public on most providers, but the sandbox's
+   * `previewVisibility` (or a private-by-default provider such as Boat) can
+   * make it private, so read `Preview.auth`. An explicit value always wins.
+   */
   visibility?: "public" | "private";
-  /** @deprecated use `visibility: "private"`. */
+  /** @deprecated use `visibility: "private"`. Ignored when `visibility` is set. */
   private?: boolean;
 }
 

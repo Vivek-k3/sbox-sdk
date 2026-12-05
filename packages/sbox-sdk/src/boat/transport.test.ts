@@ -1,5 +1,5 @@
 /** Real published SDK serialization and stream parsing, with an offline transport. */
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createSandboxClient } from "../index.js";
 import { boat } from "./index.js";
@@ -13,6 +13,11 @@ async function collect<T>(source: AsyncIterable<T>): Promise<T[]> {
 }
 
 describe("Boat published SDK transport", () => {
+  // Load the real SDK once up front: a cold import under a loaded test run
+  // can outlast the timing-sensitive cancellation tests' budgets.
+  beforeAll(async () => {
+    await import("@boatdev/sdk");
+  }, 30_000);
   it.each(["pending", "running"])(
     "preserves %s command cancellation while the real SDK stop request stalls",
     async (phase) => {

@@ -38,6 +38,7 @@ const commands = new Map<number, DriverExec>();
 const calls: { method: string; args: unknown }[] = [];
 let seq = 0;
 let loseCreateResponse = false;
+let createdState: BoatSandbox["state"] = "ready";
 const idempotentCreates = new Map<
   string,
   Awaited<ReturnType<BoatApi["create"]>>
@@ -86,7 +87,7 @@ vi.mock("@boatdev/sdk", () => {
       const sandbox: BoatSandbox = {
         id,
         name: b.name ?? id,
-        state: "ready",
+        state: createdState,
         desktopAvailable: true,
         snapshotAvailable: false,
         createdAt: new Date(),
@@ -479,6 +480,7 @@ beforeEach(() => {
   records.clear();
   idempotentCreates.clear();
   loseCreateResponse = false;
+  createdState = "ready";
   snapshots.clear();
   commands.clear();
   calls.length = 0;
@@ -814,6 +816,41 @@ describe("Boat adapter", () => {
         ?.type
     ).toBe("public");
     await s.destroy();
+  });
+
+  it("deletes a VM that fails to boot and does not replay its key", async () => {
+    createdState = "error";
+    const client = createSandboxClient({
+      provider: provider(),
+      retry: { delayMs: () => 0, retries: 2 },
+      telemetry: false,
+    });
+    await expect(client.create()).rejects.toMatchObject({
+      code: "Provider",
+      retryable: false,
+    });
+    expect(calls.filter((c) => c.method === "create")).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "deleteSandbox")).toHaveLength(1);
+    expect(records.size).toBe(0);
+  });
+
+  it("keeps env values out of an unconfirmed internal create error", async () => {
+    const h = await provider().create({ env: { TOKEN: "s3cr3t" } }, ctx());
+    vi.spyOn(h.raw.api, "create").mockRejectedValue(
+      Object.assign(new Error("unavailable"), {
+        response: new Response(null, { status: 503 }),
+      })
+    );
+    const error = await Promise.resolve(h.fork!(1, ctx())).catch(
+      (e: unknown) => e
+    );
+    expect(error).toMatchObject({ code: "Provider", retryable: false });
+    expect(JSON.stringify((error as Error).cause)).not.toContain("s3cr3t");
+    expect(error).toHaveProperty(
+      "cause.createSandboxRequest.env.TOKEN",
+      "[redacted]"
+    );
+    await h.destroy(ctx());
   });
 
   it("passes offline live:true conformance through MiniShell", async () => {
