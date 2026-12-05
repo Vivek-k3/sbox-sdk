@@ -326,6 +326,11 @@ const META: [id: string, name: string, note: string][] = [
     "Persistent containers that pause when idle; previews and snapshots.",
   ],
   [
+    "agent37",
+    "Agent37",
+    "Always-on sandboxes that sleep when idle; signed previews, fork, Dockerfile builds.",
+  ],
+  [
     "baseten",
     "Baseten",
     "Hosted microVMs with streamed commands, private previews, images and volumes.",

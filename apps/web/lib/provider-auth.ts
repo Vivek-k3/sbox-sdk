@@ -26,6 +26,34 @@ export interface ProviderAuth {
 }
 
 export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
+  agent37: {
+    notes:
+      "One `sk_live_` workspace key covers both planes: the adapter sends it as `Authorization: Bearer` to api.agent37.com and as `X-Agent37-Key` to exec and preview URLs on agent37.app. Creating an instance needs one day of its running rate in the workspace wallet.",
+    summary: "An Agent37 workspace API key.",
+    vars: [
+      {
+        description:
+          "Workspace key, `sk_live_…` (Dashboard → Cloud API → API keys). Read from AGENT37_API_KEY when omitted.",
+        env: "AGENT37_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description:
+          'Instance type: "default", "vm" (own kernel, 2.5x compute) or "performance" (reserved cores, 4x).',
+        env: "AGENT37_INSTANCE_TYPE",
+        option: "instanceType",
+        required: false,
+      },
+      {
+        description:
+          'Default region: "us" (default), "eu" or "ap-south" (the last two run vm and performance only).',
+        env: "AGENT37_REGION",
+        option: "region",
+        required: false,
+      },
+    ],
+  },
   agentos: {
     notes:
       "No account, key or Docker daemon: the adapter boots an agentOS VM inside your Node process. Install the optional peer dependency @rivet-dev/agentos-core; agentOS needs Node >= 22 on macOS or Linux (glibc), x64 or arm64.",

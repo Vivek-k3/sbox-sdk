@@ -4,10 +4,11 @@
 `Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
 and the rest of your code stays the same.
 
-> Status: **alpha** (`0.x`). 22 provider adapters plus a built-in in-memory
-> provider. Every adapter passes the shared conformance suite offline against a
-> fake of its real SDK. `docker` and `agentos` also pass it live; the cloud adapters need
-> live verification with real accounts (see `pnpm test:live`).
+> Status: **alpha** (`0.x`). Adapters for every provider in the
+> [table below](#providers), plus a built-in in-memory provider. Every adapter
+> passes the shared conformance suite offline against a fake of its real SDK.
+> `docker` and `agentos` also pass it live; the cloud adapters need live
+> verification with real accounts (see `pnpm test:live`).
 
 📚 **Docs:** [sbox-sdk.vercel.app](https://sbox-sdk.vercel.app)
 
@@ -115,6 +116,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Together           | `sbox-sdk/together`           | `together-sandbox`                        | ✅                           | n/a                           |
 | Boat               | `sbox-sdk/boat`               | `@boatdev/sdk`                            | ✅ (snapshot-only, emulated) | ✅ (query token)              |
 | Upstash Box        | `sbox-sdk/upstash-box`        | `@upstash/box`                            | ❌                           | ❌ (header token)             |
+| Agent37            | `sbox-sdk/agent37`            | _none (REST)_                             | ✅                           | ✅ (signed URL)               |
 | Instabox           | `sbox-sdk/instabox`           | `@insforge/instabox-sdk`                  | ❌                           | ✅ (query token)              |
 | Microsandbox       | `sbox-sdk/microsandbox`       | `microsandbox` (Node 22+, native runtime) | ❌                           | n/a (localhost)               |
 | Microsandbox Cloud | `sbox-sdk/microsandbox-cloud` | `microsandbox` (Node 22+)                 | ❌                           | ❌ (Services not mapped)      |

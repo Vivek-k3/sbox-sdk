@@ -29,6 +29,11 @@ interface ProviderMeta {
  * set. Kept in sync with each adapter's `live.ts`.
  */
 const ENV_OPTIONS: Record<string, Record<string, string>> = {
+  agent37: {
+    apiKey: "AGENT37_API_KEY",
+    instanceType: "AGENT37_INSTANCE_TYPE",
+    region: "AGENT37_REGION",
+  },
   "aws-lambda": {
     imageIdentifier: "AWS_LAMBDA_MICROVM_IMAGE_ARN",
     region: "AWS_REGION",
@@ -227,6 +232,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     factory: "upstashBox",
     pkg: "@upstash/box",
   },
+  agent37: { caps: "AGENT37_CAPS", factory: "agent37", pkg: null },
 };
 
 const LEVEL_SYMBOL: Record<CapabilityLevel, string> = {
