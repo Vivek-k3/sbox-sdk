@@ -32,6 +32,32 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
     summary: "No credentials: runs in-process.",
     vars: [],
   },
+  archil: {
+    notes:
+      "The disk SDK resolves ARCHIL_API_KEY and ARCHIL_REGION when factory options are omitted. Node >=22.19 is required.",
+    summary: "An Archil API key and optional region.",
+    vars: [
+      {
+        description: "Full Archil API key, including its key- prefix.",
+        env: "ARCHIL_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Default region, for example aws-us-east-1.",
+        env: "ARCHIL_REGION",
+        option: "region",
+        required: false,
+      },
+      {
+        description:
+          "Control-plane override. Pass this option explicitly or use the sbox CLI environment mapping.",
+        env: "ARCHIL_BASE_URL",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   "aws-lambda": {
     notes:
       "Credentials and region resolve through the standard AWS SDK chain (environment variables, shared config, or an instance/task role) when the `credentials` / `region` options are omitted.",
@@ -66,6 +92,31 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         description: "Session token for temporary credentials.",
         env: "AWS_SESSION_TOKEN",
         option: "credentials.sessionToken",
+        required: false,
+      },
+    ],
+  },
+  baseten: {
+    notes:
+      "Node 22+. Install the pinned experimental @basetenlabs/sandbox@0.5.0 SDK. An injected fetch bypasses the optional undici loader.",
+    summary: "Baseten API key; multi-team accounts also need a team ID.",
+    vars: [
+      {
+        description: "Baseten API key.",
+        env: "BASETEN_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Required when your account belongs to several teams.",
+        env: "BASETEN_TEAM_ID",
+        option: "teamId",
+        required: false,
+      },
+      {
+        description: "Default sandbox and volume region.",
+        env: "BASETEN_REGION",
+        option: "region",
         required: false,
       },
     ],
@@ -116,6 +167,97 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         description: "Default sandbox image when a spec omits `template`.",
         env: null,
         option: "image",
+        required: false,
+      },
+    ],
+  },
+  boat: {
+    summary: "A Boat API key.",
+    vars: [
+      {
+        description: "Boat API key (boat_...).",
+        env: "BOAT_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "API base URL. Defaults to https://boat.dev/api/v1.",
+        env: "BOAT_API_BASE",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
+  boxd: {
+    notes:
+      "Node gRPC transport. baseUrl selects a hosted or self-hosted cluster; region selects its region.",
+    summary: "An API key or session token.",
+    vars: [
+      {
+        description: "boxd API key.",
+        env: "BOXD_API_KEY",
+        option: "apiKey",
+        required: false,
+      },
+      {
+        description: "Session token, takes precedence over the API key.",
+        env: "BOXD_TOKEN",
+        option: "token",
+        required: false,
+      },
+      {
+        description: "Cluster endpoint, defaults to https://boxd.sh:9443.",
+        env: "BOXD_BASE_URL",
+        option: "baseUrl",
+        required: false,
+      },
+      {
+        description: "Default region, such as fra or nyc.",
+        env: "BOXD_REGION",
+        option: "region",
+        required: false,
+      },
+      {
+        description: "Organization to create and list machines in.",
+        env: "BOXD_ORG",
+        option: "org",
+        required: false,
+      },
+    ],
+  },
+  buddy: {
+    notes:
+      "Enable the API in Buddy workspace settings. Grant SANDBOX_READ, SANDBOX_WRITE and SANDBOX_MANAGE for deletion. Buddy's SDK requires Node ^20.19.0 or >=22.12.0.",
+    summary: "A personal access token, workspace and project.",
+    vars: [
+      {
+        description: "Buddy personal access token.",
+        env: "BUDDY_TOKEN",
+        option: "token",
+        required: true,
+      },
+      {
+        description: "Workspace slug.",
+        env: "BUDDY_WORKSPACE",
+        option: "workspace",
+        required: true,
+      },
+      {
+        description: "Project slug.",
+        env: "BUDDY_PROJECT",
+        option: "project",
+        required: true,
+      },
+      {
+        description: "API region: US (default), EU or AS.",
+        env: "BUDDY_REGION",
+        option: "region",
+        required: false,
+      },
+      {
+        description: "Self-hosted API URL, including /api where required.",
+        env: "BUDDY_API_URL",
+        option: "apiUrl",
         required: false,
       },
     ],
@@ -265,9 +407,118 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  instabox: {
+    notes:
+      "Uses X-API-Key. SDK falls back to INSTABOX_API_KEY and INSTABOX_API_URL. verify lists machines and requires machines:read. Vault delivery is enabled by the SDK unless vault:false is passed.",
+    summary: "An Instabox API key, scoped to the operations you use.",
+    vars: [
+      {
+        description: "Instabox scoped API key.",
+        env: "INSTABOX_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.instabox.sh.",
+        env: "INSTABOX_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+    ],
+  },
+  luxor: {
+    notes:
+      "Requires Node 22+. The SDK reads LUXOR_API_KEY or LUXOR_AUTH_TOKEN and legacy TENKI equivalents when options are omitted. verify() calls identity without creating a session.",
+    summary: "A Luxor sandbox API key or auth token.",
+    vars: [
+      {
+        description: "Luxor sandbox API key, prefix lx_.",
+        env: "LUXOR_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Alternative auth token. Pass apiKey or authToken.",
+        env: "LUXOR_AUTH_TOKEN",
+        option: "authToken",
+        required: false,
+      },
+      {
+        description: "API endpoint, defaults to https://api.luxor.ai.",
+        env: "LUXOR_API_ENDPOINT",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
+  maritime: {
+    notes:
+      "The SDK reads MARITIME_API_KEY and MARITIME_API_URL when options are omitted. A trial or paid plan is needed to create VMs; verify only lists existing VMs.",
+    summary: "Maritime API key with sandboxes or manage scope.",
+    vars: [
+      {
+        description: "Account API key, normally prefixed mk_.",
+        env: "MARITIME_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.maritime.sh.",
+        env: "MARITIME_API_URL",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   memory: {
     summary: "No credentials — runs in-process.",
     vars: [],
+  },
+  microsandbox: {
+    notes:
+      "Node 22+. The local factory uses a retained LocalContext and ignores MSB_BACKEND. Linux needs KVM, macOS needs Apple Silicon, Windows needs WHP.",
+    summary:
+      "No account or API key. Requires the local native runtime and hardware virtualization.",
+    vars: [
+      {
+        description: "Default OCI image. alpine:3.22 when omitted.",
+        env: "MSB_IMAGE",
+        option: "image",
+        required: false,
+      },
+    ],
+  },
+  "microsandbox-cloud": {
+    notes:
+      "The SDK reads MSB_API_KEY/MSB_API_URL when options are omitted. profile is explicit in TypeScript and mapped from MSB_PROFILE by the CLI. Cloud has a smaller capability map.",
+    summary: "An organization API key or stored Microsandbox remote profile.",
+    vars: [
+      {
+        description: "Cloud key, required unless a stored profile supplies it.",
+        env: "MSB_API_KEY",
+        option: "apiKey",
+        required: false,
+      },
+      {
+        description: "API endpoint. Defaults to https://api.microsandbox.dev.",
+        env: "MSB_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+      {
+        description:
+          "Stored remote profile. Pass profile explicitly; cannot combine with explicit key/URL/timeout.",
+        env: "MSB_PROFILE",
+        option: "profile",
+        required: false,
+      },
+      {
+        description: "Default OCI image.",
+        env: "MSB_IMAGE",
+        option: "image",
+        required: false,
+      },
+    ],
   },
   modal: {
     notes:

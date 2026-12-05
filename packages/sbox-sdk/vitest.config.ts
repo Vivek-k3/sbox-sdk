@@ -4,7 +4,12 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
-    exclude: ["src/live/**", "node_modules/**"],
+    // Paid live checks run through their own configs (see `test:live`).
+    exclude: [
+      "src/live/**",
+      "src/maritime/templates.live.test.ts",
+      "node_modules/**",
+    ],
     setupFiles: ["./src/internal/test-setup.ts"],
     typecheck: {
       enabled: true,

@@ -165,7 +165,8 @@ export function wireCapabilities(caps: CapabilityMap): CapabilityMap {
 }
 
 export function wireFlags(flags: CapabilityFlags): CapabilityFlags {
-  return { ...flags, templateSources: [] };
+  // ExecRequest carries no stdin: the client core must pipe it in itself.
+  return { ...flags, stdinNative: false, templateSources: [] };
 }
 
 // ---------------------------------------------------------------------------

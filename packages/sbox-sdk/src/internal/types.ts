@@ -400,8 +400,14 @@ export interface SshCredentials {
   host: string;
   port: number;
   user: string;
+  /** Public SSH host key returned over the authenticated provider API; pin in known_hosts. */
+  hostKey?: string;
   /** PEM private key. Empty string when the provider uses a token/password. */
   privateKey: string;
+  /** OpenSSH user certificate, saved beside the private key as <key>-cert.pub. */
+  certificate?: string;
+  /** Known-hosts entry for the provider gateway or its certificate authority. */
+  knownHosts?: string;
   /** Password or one-time token, for providers that authenticate that way. */
   password?: string;
   /** Ready-to-run command, e.g. `ssh token@host -p 2222`. */
@@ -544,9 +550,14 @@ export interface CodeAPI {
 }
 
 export interface ExposeOptions {
-  /** "public" (default) or "private" (auth required, see `Preview.auth`). */
+  /**
+   * "private" requires auth, see `Preview.auth`. Omitted, the provider's
+   * default applies: public on most providers, but the sandbox's
+   * `previewVisibility` (or a private-by-default provider such as Boat) can
+   * make it private, so read `Preview.auth`. An explicit value always wins.
+   */
   visibility?: "public" | "private";
-  /** @deprecated use `visibility: "private"`. */
+  /** @deprecated use `visibility: "private"`. Ignored when `visibility` is set. */
   private?: boolean;
 }
 
@@ -872,7 +883,10 @@ export interface DriverHandle<Raw = unknown> {
 
   exposePort?(
     port: number,
-    opts: { private?: boolean },
+    opts: {
+      /** Omitted means use the provider/handle default. */
+      private?: boolean;
+    },
     ctx: CallContext
   ): MaybePromise<Preview>;
   unexposePort?(port: number, ctx: CallContext): MaybePromise<void>;

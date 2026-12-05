@@ -1,4 +1,80 @@
 {
+  "boxd": {
+    "caps": {
+      "background": "unsupported",
+      "codeInterpreter": "unsupported",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "unsupported",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "native",
+      "privatePreview": "unsupported",
+      "proxiedFetch": "unsupported",
+      "pty": "native",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000,
+        "maxLabelKeyLength": 63,
+        "maxLabels": 64,
+        "maxLabelValueLength": 256
+      },
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 102400,
+          "memoryMB": 16384,
+          "vcpus": 4
+        },
+        "medium": {
+          "diskMB": 102400,
+          "memoryMB": 8192,
+          "vcpus": 2
+        },
+        "small": {
+          "diskMB": 102400,
+          "memoryMB": 4096,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "diskMB": 102400,
+          "memoryMB": 32768,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
+      "templateSources": ["image", "snapshot"]
+    },
+    "name": "boxd"
+  },
   "memory": {
     "caps": {
       "background": "native",
@@ -48,6 +124,76 @@
     },
     "name": "memory"
   },
+  "archil": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "native",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "unsupported",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "emulated",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxLabels": 30,
+        "maxLabelKeyLength": 63,
+        "maxLabelValueLength": 256,
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000
+      },
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "memoryMB": 16384,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "rejected",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "shmMB": "rejected"
+      },
+      "templateSources": ["image"]
+    },
+    "name": "archil"
+  },
   "docker": {
     "caps": {
       "background": "native",
@@ -95,18 +241,62 @@
     },
     "name": "docker"
   },
-  "agentos": {
+  "microsandbox": {
     "caps": {
       "background": "native",
-      "codeInterpreter": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "unsupported",
+      "proxiedFetch": "unsupported",
+      "pty": "native",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "unsupported",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {},
+      "previewBrowserAuth": false,
+      "previewModel": "ip",
+      "sizes": null,
+      "specSupport": {
+        "gpu": "rejected",
+        "shmMB": "rejected"
+      },
+      "templateSources": []
+    },
+    "name": "microsandbox"
+  },
+  "microsandbox-cloud": {
+    "caps": {
+      "background": "unsupported",
+      "codeInterpreter": "unsupported",
       "egressControl": "unsupported",
       "exposePort": "unsupported",
       "filesUpload": "native",
       "filesWatch": "unsupported",
-      "fork": "emulated",
+      "fork": "unsupported",
       "gpu": "unsupported",
-      "killProcess": "native",
-      "list": "emulated",
+      "killProcess": "unsupported",
+      "list": "native",
       "metrics": "unsupported",
       "pause": "unsupported",
       "privatePreview": "unsupported",
@@ -117,34 +307,27 @@
       "setTimeout": "unsupported",
       "snapshot": "native",
       "ssh": "unsupported",
-      "statefulKernel": "native",
+      "statefulKernel": "unsupported",
       "stdin": "native",
-      "stop": "unsupported",
+      "stop": "native",
       "streaming": "native",
       "templateBuild": "unsupported",
-      "volumes": "unsupported"
+      "volumes": "native"
     },
     "deprecated": false,
     "flags": {
-      "idempotency": "best-effort",
-      "limits": {
-        "maxPorts": 0
-      },
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "none",
       "sizes": null,
       "specSupport": {
-        "diskMB": "approximate",
         "gpu": "rejected",
-        "idleTimeoutMs": "rejected",
-        "maxAgeMs": "rejected",
-        "memoryMB": "rejected",
-        "shmMB": "rejected",
-        "vcpus": "rejected"
+        "shmMB": "rejected"
       },
       "templateSources": []
     },
-    "name": "agentos"
+    "name": "microsandbox-cloud"
   },
   "e2b": {
     "caps": {
@@ -673,6 +856,384 @@
       "templateSources": []
     },
     "name": "upstash-box"
+  },
+  "maritime": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "native",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "native",
+      "fork": "unsupported",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "native",
+      "stdin": "unsupported",
+      "stop": "unsupported",
+      "streaming": "emulated",
+      "templateBuild": "native",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {},
+      "previewBrowserAuth": true,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 40960,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "diskMB": 20480,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "diskMB": 10240,
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "diskMB": 81920,
+          "memoryMB": 16384,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "exact",
+        "gpu": "rejected",
+        "idleTimeoutMs": "exact",
+        "maxAgeMs": "rejected",
+        "memoryMB": "exact",
+        "shmMB": "rejected",
+        "vcpus": "exact"
+      },
+      "templateSources": ["dockerfile", "image"]
+    },
+    "name": "maritime"
+  },
+  "luxor": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "unsupported",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "best-effort",
+      "limits": {},
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "shmMB": "rejected"
+      },
+      "templateSources": ["image", "snapshot"]
+    },
+    "name": "luxor"
+  },
+  "buddy": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "emulated",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "unsupported",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "unsupported",
+      "stop": "native",
+      "streaming": "emulated",
+      "templateBuild": "emulated",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000
+      },
+      "previewBrowserAuth": false,
+      "previewModel": "tunnel",
+      "sizes": {
+        "large": {
+          "diskMB": 51200,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "diskMB": 51200,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "diskMB": 51200,
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "diskMB": 51200,
+          "memoryMB": 16384,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "rejected",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "rejected",
+        "memoryMB": "approximate",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
+      "templateSources": ["snapshot"]
+    },
+    "name": "buddy"
+  },
+  "baseten": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "native",
+      "fork": "unsupported",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "unsupported",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "unsupported",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {},
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "memoryMB": 32768,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "rejected",
+        "gpu": "rejected",
+        "idleTimeoutMs": "exact",
+        "maxAgeMs": "exact",
+        "memoryMB": "exact",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
+      "templateSources": ["dockerfile", "image"]
+    },
+    "name": "baseten"
+  },
+  "boat": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "emulated",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "emulated",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "native",
+      "statefulKernel": "unsupported",
+      "stdin": "unsupported",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "emulated",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxLabelKeyLength": 63,
+        "maxLabels": 20,
+        "maxLabelValueLength": 256,
+        "maxAgeStepMs": 1000
+      },
+      "previewBrowserAuth": true,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 113664,
+          "memoryMB": 16384,
+          "vcpus": 8
+        },
+        "medium": {
+          "diskMB": 52224,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "small": {
+          "diskMB": 52224,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "xlarge": {
+          "diskMB": 257024,
+          "memoryMB": 32768,
+          "vcpus": 16
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
+      "templateSources": ["snapshot"]
+    },
+    "name": "boat"
+  },
+  "instabox": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "emulated",
+      "gpu": "native",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "native",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "unsupported",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {},
+      "previewBrowserAuth": true,
+      "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "exact",
+        "idleTimeoutMs": "exact",
+        "maxAgeMs": "rejected",
+        "memoryMB": "exact",
+        "shmMB": "rejected",
+        "vcpus": "exact"
+      },
+      "templateSources": []
+    },
+    "name": "instabox"
   },
   "blaxel": {
     "caps": {
