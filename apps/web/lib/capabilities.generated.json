@@ -787,6 +787,52 @@
     },
     "name": "styne"
   },
+  "luxor": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "unsupported",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "best-effort",
+      "limits": {},
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "shmMB": "rejected"
+      },
+      "templateSources": ["image", "snapshot"]
+    },
+    "name": "luxor"
+  },
   "buddy": {
     "caps": {
       "background": "native",

@@ -30,6 +30,7 @@ import type {
   TemplatesAPI,
   VolumesAPI,
 } from "./internal/types.js";
+import type { LUXOR_CAPS } from "./luxor/index.js";
 import type { MemoryCaps } from "./memory/index.js";
 import type {
   MICROSANDBOX_CAPS,
@@ -56,6 +57,19 @@ type Client<C> = C extends import("./internal/capabilities.js").CapabilityMap
   : never;
 
 export function _providerTypeChecks(): void {
+  expectTypeOf<
+    Client<typeof LUXOR_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    Client<typeof LUXOR_CAPS>["volumes"]
+  >().toEqualTypeOf<VolumesAPI>();
+  expectTypeOf<SB<typeof LUXOR_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<
+    SB<typeof LUXOR_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<typeof LUXOR_CAPS>["network"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof LUXOR_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof LUXOR_CAPS>["pty"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof BUDDY_CAPS>["pty"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof BUDDY_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof BUDDY_CAPS>["network"]>().toEqualTypeOf<undefined>();

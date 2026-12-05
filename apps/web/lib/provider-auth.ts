@@ -357,6 +357,31 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  luxor: {
+    notes:
+      "Requires Node 22+. The SDK reads LUXOR_API_KEY or LUXOR_AUTH_TOKEN and legacy TENKI equivalents when options are omitted. verify() calls identity without creating a session.",
+    summary: "A Luxor sandbox API key or auth token.",
+    vars: [
+      {
+        description: "Luxor sandbox API key, prefix lx_.",
+        env: "LUXOR_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Alternative auth token. Pass apiKey or authToken.",
+        env: "LUXOR_AUTH_TOKEN",
+        option: "authToken",
+        required: false,
+      },
+      {
+        description: "API endpoint, defaults to https://api.luxor.ai.",
+        env: "LUXOR_API_ENDPOINT",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   memory: {
     summary: "No credentials — runs in-process.",
     vars: [],
