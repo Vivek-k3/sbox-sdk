@@ -30,8 +30,47 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000,
+        "maxLabelKeyLength": 63,
+        "maxLabels": 64,
+        "maxLabelValueLength": 256
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 102400,
+          "memoryMB": 16384,
+          "vcpus": 4
+        },
+        "medium": {
+          "diskMB": 102400,
+          "memoryMB": 8192,
+          "vcpus": 2
+        },
+        "small": {
+          "diskMB": 102400,
+          "memoryMB": 4096,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "diskMB": 102400,
+          "memoryMB": 32768,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
       "templateSources": ["image", "snapshot"]
     },
     "name": "boxd"

@@ -927,25 +927,38 @@ export function boxd(
   }
   async function create(
     s: ResolvedSandboxSpec,
-    ctx: CallContext
+    ctx: CallContext,
+    // getOrCreate() hands back an existing machine of that name on purpose.
+    adoptNamed = false
   ): Promise<DriverHandle<BoxdRaw>> {
     check(ctx.signal);
     const params = boxdCreateParams(s, opts);
     const c = await client(s.region);
     check(ctx.signal);
     const key = ctx.idempotencyKey ?? s.idempotencyKey;
-    if (key) {
+    // An unnamed create gets a name derived from its key, so a retry (or a
+    // second process with the same key) finds its own machine. A caller-chosen
+    // name is never adopted by a plain create: a machine already holding it
+    // belongs to someone else, and returning it would let destroy() delete it.
+    const derived = !params.name && !!key;
+    if (derived && key) {
       const hash = new Uint8Array(
         await globalThis.crypto.subtle.digest(
           "SHA-256",
           new TextEncoder().encode(key)
         )
       );
-      params.name ??= `sbox-${Array.from(hash, (x) =>
+      params.name = `sbox-${Array.from(hash, (x) =>
         x.toString(16).padStart(2, "0")
       )
         .join("")
         .slice(0, 24)}`;
+    }
+    // A retried create whose first attempt landed is also ours to adopt: had
+    // the name been taken beforehand, attempt 1 would have failed with a
+    // non-retryable Conflict and there would be no attempt 2.
+    const adopt = derived || adoptNamed || ctx.attempt > 1;
+    if (params.name && adopt) {
       const found = await lookup(c, params.name, ctx);
       if (found) {
         await ready(c, found.id, ctx);
@@ -959,7 +972,7 @@ export function boxd(
         c.machines.delete(late.id)
       );
     } catch (err) {
-      if (params.name && wrap(err).code === "Conflict") {
+      if (params.name && adopt && wrap(err).code === "Conflict") {
         const found = await lookup(c, params.name, ctx);
         if (found) {
           await ready(c, found.id, ctx);
@@ -971,7 +984,8 @@ export function boxd(
     try {
       return handle(c, await ready(c, m.id, ctx));
     } catch (err) {
-      await c.machines.delete(m.id);
+      // Keep the readiness error; a failed cleanup must not replace it.
+      await c.machines.delete(m.id).catch(() => undefined);
       throw err;
     }
   }
@@ -987,6 +1001,41 @@ export function boxd(
       previewBrowserAuth: false,
       resumeChangesId: false,
       templateSources: ["image", "snapshot"],
+      // Machine names are unique (a duplicate is a Conflict), and an unnamed
+      // create derives its name from the key, so a racing retry conflicts and
+      // then adopts its own machine instead of making a twin.
+      idempotency: "exact",
+      limits: {
+        // Whole seconds (`seconds()` rounds up) for auto-suspend/destroy and
+        // delete-after.
+        idleTimeoutStepMs: 1000,
+        maxAgeStepMs: 1000,
+        // Label rules from the @boxd-sh/sdk docs for `machines.updateLabels`:
+        // keys 1-63 characters, values up to 256, at most 64 per machine.
+        maxLabelKeyLength: 63,
+        maxLabels: 64,
+        maxLabelValueLength: 256,
+      },
+      // The four fixed machine sizes (`size()`), each with the fixed 100 GiB disk.
+      sizes: {
+        large: { diskMB: 102_400, memoryMB: 16_384, vcpus: 4 },
+        medium: { diskMB: 102_400, memoryMB: 8192, vcpus: 2 },
+        small: { diskMB: 102_400, memoryMB: 4096, vcpus: 1 },
+        xlarge: { diskMB: 102_400, memoryMB: 32_768, vcpus: 8 },
+      },
+      specSupport: {
+        // The smallest 1/2/4/8 vCPU tier with 4 GiB per vCPU that fits both.
+        vcpus: "approximate",
+        memoryMB: "approximate",
+        // Fixed at 100 GiB: any request up to that gets the full disk; more throws.
+        diskMB: "approximate",
+        // size() throws on gpu, gpuCount and shmMB.
+        gpu: "rejected",
+        shmMB: "rejected",
+        // Native timers, rounded up to whole seconds.
+        idleTimeoutMs: "approximate",
+        maxAgeMs: "approximate",
+      },
     },
     mapError: mapBoxdError,
     create,
@@ -1005,7 +1054,7 @@ export function boxd(
       if (found) {
         return handle(c, found);
       }
-      return create(s, ctx);
+      return create(s, ctx, true);
     },
     async *list(filter, ctx) {
       check(ctx.signal);

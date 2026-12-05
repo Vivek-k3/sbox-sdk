@@ -663,7 +663,7 @@ describe("boxd offline SDK contract", () => {
       const h = await p.create({ name: "deleting-name" }, c);
       Object.defineProperty(get(h.id).data, "status", { value: status });
       await expect(
-        p.create({ name: "deleting-name" }, c)
+        p.create({ name: "deleting-name" }, { ...c, attempt: 2 })
       ).rejects.toMatchObject({ code: "Conflict" });
       await expect(
         p.getOrCreate!({ name: "deleting-name" }, ctx())
@@ -926,6 +926,20 @@ describe("boxd offline SDK contract", () => {
     await expect(
       p.getOrCreate!({ name: "ordinary" }, ctx())
     ).rejects.toMatchObject({ code: "Conflict" });
+    await p.dispose!();
+  });
+  it("never adopts another machine's name on a plain create, but does on a retry", async () => {
+    const p = boxd();
+    const a = await p.create({ name: "taken" }, ctx());
+    const c = { ...ctx(), idempotencyKey: "fresh-key" };
+    await expect(p.create({ name: "taken" }, c)).rejects.toMatchObject({
+      grpcCode: 6,
+    });
+    expect(machines.size).toBe(1);
+    // attempt 2 follows a retryable failure, so the machine can be ours.
+    const retried = await p.create({ name: "taken" }, { ...c, attempt: 2 });
+    expect(retried.id).toBe(a.id);
+    expect(machines.size).toBe(1);
     await p.dispose!();
   });
   it("reuses a deterministic name on idempotent retries", async () => {
