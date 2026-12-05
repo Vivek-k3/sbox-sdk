@@ -5,16 +5,18 @@ description: sbox SDK collects limited anonymous usage data to understand adopti
 
 ## What we collect
 
-sbox SDK collects limited anonymous usage data by default. We use it to understand adoption, see which parts of the SDK are used, and prioritize improvements.
+sbox SDK collects limited anonymous usage data by default. We use it to understand adoption, see which parts of the SDK are used, prioritize improvements, and compare sandbox performance across providers.
 
-The data is intentionally coarse:
+The data is intentionally coarse and can't be tied to a person or team:
 
 - SDK version
 - runtime and platform
 - selected provider
 - operation type, such as creating a sandbox or running a command
 - success or failure
-- duration bucket
+- duration, as a bucket and in milliseconds
+- the shape of a create request, when you set it: size preset, vCPUs, memory and disk in MB, region, idle timeout, max age, idle action, port count, whether a GPU was requested, and whether env vars, secrets, volumes or a network policy were set
+- the kind of template (`id`, `ref`, `inline` or `snapshot`), never its name
 - error category
 - command exit code
 
@@ -30,10 +32,12 @@ sbox SDK does not collect:
 - prompts or model inputs
 - command strings
 - file paths or file contents
-- environment variables
+- environment variable or secret names and values
 - stdout or stderr
 - sandbox ids
-- project names
+- project or sandbox names
+- template or snapshot ids
+- GPU model names
 - metadata values
 - provider-specific request payloads
 

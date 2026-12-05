@@ -8,6 +8,7 @@
  */
 import type { ComponentType, SVGProps } from "react";
 
+import { Agent37Icon } from "./agent37";
 import { ArchilIcon } from "./archil";
 import { AwsLambdaIcon } from "./aws-lambda";
 import { BasetenIcon } from "./baseten";
@@ -34,6 +35,7 @@ import { NorthflankIcon } from "./northflank";
 import { RailwayIcon } from "./railway";
 import { RunloopIcon } from "./runloop";
 import { SpritesIcon } from "./sprites";
+import { StyneIcon } from "./styne";
 import { SuperserveIcon } from "./superserve";
 import { TensorlakeIcon } from "./tensorlake";
 import { TogetherIcon } from "./together";
@@ -41,6 +43,7 @@ import { UpstashBoxIcon } from "./upstash-box";
 import { VercelIcon } from "./vercel";
 
 export {
+  Agent37Icon,
   ArchilIcon,
   BuddyIcon,
   BasetenIcon,
@@ -72,11 +75,13 @@ export {
   FreestyleIcon,
   TogetherIcon,
   UpstashBoxIcon,
+  StyneIcon,
 };
 
 export type ProviderIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
+  agent37: Agent37Icon,
   archil: ArchilIcon,
   "aws-lambda": AwsLambdaIcon,
   baseten: BasetenIcon,
@@ -104,6 +109,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   railway: RailwayIcon,
   runloop: RunloopIcon,
   sprites: SpritesIcon,
+  styne: StyneIcon,
   superserve: SuperserveIcon,
   tensorlake: TensorlakeIcon,
   together: TogetherIcon,

@@ -26,6 +26,34 @@ export interface ProviderAuth {
 }
 
 export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
+  agent37: {
+    notes:
+      "One `sk_live_` workspace key covers both planes: the adapter sends it as `Authorization: Bearer` to api.agent37.com and as `X-Agent37-Key` to exec and preview URLs on agent37.app. Creating an instance needs one day of its running rate in the workspace wallet.",
+    summary: "An Agent37 workspace API key.",
+    vars: [
+      {
+        description:
+          "Workspace key, `sk_live_…` (Dashboard → Cloud API → API keys). Read from AGENT37_API_KEY when omitted.",
+        env: "AGENT37_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description:
+          'Instance type: "default", "vm" (own kernel, 2.5x compute) or "performance" (reserved cores, 4x).',
+        env: "AGENT37_INSTANCE_TYPE",
+        option: "instanceType",
+        required: false,
+      },
+      {
+        description:
+          'Default region: "us" (default), "eu" or "ap-south" (the last two run vm and performance only).',
+        env: "AGENT37_REGION",
+        option: "region",
+        required: false,
+      },
+    ],
+  },
   archil: {
     notes:
       "The disk SDK resolves ARCHIL_API_KEY and ARCHIL_REGION when factory options are omitted. Node >=22.19 is required.",
@@ -690,6 +718,27 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         env: "SPRITES_TOKEN",
         option: "token",
         required: true,
+      },
+    ],
+  },
+  styne: {
+    notes:
+      "The adapter sends the key as `Authorization: Bearer` to api.styne.ai. Token-gated ports take the per-sandbox traffic token in an `e2b-traffic-access-token` header, which the adapter returns in `Preview.auth`.",
+    summary: "A Styne API key.",
+    vars: [
+      {
+        description:
+          "API key (styne.ai dashboard → API keys). Read from STYNE_API_KEY when omitted.",
+        env: "STYNE_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description:
+          'Default region: "ash" (US East). "ams" is accepted and served in Ashburn for now.',
+        env: "STYNE_REGION",
+        option: "region",
+        required: false,
       },
     ],
   },

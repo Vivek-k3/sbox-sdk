@@ -40,6 +40,8 @@ export const ADAPTERS = [
   "freestyle",
   "together",
   "upstash-box",
+  "styne",
+  "agent37",
   "maritime",
   "luxor",
   "buddy",

@@ -9,6 +9,11 @@ export interface ProviderLink {
 }
 
 export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
+  agent37: [
+    { href: "https://www.agent37.com", label: "Website" },
+    { href: "https://www.agent37.com/docs", label: "Docs" },
+    { href: "https://github.com/agent37-platform/templates", label: "GitHub" },
+  ],
   archil: [
     { href: "https://archil.com", label: "Website" },
     {
@@ -169,6 +174,10 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
   sprites: [
     { href: "https://docs.fly.io/sprites/", label: "Docs" },
     { href: "https://github.com/superfly/sprites-js", label: "GitHub" },
+  ],
+  styne: [
+    { href: "https://styne.ai/sandboxes", label: "Website" },
+    { href: "https://docs.styne.ai", label: "Docs" },
   ],
   superserve: [
     { href: "https://superserve.ai", label: "Website" },
