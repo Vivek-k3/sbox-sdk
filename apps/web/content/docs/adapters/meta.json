@@ -4,6 +4,7 @@
   "pages": [
     "memory",
     "docker",
+    "archil",
     "microsandbox",
     "microsandbox-cloud",
     "e2b",

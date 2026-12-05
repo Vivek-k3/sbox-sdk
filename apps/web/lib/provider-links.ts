@@ -9,6 +9,14 @@ export interface ProviderLink {
 }
 
 export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
+  archil: [
+    { href: "https://archil.com", label: "Website" },
+    {
+      href: "https://docs.archil.com/compute/sandboxes/introduction",
+      label: "Docs",
+    },
+    { href: "https://github.com/archil-data/archil-sdk", label: "GitHub" },
+  ],
   "aws-lambda": [
     {
       href: "https://aws.amazon.com/lambda/lambda-microvms/",

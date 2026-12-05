@@ -1,10 +1,11 @@
 {
   "name": "sbox-sdk",
   "version": "0.2.2",
-  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Luxor, Docker and more) — swap the adapter import, keep your code.",
+  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Luxor, Archil, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
     "ai",
+    "archil",
     "baseten",
     "boat",
     "buddy",
@@ -197,6 +198,10 @@
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
     },
+    "./archil": {
+      "types": "./dist/archil/index.d.ts",
+      "import": "./dist/archil/index.js"
+    },
     "./luxor": {
       "types": "./dist/luxor/index.d.ts",
       "import": "./dist/luxor/index.js"
@@ -266,6 +271,7 @@
     "@upstash/box": "^0.8.1",
     "@vercel/sandbox": "^4.1.0",
     "ai": "^5.0.0",
+    "disk": "^1.15.1",
     "e2b": "^2.64.0",
     "freestyle": "^0.2.23",
     "microsandbox": "0.8.3",
@@ -303,6 +309,7 @@
     "@upstash/box": ">=0.8.0",
     "@vercel/sandbox": ">=4.0.0",
     "ai": "^5.0.0 || ^6.0.0",
+    "disk": ">=1.15.1",
     "freestyle": ">=0.2.20",
     "microsandbox": "~0.8.3",
     "modal": ">=0.11.0",
@@ -368,6 +375,9 @@
       "optional": true
     },
     "ai": {
+      "optional": true
+    },
+    "disk": {
       "optional": true
     },
     "freestyle": {

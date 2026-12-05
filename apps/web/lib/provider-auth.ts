@@ -26,6 +26,32 @@ export interface ProviderAuth {
 }
 
 export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
+  archil: {
+    notes:
+      "The disk SDK resolves ARCHIL_API_KEY and ARCHIL_REGION when factory options are omitted. Node >=22.19 is required.",
+    summary: "An Archil API key and optional region.",
+    vars: [
+      {
+        description: "Full Archil API key, including its key- prefix.",
+        env: "ARCHIL_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Default region, for example aws-us-east-1.",
+        env: "ARCHIL_REGION",
+        option: "region",
+        required: false,
+      },
+      {
+        description:
+          "Control-plane override. Pass this option explicitly or use the sbox CLI environment mapping.",
+        env: "ARCHIL_BASE_URL",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   "aws-lambda": {
     notes:
       "Credentials and region resolve through the standard AWS SDK chain (environment variables, shared config, or an instance/task role) when the `credentials` / `region` options are omitted.",
