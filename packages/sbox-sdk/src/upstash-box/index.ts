@@ -134,6 +134,25 @@ const UPSTASH_BOX_FLAGS: CapabilityFlags = {
   previewModel: "subdomain",
   resumeChangesId: false,
   templateSources: [],
+  idempotency: "exact", // unique box name derived from the key
+  limits: {
+    maxLabels: 5,
+  },
+  // Box's native sizes; there is no xlarge.
+  sizes: {
+    large: { diskMB: 30 * 1024, memoryMB: 16 * 1024, vcpus: 8 },
+    medium: { diskMB: 20 * 1024, memoryMB: 8 * 1024, vcpus: 4 },
+    small: { diskMB: 10 * 1024, memoryMB: 4 * 1024, vcpus: 2 },
+  },
+  specSupport: {
+    diskMB: "approximate",
+    gpu: "rejected",
+    idleTimeoutMs: "rejected",
+    maxAgeMs: "rejected",
+    memoryMB: "approximate",
+    shmMB: "ignored",
+    vcpus: "approximate",
+  },
 };
 
 export type UpstashBoxRaw = Box;

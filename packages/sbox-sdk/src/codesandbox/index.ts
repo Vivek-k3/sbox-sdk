@@ -172,6 +172,20 @@ const CODESANDBOX_FLAGS: CapabilityFlags = {
   preservesDiskOnStop: false,
   preservesMemoryOnPause: true, // hibernate snapshots memory
   previewModel: "subdomain",
+  idempotency: "none",
+  limits: {
+    idleTimeoutStepMs: 1000,
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "ignored",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    memoryMB: "ignored",
+    shmMB: "ignored",
+    vcpus: "ignored",
+  },
 };
 
 const PROVIDER = "codesandbox";

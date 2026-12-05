@@ -135,6 +135,13 @@ const E2B_FLAGS: CapabilityFlags = {
   previewModel: "subdomain",
   resumeChangesId: false,
   templateSources: ["dockerfile", "image", "snapshot"],
+  idempotency: "exact", // native idempotencyKey
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    memoryMB: "ignored",
+  },
 };
 
 /** Header the E2B edge proxy checks on private sandbox URLs. */

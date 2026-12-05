@@ -9,6 +9,7 @@ import type {
   CapabilityFlags,
   CapabilityMap,
   Gated,
+  SizePreset,
 } from "./capabilities.js";
 import type { SandboxError } from "./errors.js";
 import type { SandboxPlugin } from "./plugin.js";
@@ -181,6 +182,11 @@ export interface SandboxSpec {
   name?: string;
   metadata?: Record<string, string>;
   env?: Record<string, string>;
+  /**
+   * Named size. Expands to the provider's own tier (`flags.sizes`) or the
+   * default ladder; fields set in `resources` override the preset.
+   */
+  size?: SizePreset;
   resources?: ResourceSpec;
   lifecycle?: LifecyclePolicy;
   /** @deprecated use `lifecycle.maxAgeMs`. */
@@ -218,6 +224,12 @@ export interface ResolvedSandboxSpec extends Omit<
   template?: string;
   templateRef?: TemplateRef;
   fromSnapshot?: string;
+  /**
+   * The caller's own `resources`, before `size` was expanded into
+   * `resources`. Set only when `size` was given; routers use it to expand the
+   * preset again for each route.
+   */
+  requestedResources?: ResourceSpec;
 }
 
 // ---------------------------------------------------------------------------
@@ -717,6 +729,12 @@ export interface ClientOptions<
   plugins?: readonly SandboxPlugin[];
   /** Anonymous product telemetry. Enabled by default; pass `false` to opt out. */
   telemetry?: boolean | TelemetryOptions;
+  /**
+   * Throw `NotSupported` at create when the spec sets a sizing or lifecycle
+   * field the provider would silently ignore (`flags.specSupport[field] ===
+   * "ignored"`). Off by default.
+   */
+  strictSpec?: boolean;
 }
 
 // ---------------------------------------------------------------------------

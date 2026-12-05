@@ -30,8 +30,20 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": true,
       "previewModel": "ip",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "ignored",
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "ignored",
+        "memoryMB": "ignored",
+        "shmMB": "ignored",
+        "vcpus": "ignored"
+      },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
     "name": "memory"
@@ -67,8 +79,18 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "ip",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "approximate"
+      },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
     "name": "docker"
@@ -104,8 +126,17 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "memoryMB": "ignored"
+      },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
     "name": "e2b"
@@ -141,8 +172,24 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 60000,
+        "maxAgeStepMs": 60000,
+        "minIdleTimeoutMs": 60000,
+        "minMaxAgeMs": 60000
+      },
       "previewBrowserAuth": true,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "ignored",
+        "vcpus": "approximate"
+      },
       "templateSources": ["dockerfile", "image"]
     },
     "name": "daytona"
@@ -178,8 +225,21 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxLabels": 5,
+        "maxPorts": 15
+      },
       "previewBrowserAuth": false,
       "previewModel": "declaredPorts",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "ignored"
+      },
       "templateSources": []
     },
     "name": "vercel"
@@ -215,8 +275,15 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": true,
       "previewModel": "tunnel",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "shmMB": "ignored"
+      },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
     "name": "modal"
@@ -252,8 +319,18 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "ignored",
+        "shmMB": "ignored"
+      },
       "templateSources": ["dockerfile", "image"]
     },
     "name": "tensorlake"
@@ -289,8 +366,21 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000,
+        "minIdleTimeoutMs": 60000
+      },
       "previewBrowserAuth": true,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "shmMB": "ignored"
+      },
       "templateSources": ["image", "dockerfile"]
     },
     "name": "superserve"
@@ -326,8 +416,18 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "ignored",
+        "shmMB": "ignored"
+      },
       "templateSources": []
     },
     "name": "sprites"
@@ -363,8 +463,44 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 65536,
+          "memoryMB": 16384,
+          "vcpus": 8
+        },
+        "medium": {
+          "diskMB": 32768,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "small": {
+          "diskMB": 16384,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "xlarge": {
+          "diskMB": 131072,
+          "memoryMB": 32768,
+          "vcpus": 16
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "ignored",
+        "vcpus": "approximate"
+      },
       "templateSources": ["snapshot", "dockerfile"]
     },
     "name": "freestyle"
@@ -400,8 +536,22 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {
+        "maxAgeStepMs": 1000,
+        "maxLabelKeyLength": 59,
+        "maxPorts": 0
+      },
       "previewBrowserAuth": false,
       "previewModel": "none",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "rejected",
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "approximate",
+        "shmMB": "ignored"
+      },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
     "name": "together"
@@ -437,8 +587,38 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxLabels": 5
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 30720,
+          "memoryMB": 16384,
+          "vcpus": 8
+        },
+        "medium": {
+          "diskMB": 20480,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "small": {
+          "diskMB": 10240,
+          "memoryMB": 4096,
+          "vcpus": 2
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "maxAgeMs": "rejected",
+        "memoryMB": "approximate",
+        "shmMB": "ignored",
+        "vcpus": "approximate"
+      },
       "templateSources": []
     },
     "name": "upstash-box"
@@ -474,8 +654,24 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000,
+        "minIdleTimeoutMs": 60000,
+        "minMaxAgeMs": 300000
+      },
       "previewBrowserAuth": true,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "shmMB": "ignored",
+        "vcpus": "approximate"
+      },
       "templateSources": ["dockerfile", "image"]
     },
     "name": "blaxel"
@@ -511,8 +707,19 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "none",
+      "limits": {
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "idleTimeoutMs": "rejected",
+        "maxAgeMs": "approximate",
+        "shmMB": "ignored"
+      },
       "templateSources": ["dockerfile", "image"]
     },
     "name": "beam"
@@ -548,8 +755,20 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {
+        "idleTimeoutStepMs": 60000
+      },
       "previewBrowserAuth": false,
       "previewModel": "declaredPorts",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "rejected",
+        "shmMB": "ignored"
+      },
       "templateSources": []
     },
     "name": "railway"
@@ -585,8 +804,20 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxAgeStepMs": 1000,
+        "minMaxAgeMs": 300000
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "vcpus": "approximate"
+      },
       "templateSources": ["image"]
     },
     "name": "northflank"
@@ -622,8 +853,19 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "declaredPorts",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "ignored",
+        "memoryMB": "approximate",
+        "shmMB": "ignored"
+      },
       "templateSources": []
     },
     "name": "fly"
@@ -659,8 +901,23 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "tunnel",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "ignored",
+        "shmMB": "ignored",
+        "vcpus": "ignored"
+      },
       "templateSources": ["dockerfile"]
     },
     "name": "aws-lambda"
@@ -696,8 +953,19 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "gpu": "rejected",
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "approximate",
+        "shmMB": "ignored"
+      },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
     "name": "morph"
@@ -733,8 +1001,23 @@
     },
     "deprecated": true,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "tunnel",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "ignored",
+        "shmMB": "ignored",
+        "vcpus": "ignored"
+      },
       "templateSources": []
     },
     "name": "cloudflare"
@@ -770,8 +1053,23 @@
     },
     "deprecated": true,
     "flags": {
+      "idempotency": "none",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "ignored",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "ignored",
+        "shmMB": "ignored",
+        "vcpus": "ignored"
+      },
       "templateSources": []
     },
     "name": "codesandbox"
@@ -807,8 +1105,20 @@
     },
     "deprecated": true,
     "flags": {
+      "idempotency": "none",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "tunnel",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "ignored",
+        "gpu": "ignored",
+        "idleTimeoutMs": "ignored",
+        "maxAgeMs": "ignored",
+        "memoryMB": "ignored",
+        "shmMB": "ignored",
+        "vcpus": "ignored"
+      },
       "templateSources": []
     },
     "name": "runloop"

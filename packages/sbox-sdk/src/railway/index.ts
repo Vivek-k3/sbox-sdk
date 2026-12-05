@@ -128,6 +128,17 @@ const RAILWAY_FLAGS: CapabilityFlags = {
   previewBrowserAuth: false, // domains are public; there are no private previews
   previewModel: "declaredPorts", // `domains` are fixed at create time
   templateSources: [],
+  idempotency: "best-effort", // look the key up on retry
+  limits: {
+    idleTimeoutStepMs: 60_000,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "rejected",
+    shmMB: "ignored",
+  },
 };
 
 const PROVIDER = "railway";

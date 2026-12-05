@@ -104,6 +104,14 @@ const SPRITES_FLAGS: CapabilityFlags = {
   previewModel: "subdomain",
   resumeChangesId: false,
   templateSources: [],
+  idempotency: "exact", // unique sprite name derived from the key
+  specSupport: {
+    diskMB: "approximate",
+    gpu: "rejected",
+    idleTimeoutMs: "ignored",
+    maxAgeMs: "ignored",
+    shmMB: "ignored",
+  },
 };
 
 export type SpritesRaw = Sprite;

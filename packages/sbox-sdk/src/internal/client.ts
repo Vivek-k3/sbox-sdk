@@ -4,7 +4,12 @@ import { memory } from "../memory/index.js";
  * (instance, or the in-memory default), idempotency-aware retry + fallback,
  * lifecycle hooks, and disposal. The router is the only caller of providers.
  */
-import { freezeCapabilities, isCapable } from "./capabilities.js";
+import {
+  expandSize,
+  freezeCapabilities,
+  isCapable,
+  resolveFlags,
+} from "./capabilities.js";
 import type { CapabilityMap } from "./capabilities.js";
 import { SBOX_NAME_KEY } from "./constants.js";
 import {
@@ -16,6 +21,7 @@ import type { ProviderAttempt } from "./errors.js";
 import type { MergePlugins, SandboxPlugin } from "./plugin.js";
 import { buildSandbox } from "./sandbox.js";
 import { assertEnvKeys } from "./shell.js";
+import { checkSpec, createRetryAllowed } from "./spec-check.js";
 import {
   createTelemetryReporter,
   durationBucket,
@@ -151,11 +157,18 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
     );
   };
 
+  /**
+   * Retry `fn` per the client's retry policy. Pass `isCreate` for calls that
+   * can make a sandbox: on a provider with `idempotency: "none"`, those retry
+   * only after errors that prove nothing was made.
+   */
   const withRetry = async <T>(
     fn: (attempt: number) => Promise<T>,
-    p: SandboxProvider = provider
+    p: SandboxProvider = provider,
+    isCreate = false
   ): Promise<T> => {
     const max = retry.retries ?? 2;
+    const mode = resolveFlags(p.flags).idempotency;
     let lastErr: unknown;
     for (let attempt = 1; attempt <= max + 1; attempt++) {
       try {
@@ -164,10 +177,9 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         const error = normalize(p, raw);
         lastErr = error;
         await hooks?.onError?.(error, attempt);
-        const should = (retry.shouldRetry ?? defaultShouldRetry)(
-          error,
-          attempt
-        );
+        const should =
+          (retry.shouldRetry ?? defaultShouldRetry)(error, attempt) &&
+          (!isCreate || createRetryAllowed(mode, error));
         if (!should || attempt > max) {
           throw error;
         }
@@ -370,7 +382,7 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
       onIdle: lifecycle?.onIdle ?? onIdle,
     };
     const hasLifecycle = Object.values(merged).some((v) => v !== undefined);
-    return {
+    const resolved: ResolvedSandboxSpec = {
       ...rest,
       ...(templateId === undefined ? {} : { template: templateId }),
       ...(templateRef ? { templateRef } : {}),
@@ -385,6 +397,20 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         : {}),
       metadata: { ...options?.defaultMetadata, ...spec.metadata },
     };
+    const flags = resolveFlags(p.flags);
+    if (spec.size !== undefined) {
+      resolved.resources = expandSize(
+        p.name,
+        flags.sizes,
+        spec.size,
+        spec.resources
+      );
+      if (spec.resources) {
+        resolved.requestedResources = spec.resources;
+      }
+    }
+    checkSpec(p.name, flags, resolved, !!options?.strictSpec);
+    return resolved;
   };
 
   const finishBuild = async (
@@ -470,7 +496,8 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
               Promise.resolve(
                 p.create(resolved, mkCtx(attempt, spec.signal, idem))
               ),
-            p
+            p,
+            true
           );
           await hooks?.afterCreate?.({ id: handle.id, provider: p.name });
           const sandbox = await finishBuild(p, handle, createOptions);
@@ -559,13 +586,16 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
     ): Promise<Sandbox> {
       if (provider.getOrCreate) {
         const resolved = await resolveSpec(provider, spec);
-        const handle = await withRetry((attempt) =>
-          Promise.resolve(
-            provider.getOrCreate!(
-              { ...resolved, name: spec.name },
-              mkCtx(attempt, spec.signal, spec.idempotencyKey)
-            )
-          )
+        const handle = await withRetry(
+          (attempt) =>
+            Promise.resolve(
+              provider.getOrCreate!(
+                { ...resolved, name: spec.name },
+                mkCtx(attempt, spec.signal, spec.idempotencyKey)
+              )
+            ),
+          provider,
+          true
         );
         return finishBuild(provider, handle, createOptions);
       }

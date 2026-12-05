@@ -148,6 +148,20 @@ const AWS_LAMBDA_FLAGS: CapabilityFlags = {
   previewBrowserAuth: false, // header token (browsers need WS subprotocols)
   previewModel: "tunnel",
   templateSources: ["dockerfile"],
+  idempotency: "exact", // clientToken
+  limits: {
+    idleTimeoutStepMs: 1000,
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    memoryMB: "ignored",
+    shmMB: "ignored",
+    vcpus: "ignored",
+  },
 };
 
 const P = "aws-lambda";

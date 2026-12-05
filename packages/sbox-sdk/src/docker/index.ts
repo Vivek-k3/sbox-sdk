@@ -166,6 +166,15 @@ export const DOCKER_FLAGS: CapabilityFlags = {
   previewModel: "ip",
   templateSources: ["dockerfile", "image", "snapshot"],
   egressModes: ["allow-all", "block-all"],
+  idempotency: "exact", // unique container name derived from the key
+  limits: {
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    diskMB: "ignored",
+    idleTimeoutMs: "ignored",
+    maxAgeMs: "approximate",
+  },
 };
 
 /** What `sandbox.raw()` returns. */
