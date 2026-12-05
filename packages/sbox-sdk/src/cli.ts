@@ -66,6 +66,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     region: "FLY_REGION",
   },
   freestyle: { apiKey: "FREESTYLE_API_KEY", baseUrl: "FREESTYLE_BASE_URL" },
+  luxor: { baseUrl: "LUXOR_API_ENDPOINT" },
   instabox: { apiKey: "INSTABOX_API_KEY", apiUrl: "INSTABOX_API_URL" },
   modal: {
     environment: "MODAL_ENVIRONMENT",
@@ -120,6 +121,7 @@ function optionsFromEnv(id: string): Record<string, unknown> {
 
 /** Registry of the network-backed adapters the CLI can drive by id. */
 const PROVIDERS: Record<string, ProviderMeta> = {
+  luxor: { caps: "LUXOR_CAPS", factory: "luxor", pkg: "@luxorai/sandbox" },
   buddy: {
     caps: "BUDDY_CAPS",
     factory: "buddy",

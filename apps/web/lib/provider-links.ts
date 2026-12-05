@@ -89,6 +89,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
       label: "SDK",
     },
   ],
+  luxor: [
+    { href: "https://luxor.ai", label: "Website" },
+    { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
+    { href: "https://github.com/LuxorLabs/tenki-sdk-es", label: "GitHub" },
+  ],
   microsandbox: [
     { href: "https://microsandbox.dev", label: "Website" },
     {
