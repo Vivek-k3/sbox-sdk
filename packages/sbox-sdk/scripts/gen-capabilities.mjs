@@ -24,6 +24,7 @@ const out = join(
 );
 
 export const ADAPTERS = [
+  "boxd",
   "memory",
   "archil",
   "docker",

@@ -47,6 +47,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://docs.boat.dev", label: "Docs" },
     { href: "https://www.npmjs.com/package/@boatdev/sdk", label: "SDK" },
   ],
+  boxd: [
+    { href: "https://boxd.sh", label: "Website" },
+    { href: "https://docs.boxd.sh/reference/typescript-sdk", label: "Docs" },
+    { href: "https://github.com/boxd-sh/self-host", label: "Self-host" },
+  ],
   buddy: [
     { href: "https://buddy.works/sandboxes", label: "Website" },
     { href: "https://buddy.works/docs/sandboxes/sdk", label: "SDK docs" },

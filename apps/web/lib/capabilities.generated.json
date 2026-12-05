@@ -1,4 +1,80 @@
 {
+  "boxd": {
+    "caps": {
+      "background": "unsupported",
+      "codeInterpreter": "unsupported",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "unsupported",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "native",
+      "privatePreview": "unsupported",
+      "proxiedFetch": "unsupported",
+      "pty": "native",
+      "region": "native",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
+      "stop": "native",
+      "streaming": "native",
+      "templateBuild": "native",
+      "volumes": "native"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000,
+        "maxLabelKeyLength": 63,
+        "maxLabels": 64,
+        "maxLabelValueLength": 256
+      },
+      "previewBrowserAuth": false,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 102400,
+          "memoryMB": 16384,
+          "vcpus": 4
+        },
+        "medium": {
+          "diskMB": 102400,
+          "memoryMB": 8192,
+          "vcpus": 2
+        },
+        "small": {
+          "diskMB": 102400,
+          "memoryMB": 4096,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "diskMB": 102400,
+          "memoryMB": 32768,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "memoryMB": "approximate",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
+      "templateSources": ["image", "snapshot"]
+    },
+    "name": "boxd"
+  },
   "memory": {
     "caps": {
       "background": "native",

@@ -92,6 +92,13 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     apiKey: "TENSORLAKE_API_KEY",
     projectId: "TENSORLAKE_PROJECT_ID",
   },
+  boxd: {
+    apiKey: "BOXD_API_KEY",
+    token: "BOXD_TOKEN",
+    baseUrl: "BOXD_BASE_URL",
+    region: "BOXD_REGION",
+    org: "BOXD_ORG",
+  },
   boat: { apiKey: "BOAT_API_KEY", baseUrl: "BOAT_API_BASE" },
   together: { apiKey: "TOGETHER_API_KEY", baseUrl: "TOGETHER_BASE_URL" },
   "upstash-box": {
@@ -202,6 +209,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   },
   sprites: { caps: "SPRITES_CAPS", factory: "sprites", pkg: "@fly/sprites" },
   freestyle: { caps: "FREESTYLE_CAPS", factory: "freestyle", pkg: "freestyle" },
+  boxd: { caps: "BOXD_CAPS", factory: "boxd", pkg: "@boxd-sh/sdk" },
   together: {
     caps: "TOGETHER_CAPS",
     factory: "together",

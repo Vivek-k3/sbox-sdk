@@ -12,6 +12,7 @@ import type { BASETEN_CAPS } from "./baseten/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
 import type { BLAXEL_CAPS } from "./blaxel/index.js";
 import type { BOAT_CAPS } from "./boat/index.js";
+import type { BOXD_CAPS } from "./boxd/index.js";
 import type { BUDDY_CAPS } from "./buddy/index.js";
 import type { CLOUDFLARE_CAPS } from "./cloudflare/index.js";
 import type { DAYTONA_CAPS } from "./daytona/index.js";
@@ -57,6 +58,18 @@ type Client<C> = C extends import("./internal/capabilities.js").CapabilityMap
   : never;
 
 export function _providerTypeChecks(): void {
+  expectTypeOf<SB<typeof BOXD_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<SB<typeof BOXD_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<
+    SB<typeof BOXD_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<typeof BOXD_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof BOXD_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    Client<typeof BOXD_CAPS>["volumes"]
+  >().toEqualTypeOf<VolumesAPI>();
   expectTypeOf<SB<typeof ARCHIL_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
   expectTypeOf<SB<typeof ARCHIL_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
   expectTypeOf<SB<typeof ARCHIL_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
