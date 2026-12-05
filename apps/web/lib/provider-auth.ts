@@ -165,6 +165,23 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  boat: {
+    summary: "A Boat API key.",
+    vars: [
+      {
+        description: "Boat API key (boat_...).",
+        env: "BOAT_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "API base URL. Defaults to https://boat.dev/api/v1.",
+        env: "BOAT_API_BASE",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   boxd: {
     notes:
       "Node gRPC transport. baseUrl selects a hosted or self-hosted cluster; region selects its region.",
@@ -191,19 +208,13 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       {
         description: "Default region, such as fra or nyc.",
         env: "BOXD_REGION",
-  boat: {
-    summary: "A Boat API key.",
-    vars: [
-      {
-        description: "Boat API key (boat_...).",
-        env: "BOAT_API_KEY",
-        option: "apiKey",
-        required: true,
+        option: "region",
+        required: false,
       },
       {
-        description: "API base URL. Defaults to https://boat.dev/api/v1.",
-        env: "BOAT_API_BASE",
-        option: "baseUrl",
+        description: "Organization to create and list machines in.",
+        env: "BOXD_ORG",
+        option: "org",
         required: false,
       },
     ],
@@ -238,9 +249,6 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         required: false,
       },
       {
-        description: "Organization to create and list machines in.",
-        env: "BOXD_ORG",
-        option: "org",
         description: "Self-hosted API URL, including /api where required.",
         env: "BUDDY_API_URL",
         option: "apiUrl",

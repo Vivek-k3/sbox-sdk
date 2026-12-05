@@ -229,6 +229,8 @@ const META: [id: string, name: string, note: string][] = [
     "boxd",
     "boxd",
     "Persistent Linux microVMs with memory snapshots, fork and public HTTPS previews.",
+  ],
+  [
     "luxor",
     "Luxor Agent Cloud",
     "Linux microVMs with memory snapshots, fork, volumes and public previews.",

@@ -42,14 +42,15 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://docs.blaxel.ai", label: "Docs" },
     { href: "https://github.com/blaxel-ai/sdk-typescript", label: "GitHub" },
   ],
-  boxd: [
-    { href: "https://boxd.sh", label: "Website" },
-    { href: "https://docs.boxd.sh/reference/typescript-sdk", label: "Docs" },
-    { href: "https://github.com/boxd-sh/self-host", label: "Self-host" },
   boat: [
     { href: "https://boat.dev", label: "Website" },
     { href: "https://docs.boat.dev", label: "Docs" },
     { href: "https://www.npmjs.com/package/@boatdev/sdk", label: "SDK" },
+  ],
+  boxd: [
+    { href: "https://boxd.sh", label: "Website" },
+    { href: "https://docs.boxd.sh/reference/typescript-sdk", label: "Docs" },
+    { href: "https://github.com/boxd-sh/self-host", label: "Self-host" },
   ],
   buddy: [
     { href: "https://buddy.works/sandboxes", label: "Website" },
