@@ -1,25 +1,21 @@
 import type { SVGProps } from "react";
 
-// Authored glyph (not a brand mark) for Styne: a microVM with a fork branching
-// off it, for sandboxes that copy themselves. `currentColor`, matching the
-// other provider icons.
+// Styne's brand mark, from the favicon at https://styne.ai/icon.svg (the site's
+// header draws the same path with currentColor).
 export const StyneIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     aria-hidden="true"
-    fill="none"
+    fill="currentColor"
     height="1em"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    strokeWidth="1.7"
-    viewBox="0 0 24 24"
+    viewBox="-7.308 -7.308 276.98 276.98"
     width="1em"
     xmlns="http://www.w3.org/2000/svg"
     {...props}
   >
-    <rect height="8" rx="2" width="8" x="3" y="3" />
-    <rect height="6" rx="1.5" width="6" x="15" y="15" />
-    <path d="M7 11v3a4 4 0 0 0 4 4h4" />
-    <path d="M11 7h4a3 3 0 0 1 3 3v5" />
+    <path
+      clipRule="evenodd"
+      d="M94.697 18.14A61.936 61.936 0 0 1 200.428 61.935A61.936 61.936 0 0 1 244.224 167.666L167.667 244.223A61.936 61.936 0 0 1 61.936 200.428A61.936 61.936 0 0 1 18.14 94.697L94.697 18.14ZM61.936 61.935L200.428 61.935L200.428 200.428L61.936 200.428Z"
+      fillRule="evenodd"
+    />
   </svg>
 );

@@ -209,6 +209,8 @@ const MIB = 1024 * 1024;
 const MAX_TIMEOUT_S = 86_400;
 const MAX_IDLE_S = 3600;
 const STREAM_RESUMES = 5;
+/** How long a create waits out a `409` for its own in-flight Idempotency-Key. */
+const IDEM_WAIT_MS = 60_000;
 
 function fail(code: SandboxErrorCode, message: string): SandboxError {
   return new SandboxError(code, message, { provider: P, retryable: false });
@@ -374,6 +376,17 @@ export function mapStyneError(e: unknown): SandboxError | undefined {
 
 function wrap(e: unknown): SandboxError {
   return mapStyneError(e) ?? SandboxError.wrap(e, P);
+}
+
+/** `409` for a request whose Idempotency-Key is still being served. */
+function isKeyInFlight(e: unknown): e is StyneApiError {
+  return (
+    e instanceof StyneApiError &&
+    e.status === 409 &&
+    (e.code === undefined ||
+      e.code === "conflict" ||
+      e.code === "idempotency_in_progress")
+  );
 }
 
 function isStatus(e: unknown, ...statuses: number[]): boolean {
@@ -753,15 +766,22 @@ const factory = defineProvider<StyneCaps, StyneRaw, StyneOptions | undefined>(
       };
     };
 
-    /** `POST /sandboxes`, repeating while a new image is prepared (`202`). */
+    /**
+     * `POST /sandboxes`, repeating while a new image is prepared (`202`).
+     * Each repeat sends a fresh Idempotency-Key (`<key>-<n>`): a `202` made no
+     * sandbox, and a server that stored it under the key would replay it.
+     */
     const postCreate = async (
       ctx: CallContext,
       body: StyneCreateSandbox,
       idemKey: string | undefined
     ): Promise<StyneCreated> => {
       const deadline = Date.now() + imageWaitMs;
-      for (;;) {
-        const res = await client(ctx).createSandbox(body, idemKey);
+      for (let round = 0; ; round++) {
+        const res = await client(ctx).createSandbox(
+          body,
+          idemKey && round > 0 ? `${idemKey}-${round}` : idemKey
+        );
         if (res.status !== 202 && res.body.sandboxID) {
           return res.body;
         }
@@ -1400,23 +1420,36 @@ const factory = defineProvider<StyneCaps, StyneRaw, StyneOptions | undefined>(
         if (idem) {
           body.metadata = { ...body.metadata, [IDEM_KEY]: idem };
           if (ctx.attempt > 1) {
-            const [hit] = await client(ctx).listSandboxes({
-              limit: 1,
-              metadata: encodeMetadataFilter({ [IDEM_KEY]: idem }),
-              state: "running,paused",
-            });
-            if (hit?.metadata?.[IDEM_KEY] === idem) {
-              return makeHandle(
-                await client(ctx).connectSandbox(hit.sandboxID)
-              );
+            const hit = await adopt(ctx, idem);
+            if (hit) {
+              return hit;
             }
           }
         }
-        const created = await postCreate(
-          ctx,
-          body,
-          idem ? `sbox-${idem}` : undefined
-        );
+        let created: StyneCreated;
+        const waitUntil = Date.now() + IDEM_WAIT_MS;
+        for (;;) {
+          try {
+            created = await postCreate(
+              ctx,
+              body,
+              idem ? `sbox-${idem}` : undefined
+            );
+            break;
+          } catch (error) {
+            // A `409` here means an earlier attempt with this key is still
+            // running server-side: wait for it and adopt what it made, rather
+            // than failing and leaving that sandbox orphaned.
+            if (!(idem && isKeyInFlight(error) && Date.now() < waitUntil)) {
+              throw error;
+            }
+            await sleep((error.retryAfter ?? 2) * 1000, ctx.signal);
+            const hit = await adopt(ctx, idem);
+            if (hit) {
+              return hit;
+            }
+          }
+        }
         const handle = makeHandle(created);
         try {
           if (src.startCmd) {
@@ -1480,6 +1513,22 @@ const factory = defineProvider<StyneCaps, StyneRaw, StyneOptions | undefined>(
       },
       volumes,
     };
+
+    /** The running or paused sandbox tagged with `idem`, connected. */
+    async function adopt(
+      ctx: CallContext,
+      idem: string
+    ): Promise<DriverHandle<StyneRaw> | undefined> {
+      const [hit] = await client(ctx).listSandboxes({
+        limit: 1,
+        metadata: encodeMetadataFilter({ [IDEM_KEY]: idem }),
+        state: "running,paused",
+      });
+      if (hit?.metadata?.[IDEM_KEY] !== idem) {
+        return undefined;
+      }
+      return makeHandle(await client(ctx).connectSandbox(hit.sandboxID));
+    }
 
     /** Poll `readyCmd` until it exits 0 (60 s). */
     async function waitReady(

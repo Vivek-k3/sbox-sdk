@@ -109,6 +109,12 @@ class FakeStyne {
   readonly ctx: CallContext = { attempt: 1, fetch: globalThis.fetch };
   /** Answer the next N creates with `202 image_building`. */
   imageBuilding = 0;
+  /**
+   * Answer the next N creates with `409 conflict`, as for an Idempotency-Key
+   * whose first request is still running; the first one also makes the
+   * sandbox that request is creating.
+   */
+  keyInFlight = 0;
   /** Make the fork answer an error entry for the child at this index. */
   forkFailAt: number | undefined;
   #n = 0;
@@ -210,6 +216,15 @@ class FakeStyne {
   ): Promise<Response> {
     let m: RegExpMatchArray | null;
     if (p === "/sandboxes" && method === "POST") {
+      if (this.keyInFlight > 0) {
+        this.keyInFlight--;
+        if (this.boxes.size === 0) {
+          await this.newBox(body);
+        }
+        return err(409, "conflict", "idempotency key in flight", {
+          "retry-after": "0",
+        });
+      }
       if (this.imageBuilding > 0 && body.image) {
         this.imageBuilding--;
         return err(202, "image_building", "preparing image", {
@@ -809,6 +824,33 @@ describe("styne adapter (offline)", () => {
     const sb = await clientFor(fake).create({ template: "python:3.12-slim" });
     expect(sb.id).toMatch(/^sbx/);
     expect(creates(fake)).toHaveLength(3);
+    // Each repeat carries its own key, so a stored 202 is never replayed.
+    const keys = fake.requests
+      .filter((r) => r.method === "POST" && r.path === "/sandboxes")
+      .map((r) => r.headers.get("idempotency-key"));
+    expect(new Set(keys).size).toBe(3);
+    expect(keys[1]).toBe(`${keys[0]}-1`);
+  });
+
+  it("waits out its own in-flight key and adopts that sandbox", async () => {
+    const fake = new FakeStyne();
+    fake.keyInFlight = 1;
+    const p = make(fake);
+    const sb = await p.create(
+      {},
+      { attempt: 1, fetch: fake.fetch, idempotencyKey: "k-race" }
+    );
+    expect(fake.boxes.size).toBe(1);
+    expect(sb.id).toBe([...fake.boxes.keys()][0]);
+    expect(creates(fake)).toHaveLength(1);
+  });
+
+  it("does not wait on a 409 without an idempotency key", async () => {
+    const fake = new FakeStyne();
+    fake.keyInFlight = 1;
+    await expect(make(fake).create({}, fake.ctx)).rejects.toBeInstanceOf(
+      StyneApiError
+    );
   });
 
   it("times out waiting for an image", async () => {

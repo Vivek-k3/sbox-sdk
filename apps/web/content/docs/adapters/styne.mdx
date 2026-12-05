@@ -130,7 +130,30 @@ Styne prepares a container image the first time you boot it and answers `202` un
 | `codeInterpreter` / `statefulKernel`          | unsupported |                                                                            |
 | `ssh` / `filesWatch` / `gpu` / `secretsVault` | unsupported |                                                                            |
 
-Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause: true`, `preservesDiskOnStop: false`, `previewModel: "subdomain"`, `previewBrowserAuth: false`, `templateSources: ["image", "snapshot"]`, `idempotency: "best-effort"`. Sizes map to Styne's own tiers (`medium` is Styne's `default`); `vcpus`, `memoryMB`, `diskMB` and both timeouts are `approximate`, `shmMB` is `ignored` and `gpu` is `rejected`.
+Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause: true`, `preservesDiskOnStop: false`, `previewModel: "subdomain"`, `previewBrowserAuth: false`, `templateSources: ["image", "snapshot"]`, `idempotency: "best-effort"`, plus the `specSupport`, `limits` and `sizes` values in [Create contract](#create-contract).
+
+### Create contract
+
+- **Idempotency is `best-effort`.** Every create sends an `Idempotency-Key` header (`sbox-<hash of the key>`) and tags the sandbox with the same hash in `sbox-idem` metadata. A retried create first looks that tag up among running and paused sandboxes and connects to a match. If Styne answers `409` because a create with the same key is still running, the adapter waits for it (up to 60 s) and adopts the sandbox it made instead of failing. Styne doesn't document what it answers to a repeated key once the first request has finished, so this isn't declared `exact`: a retry that misses the tag (the sandbox is not listed yet, or already gone) can still make a second sandbox. Each `202 image_building` repeat sends a fresh key (`<key>-<n>`), since a `202` made no sandbox.
+- **Sizing snaps to Styne's sizes.** With no template, `vcpus`, `memoryMB` and `diskMB` pick the smallest size that fits all three, and a request past `xlarge` throws `Validation`. With a template id only `vcpus` and `memoryMB` are sent: Styne refuses more than the template has and serves the template's size otherwise. A snapshot or image keeps its own size, and `resources` are not sent.
+- **Timeouts are rounded up to whole seconds.** `maxAgeMs` becomes `timeout` (at most 86 400 s). `idleTimeoutMs` becomes `idleTimeout` (at most 3600 s), and also `timeout` when no `maxAgeMs` is set, so Styne's 300 s default doesn't end the sandbox first. Longer values throw `Validation`.
+- **Rejected and ignored fields.** GPUs throw `Validation`. `shmMB` is ignored, so `strictSpec: true` turns it into a `NotSupported` error.
+- **Limits.** At most 32 exposed ports. Styne documents no cap on `metadata` entries; the adapter reserves `sbox-name` and `sbox-idem`.
+
+| Field                       | Value                                                                                                                               |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `idempotency`               | `best-effort`                                                                                                                       |
+| `specSupport.vcpus`         | `approximate`                                                                                                                       |
+| `specSupport.memoryMB`      | `approximate`                                                                                                                       |
+| `specSupport.diskMB`        | `approximate`                                                                                                                       |
+| `specSupport.shmMB`         | `ignored`                                                                                                                           |
+| `specSupport.gpu`           | `rejected`                                                                                                                          |
+| `specSupport.idleTimeoutMs` | `approximate`                                                                                                                       |
+| `specSupport.maxAgeMs`      | `approximate`                                                                                                                       |
+| `limits.maxPorts`           | 32                                                                                                                                  |
+| `limits.idleTimeoutStepMs`  | 1000 (minimum 1000)                                                                                                                 |
+| `limits.maxAgeStepMs`       | 1000 (minimum 1000)                                                                                                                 |
+| `sizes`                     | `small` 2/4/51, `medium` 4/8/51, `large` 8/16/111, `xlarge` 16/32/251 (vCPU / GiB memory / GiB disk); `medium` is Styne's `default` |
 
 ## Known limitations
 
@@ -138,5 +161,5 @@ Flags: `perCommandEnvCwd: true`, `exitCodeNative: true`, `preservesMemoryOnPause
 - `killProcess` sends `SIGTERM` or `SIGKILL` only; other signals throw `Validation`.
 - `stdin` is text: bytes that aren't valid UTF-8 are replaced.
 - `snapshots.list()` is not available, because Styne doesn't document the list answer.
-- The idempotency tag only finds a sandbox that is still running or paused. Styne doesn't document how it handles a repeated `Idempotency-Key`.
+- The idempotency tag only finds a sandbox that is still running or paused. Styne doesn't document what it answers to a repeated `Idempotency-Key` once the first request has finished.
 - `fork()` throws if any child fails to start, after killing the children that did start.
