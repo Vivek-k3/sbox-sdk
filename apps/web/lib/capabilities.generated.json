@@ -79,8 +79,41 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxLabels": 30,
+        "maxLabelKeyLength": 63,
+        "maxLabelValueLength": 256,
+        "idleTimeoutStepMs": 1000,
+        "maxAgeStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "memoryMB": 16384,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "rejected",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "approximate",
+        "shmMB": "rejected"
+      },
       "templateSources": ["image"]
     },
     "name": "archil"

@@ -87,6 +87,39 @@ export const ARCHIL_FLAGS = {
   previewModel: "subdomain",
   previewBrowserAuth: false,
   templateSources: ["image"],
+  // Sandbox names are unique per account. `create()` always names the sandbox
+  // (the key's hash when unnamed) and stamps a retry label, so a retry finds
+  // the first attempt by name, and a racing retry gets a 409 and adopts the
+  // winner instead of making a twin.
+  idempotency: "exact",
+  limits: {
+    // Archil allows 32 labels; the retry and private-preview labels take two.
+    maxLabels: 30,
+    maxLabelKeyLength: 63,
+    // Archil's cap is 256 bytes; the adapter enforces the byte length itself.
+    maxLabelValueLength: 256,
+    // Idle and session TTLs are whole seconds, rounded up.
+    idleTimeoutStepMs: 1000,
+    maxAgeStepMs: 1000,
+  },
+  specSupport: {
+    // Disks grow with their contents and have no size or GPU knobs.
+    diskMB: "rejected",
+    gpu: "rejected",
+    shmMB: "rejected",
+    // Whole seconds, rounded up. The idle clock counts process connections.
+    idleTimeoutMs: "approximate",
+    // Rounded up to seconds, 60s to 24h, and the budget restarts every session.
+    maxAgeMs: "approximate",
+  },
+  // Archil sizes are free-form, not tiers. The presets omit `diskMB` because
+  // the default ladder's disk sizes would make every preset reject.
+  sizes: {
+    large: { memoryMB: 8192, vcpus: 4 },
+    medium: { memoryMB: 4096, vcpus: 2 },
+    small: { memoryMB: 2048, vcpus: 1 },
+    xlarge: { memoryMB: 16_384, vcpus: 8 },
+  },
 } as const satisfies CapabilityFlags;
 
 const validation = (message: string) =>
@@ -108,6 +141,14 @@ export function mapArchilError(error: unknown): SandboxError | undefined {
     const nested = mapArchilError(error.cause);
     if (nested) return nested;
   }
+  // A user abort is final: never retry it, whatever its message says.
+  if (error.name === "AbortError")
+    return new SandboxError("Timeout", error.message, {
+      aborted: true,
+      cause: error,
+      provider: "archil",
+      retryable: false,
+    });
   const status =
     "status" in error && typeof error.status === "number"
       ? error.status
@@ -126,14 +167,14 @@ export function mapArchilError(error: unknown): SandboxError | undefined {
           : status === 429 ||
               /quota|concurrency.limit|resource.exhausted/i.test(message)
             ? "QuotaExceeded"
-            : status === 408 ||
-                status === 504 ||
-                /timeout|timed.out/i.test(message) ||
-                error.name === "AbortError"
+            : status === 408 || status === 504
               ? "Timeout"
-              : status === 400 || status === 422
+              : // A rejected request must not be retried because its text says "timeout".
+                status === 400 || status === 422
                 ? "Validation"
-                : undefined;
+                : /timeout|timed.out/i.test(message)
+                  ? "Timeout"
+                  : undefined;
   return code
     ? new SandboxError(code, error.message, {
         cause: error,

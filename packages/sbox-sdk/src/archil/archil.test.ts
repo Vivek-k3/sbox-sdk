@@ -1400,6 +1400,63 @@ describe("Archil", () => {
     pending.reject(new Error("startup failed after cancellation"));
     await new Promise<void>((resolve) => setImmediate(resolve));
   });
+  it("does not retry aborts and classifies rejected requests before message text", () => {
+    const abort = new DOMException("The operation was aborted", "AbortError");
+    expect(mapArchilError(abort)).toMatchObject({
+      aborted: true,
+      code: "Timeout",
+      retryable: false,
+    });
+    expect(
+      mapArchilError(new FakeError("timeout must be positive", 400))
+    ).toMatchObject({ code: "Validation", retryable: false });
+    expect(mapArchilError(new FakeError("gateway", 504))).toMatchObject({
+      code: "Timeout",
+      retryable: true,
+    });
+  });
+  it("declares the create contract the adapter enforces", async () => {
+    const client = createSandboxClient({
+      provider: archil(),
+      telemetry: false,
+      retry: { retries: 0 },
+    });
+    const { flags } = client.capabilities;
+    expect(flags.idempotency).toBe("exact");
+    expect(flags.specSupport).toMatchObject({
+      diskMB: "rejected",
+      gpu: "rejected",
+      idleTimeoutMs: "approximate",
+      maxAgeMs: "approximate",
+      memoryMB: "exact",
+      shmMB: "rejected",
+      vcpus: "exact",
+    });
+    // The retry label always rides along, so callers get 30 of the 32 labels.
+    const metadata = Object.fromEntries(
+      Array.from({ length: 31 }, (_, i) => [`k${i}`, "v"])
+    );
+    await expect(client.create({ metadata })).rejects.toMatchObject({
+      code: "Validation",
+    });
+    await client.create({
+      metadata: Object.fromEntries(Object.entries(metadata).slice(0, 30)),
+      previewVisibility: "private",
+    });
+    expect(state.requests).toHaveLength(1);
+    expect(Object.keys(state.requests[0]!.labels ?? {})).toHaveLength(32);
+  });
+  it("expands size presets without a disk size, which Archil rejects", async () => {
+    const client = createSandboxClient({
+      provider: archil(),
+      telemetry: false,
+      retry: { retries: 0 },
+    });
+    await client.create({ size: "medium" });
+    await client.create({ size: "xlarge", resources: { memoryMB: 4096 } });
+    expect(state.requests[0]).toMatchObject({ vcpuCount: 2, memSizeMiB: 4096 });
+    expect(state.requests[1]).toMatchObject({ vcpuCount: 8, memSizeMiB: 4096 });
+  });
   it("normalizes allow-list injection domain case before merging headers", () => {
     expect(
       toArchilNetwork({

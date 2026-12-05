@@ -48,7 +48,40 @@ try {
 
 The default image is explicitly `node:24-bookworm`, so it does not depend on changing provider defaults. `image` or `imageId` sets the factory default; they are mutually exclusive. A spec's `template` overrides that default. A 64-character hexadecimal template is a prepared Archil image ID; other strings are OCI references.
 
-## Spec mapping
+## Capabilities
+
+| Capability                                          |    Level    | Notes                                                                    |
+| --------------------------------------------------- | :---------: | ------------------------------------------------------------------------ |
+| `streaming` / `background`                          |   native    | `Sandbox.run()`, stdout and stderr kept separate                         |
+| `killProcess`                                       |   native    | process kill; no signal argument                                         |
+| `stdin`                                             |   native    | `sendInput` / `closeStdin`                                               |
+| `pty`                                               |   native    | `terminal` run option, resize and reattach                               |
+| `list`                                              |   native    | `Sandboxes.list`, fully paginated                                        |
+| `stop`                                              |   native    | disks persist (`preservesDiskOnStop`)                                    |
+| `pause`                                             |   native    | keeps memory and processes (`preservesMemoryOnPause`)                    |
+| `setTimeout`                                        |   native    | `setTimeout({ timeoutSeconds })`, 60 s to 24 h                           |
+| `filesUpload`                                       |   native    | `files.uploadFile` / `downloadFile`, binary-safe                         |
+| `exposePort`                                        |   native    | public HTTPS routes                                                      |
+| `privatePreview`                                    |   native    | `X-Archil-Token` header; no browser WebSocket auth                       |
+| `egressControl`                                     |   native    | allow-all, block-all and allow-list, deny rules, inline header injection |
+| `fork`                                              |   native    | writable disk branch with the source's labels                            |
+| `volumes`                                           |   native    | Archil disks                                                             |
+| `region`                                            |   native    | `spec.region` picks a regional client                                    |
+| `templateBuild`                                     |  emulated   | OCI images only; aliases and cache keys live in this process             |
+| `snapshot` / `ssh`                                  | unsupported | checkpoints belong to a sandbox; no SSH credential endpoint              |
+| `filesWatch` / `codeInterpreter` / `statefulKernel` | unsupported |                                                                          |
+| `proxiedFetch` / `gpu` / `secretsVault` / `metrics` | unsupported |                                                                          |
+
+`exitCodeNative` and `perCommandEnvCwd` are `true`. `resumeChangesId` is `false`.
+
+### Create contract
+
+- **Idempotency is `exact`.** Archil sandbox names are unique within an account. `create()` always names the sandbox: your `name`, or `sbox-` plus a hash of the idempotency key. It also stamps a retry label. A retried create looks the sandbox up by name first and reuses it. If two attempts race, the loser gets a 409 and adopts the sandbox the winner made, so a retry never makes a twin. A reused sandbox keeps whatever state it is in, including `failed`. A create whose `name` is already taken by an unrelated sandbox fails with `Conflict`.
+- **`specSupport`.** `vcpus` and `memoryMB` are `exact`. `idleTimeoutMs` and `maxAgeMs` are `approximate`: both round up to whole seconds, and the session budget restarts on every start or resume. `diskMB`, `shmMB` and `gpu` are `rejected`.
+- **`limits`.** Up to 30 `metadata` entries (Archil allows 32, and the adapter keeps two labels for retries and private previews). Keys are at most 63 characters from letters, digits and `. _ / : -`. Values are at most 256 bytes, so multi-byte text hits the limit sooner than the character count suggests. Timeouts are whole seconds (`idleTimeoutStepMs` and `maxAgeStepMs` are 1000). `maxAgeMs` below 60 s or above 24 h and `idleTimeoutMs` above 24 h are rejected with `Validation`, not adjusted.
+- **`sizes`.** Archil sizes are free-form, so there are no fixed tiers. The `size` presets expand to `small` 1 vCPU / 2 GB, `medium` 2 vCPU / 4 GB, `large` 4 vCPU / 8 GB and `xlarge` 8 vCPU / 16 GB, with no disk size because the disk grows with its contents. Fields you set in `resources` override the preset.
+
+### How the spec maps
 
 | sbox field                                                  | Archil behavior                                                                                                                                                  |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -56,6 +89,7 @@ The default image is explicitly `node:24-bookworm`, so it does not depend on cha
 | `env`, inline environment `secrets`                         | Creation environment. Conflicting values reject.                                                                                                                 |
 | `metadata`                                                  | AND-matched labels, up to 32 including adapter retry/privacy labels. Keys are 1-63 valid characters; values are at most 256 bytes.                               |
 | `resources.vcpus`, `memoryMB`                               | 1-32 integer CPUs and 256-65536 MiB.                                                                                                                             |
+| `size`                                                      | Expands to `vcpus` and `memoryMB` only; see the create contract above.                                                                                           |
 | `region`                                                    | Regional SDK client for creation. Use the same factory region when reconnecting or listing.                                                                      |
 | `lifecycle.idleTimeoutMs`                                   | Idle TTL in seconds, rounded up. Zero disables idle expiry.                                                                                                      |
 | `lifecycle.maxAgeMs`                                        | Session TTL of 60 seconds to 24 hours, rounded up. **This resets after start/resume**, unlike an absolute age limit. Free accounts cap sessions at 30 minutes.   |
