@@ -97,6 +97,58 @@ Inline guest env secrets are accepted. Vault references, egress secret refs and
 `network.inject` are rejected because placeholder substitution has different
 semantics from header insertion.
 
+## Capabilities
+
+| Capability                    |    Level    | Notes                                                        |
+| ----------------------------- | :---------: | ------------------------------------------------------------ |
+| `streaming` / `stdin`         |   native    | native exec streams, stderr kept separate, real exit codes   |
+| `pty`                         |   native    | attached PTYs on the same sandbox handle                     |
+| `filesUpload`                 |   native    | native binary file streams                                   |
+| `list`                        |   native    | cursor-paginated, then filtered by state, metadata and limit |
+| `stop`                        |   native    | disk persists (`preservesDiskOnStop`)                        |
+| `snapshot`                    |   native    | filesystem only, from a stopped sandbox                      |
+| `volumes`                     |   native    | named directory volumes                                      |
+| `background` / `killProcess`  | unsupported | retained jobs are local-only                                 |
+| `pause` / `fork` / `metrics`  | unsupported | local-only                                                   |
+| `exposePort`                  | unsupported | SDK `Service` API has no retained-context overload           |
+| `egressControl`               | unsupported | no live policy setter; `spec.network` is applied at create   |
+| `setTimeout`                  | unsupported | idle and max-age limits can't change after create            |
+| `privatePreview`              | unsupported |                                                              |
+| `templateBuild`               | unsupported | build OCI images with external tooling                       |
+| `region` / `gpu`              | unsupported | rejected at create                                           |
+| `secretsVault`                | unsupported | inline env secrets only                                      |
+| `ssh`                         | unsupported |                                                              |
+| `codeInterpreter`             | unsupported |                                                              |
+| `statefulKernel`              | unsupported |                                                              |
+| `filesWatch` / `proxiedFetch` | unsupported |                                                              |
+
+`idempotency` is `exact`: an unnamed create gets a name derived from the
+idempotency key and the adapter never replaces an existing sandbox, so a
+retried create fails with `Conflict` instead of making a second VM.
+
+### How the spec maps
+
+| sbox                                   | Microsandbox Cloud                                   |
+| -------------------------------------- | ---------------------------------------------------- |
+| `template` / `templateRef.id`          | `image` (OCI reference; default `alpine:3.22`)       |
+| `fromSnapshot`                         | `sandboxes.restore(checkpoint)`, a new sandbox       |
+| `name` / `idempotencyKey`              | sandbox name (`sbox-<sha256(key)>` when unnamed)     |
+| `env`, env-mode `secrets`              | `envs` / `env`                                       |
+| `metadata`                             | `labels`                                             |
+| `resources.vcpus`                      | `cpus` (exact)                                       |
+| `resources.memoryMB`                   | `memory` MiB (exact)                                 |
+| `resources.diskMB`                     | `rootDisk` MiB (exact; rejected with `fromSnapshot`) |
+| `resources.shmMB` / `gpu` / `gpuCount` | rejected                                             |
+| `lifecycle.idleTimeoutMs`              | `idleTimeoutSeconds` (exact; must be whole seconds)  |
+| `lifecycle.maxAgeMs`                   | `maxDurationSeconds` (exact; must be whole seconds)  |
+| `lifecycle.onIdle` / `autoResume`      | only `"stop"` / `false`; other values are rejected   |
+| `network`                              | `network.policy` rules at create                     |
+| `volumes`                              | named volume mounts                                  |
+| `ports` / `region`                     | rejected                                             |
+
+There are no fixed size tiers, so `spec.size` uses the default ladder. The
+adapter declares no label limits.
+
 ## Verification
 
 Offline MiniShell conformance covers cloud with one named skip for the generic

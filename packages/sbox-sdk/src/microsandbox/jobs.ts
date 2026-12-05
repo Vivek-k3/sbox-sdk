@@ -60,7 +60,9 @@ function bridge(
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let finished = false;
   let failure: Error | undefined;
-  const fail = (error: unknown) => {
+  // Only an explicit abort kills the job. A broken or truncated attachment
+  // detaches; the background job keeps running and can be reconnected.
+  const fail = (error: unknown, kill = false) => {
     if (finished) {
       return;
     }
@@ -69,12 +71,16 @@ function bridge(
     queue.fail(failure);
     // oxlint-disable-next-line promise/no-promise-in-callback -- abort handlers must close async SDK resources.
     void reader?.cancel(error).catch(() => {});
-    // oxlint-disable-next-line promise/no-promise-in-callback -- abort handlers must close async SDK resources.
-    void job.kill().catch(() => {});
+    if (kill) {
+      // oxlint-disable-next-line promise/no-promise-in-callback -- abort handlers must close async SDK resources.
+      void job.kill().catch(() => {});
+    }
     // oxlint-disable-next-line promise/no-promise-in-callback -- abort handlers must close async SDK resources.
     void attachment.detach().catch(() => {});
   };
-  const remove = onAbort([opts.signal, ctx.signal], () => fail(abortError()));
+  const remove = onAbort([opts.signal, ctx.signal], () =>
+    fail(abortError(), true)
+  );
   const write = async (data: Uint8Array) => {
     // The native attachment admits at most 16 KiB per call.
     for (let offset = 0; offset < data.length; offset += 16 * 1024) {
@@ -123,10 +129,9 @@ function bridge(
           throw failure;
         }
         if (event.type === "gap") {
-          throw new SandboxError(
-            "Provider",
-            "Microsandbox job output was truncated"
-          );
+          // Output older than the replay window was dropped (a chatty job
+          // attached late). Keep streaming what follows.
+          continue;
         }
         if (event.type === "output") {
           const { source, data } = event.value;
@@ -172,7 +177,7 @@ function bridge(
       }
       queue.close();
     } catch (error) {
-      fail(error);
+      fail(error, error instanceof SandboxError && error.aborted);
     } finally {
       finished = true;
       remove();

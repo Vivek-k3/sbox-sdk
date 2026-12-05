@@ -126,8 +126,15 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "ip",
+      "sizes": null,
+      "specSupport": {
+        "gpu": "rejected",
+        "shmMB": "rejected"
+      },
       "templateSources": []
     },
     "name": "microsandbox"
@@ -163,8 +170,15 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "none",
+      "sizes": null,
+      "specSupport": {
+        "gpu": "rejected",
+        "shmMB": "rejected"
+      },
       "templateSources": []
     },
     "name": "microsandbox-cloud"

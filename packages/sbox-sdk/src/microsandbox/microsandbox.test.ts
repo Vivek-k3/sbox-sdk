@@ -1321,6 +1321,55 @@ it("kills a retained job returned after spawn cancellation", async () => {
   expect(state.kills).toBeGreaterThan(0);
 });
 
+it("declares exact idempotency: a retried keyed create conflicts instead of duplicating", async () => {
+  for (const make of [microsandbox, microsandboxCloud]) {
+    const provider = make();
+    expect(provider.flags.idempotency).toBe("exact");
+    expect(provider.flags.specSupport).toEqual({
+      gpu: "rejected",
+      shmMB: "rejected",
+    });
+    expect(provider.flags.sizes).toBeUndefined();
+    const keyed = { ...ctx, idempotencyKey: `retry-${provider.name}` };
+    const first = await provider.create({}, keyed);
+    const retry = await Promise.resolve()
+      .then(() => provider.create({}, keyed))
+      .catch((e: unknown) => e);
+    expect(mapMicrosandboxError(retry).code).toBe("Conflict");
+    expect(
+      [...state.sandboxes.values()].filter((s) => s.name === first.name)
+    ).toHaveLength(1);
+  }
+});
+
+it("connectProcess skips a replay gap instead of failing or killing the job", async () => {
+  const h = await microsandbox().create({}, ctx);
+  const raw = h.raw as unknown as FakeSandbox;
+  const job = await raw.execDetachedWith("/bin/sh", (b) =>
+    b.args(["-c", "sleep 0.05; echo after"])
+  );
+  job.events.push({ type: "gap", value: { cursor: "1" } });
+  const proc = await h.connectProcess!(job.id, ctx);
+  const events = await collect(proc);
+  expect(events).toContainEqual({ data: "after\n", type: "stdout" });
+  expect(events.at(-1)).toEqual({ exitCode: 0, type: "exit" });
+  expect(state.kills).toBe(0);
+});
+
+it("a broken job attachment detaches without killing the background job", async () => {
+  const h = await microsandbox().create({}, ctx);
+  const raw = h.raw as unknown as FakeSandbox;
+  const job = await raw.execDetachedWith("/bin/sh", (b) =>
+    b.args(["-c", "sleep 30"])
+  );
+  const proc = await h.connectProcess!(job.id, ctx);
+  job.events.fail(new Error("attachment transport closed"));
+  await expect(collect(proc)).rejects.toThrow("transport closed");
+  await tick();
+  expect(state.kills).toBe(0);
+  await job.kill();
+});
+
 it("supports retained-job stdin larger than the SDK attachment frame limit", async () => {
   const client = createSandboxClient({
     provider: microsandbox(),

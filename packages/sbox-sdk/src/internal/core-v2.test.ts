@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { memory } from "../memory/index.js";
 import { createSandboxClient } from "./client.js";
 import { NotSupportedError, SandboxError } from "./errors.js";
+import { createExecHandle } from "./exec.js";
 import { browserUrl, normalizePreview } from "./preview.js";
 import { buildExecCommand } from "./shell.js";
 import { parseDockerfile, tarContext, templateCacheKey } from "./templates.js";
-import type { SandboxProvider } from "./types.js";
+import type { DriverExec, SandboxProvider } from "./types.js";
 
 const emulated = { exitCodeNative: false, perCommandEnvCwd: false };
 const native = { exitCodeNative: true, perCommandEnvCwd: true };
@@ -301,5 +302,37 @@ describe("provider-level error normalization", () => {
     expect(calls).toBe(1);
     expect(err).toBeInstanceOf(SandboxError);
     expect((err as SandboxError).retryable).toBe(false);
+  });
+});
+
+describe("exec handle failures", () => {
+  const failing = (): DriverExec => ({
+    [Symbol.asyncIterator]: () => ({
+      next: () => Promise.reject(new Error("stream broke")),
+    }),
+    kill: async () => {},
+    pid: Promise.resolve("1"),
+  });
+
+  it("an iterator-only consumer sees the error with no unhandled rejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const drain = async () => {
+        for await (const _ of createExecHandle(failing())) {
+          // drain
+        }
+      };
+      await expect(drain()).rejects.toThrow("stream broke");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("awaiting the handle still rejects", async () => {
+    await expect(createExecHandle(failing())).rejects.toThrow("stream broke");
   });
 });

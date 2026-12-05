@@ -1002,6 +1002,13 @@ function provider<Caps extends CapabilityMap>(
       previewBrowserAuth: false,
       previewModel: remote ? "none" : "ip",
       templateSources: [],
+      // Unique sandbox name derived from the key (sandboxName); the builder
+      // never calls replace(), so a retry gets AlreadyExists, not a twin.
+      idempotency: "exact",
+      // cpus/memory/rootDisk and the idle/max-duration timers take the values
+      // as given (timers in whole seconds; other values throw). validateSpec
+      // throws on shmMB and GPU.
+      specSupport: { gpu: "rejected", shmMB: "rejected" },
     },
     name: remote ? "microsandbox-cloud" : PROVIDER,
     mapError: mapMicrosandboxError,

@@ -97,8 +97,10 @@ on completion or error. Files use the native binary API, including stream
 uploads and downloads, with no shell or base64 encoding.
 
 Local `commands.spawn()` uses retained jobs and exposes their job IDs for
-connect, list and kill. Attachments replay up to 1 MiB; an output gap rejects
-instead of silently returning truncated output. PTY output is merged by the
+connect, list and kill. Attachments replay up to 1 MiB; older output is dropped
+and the stream continues. A broken attachment fails the stream but leaves the
+job running, so you can reconnect; only cancelling `spawn()` kills it. PTY
+output is merged by the
 provider. Resize swaps the SDK's rows/columns order correctly. PTY reconnect is
 limited to sessions still attached to the same sandbox handle.
 
@@ -142,6 +144,63 @@ Inline secrets in default `env` mode map to ordinary guest environment values.
 Provider-side vault references and `mode: "egress"` are rejected. Microsandbox's
 host-bound placeholder substitution does not insert absent headers; the adapter
 rejects `network.inject` and does not claim `secretsVault`.
+
+## Capabilities
+
+| Capability                    |    Level    | Notes                                                               |
+| ----------------------------- | :---------: | ------------------------------------------------------------------- |
+| `streaming` / `stdin`         |   native    | `execStreamWith("/bin/sh")`, stderr kept separate, real exit codes  |
+| `background` / `killProcess`  |   native    | retained jobs: `commands.spawn()`, connect, list and kill by job ID |
+| `pty`                         |   native    | TTY exec; reconnect only through the same sandbox handle            |
+| `filesUpload`                 |   native    | native binary file streams                                          |
+| `list`                        |   native    | cursor-paginated, then filtered by state, metadata and limit        |
+| `stop`                        |   native    | disk persists (`preservesDiskOnStop`)                               |
+| `pause`                       |   native    | resident pause keeps RAM (`preservesMemoryOnPause`)                 |
+| `snapshot`                    |   native    | disk by default; `mode: "memory"` captures memory                   |
+| `fork`                        |   native    | copy-on-write children                                              |
+| `exposePort`                  |   native    | loopback `127.0.0.1` port publishing, `auth: { type: "public" }`    |
+| `volumes`                     |   native    | named directory volumes; `sizeMB` sets the quota                    |
+| `metrics`                     |   native    | native metrics sample                                               |
+| `egressControl`               | unsupported | no live policy setter; `spec.network` is applied at create          |
+| `setTimeout`                  | unsupported | idle and max-age limits can't change after create                   |
+| `privatePreview`              | unsupported | published ports are unauthenticated                                 |
+| `templateBuild`               | unsupported | build OCI images with external tooling                              |
+| `region` / `gpu`              | unsupported | rejected at create                                                  |
+| `secretsVault`                | unsupported | inline env secrets only                                             |
+| `ssh`                         | unsupported | SDK SSH doesn't return a host/port/key tuple                        |
+| `codeInterpreter`             | unsupported |                                                                     |
+| `statefulKernel`              | unsupported |                                                                     |
+| `filesWatch` / `proxiedFetch` | unsupported |                                                                     |
+
+`idempotency` is `exact`: an unnamed create gets a name derived from the
+idempotency key, and the adapter never asks the SDK to replace an existing
+sandbox, so a retried create fails with `Conflict` instead of making a second
+VM. `perCommandEnvCwd` and `exitCodeNative` are `true`.
+
+### How the spec maps
+
+| sbox                                   | Microsandbox                                         |
+| -------------------------------------- | ---------------------------------------------------- |
+| `template` / `templateRef.id`          | `image` (OCI reference; default `alpine:3.22`)       |
+| `fromSnapshot`                         | `sandboxes.restore(checkpoint)`, a new sandbox       |
+| `name` / `idempotencyKey`              | sandbox name (`sbox-<sha256(key)>` when unnamed)     |
+| `env`, env-mode `secrets`              | `envs` / `env`                                       |
+| `metadata`                             | `labels`                                             |
+| `resources.vcpus`                      | `cpus` (exact)                                       |
+| `resources.memoryMB`                   | `memory` MiB (exact)                                 |
+| `resources.diskMB`                     | `rootDisk` MiB (exact; rejected with `fromSnapshot`) |
+| `resources.shmMB` / `gpu` / `gpuCount` | rejected                                             |
+| `lifecycle.idleTimeoutMs`              | `idleTimeoutSeconds` (exact; must be whole seconds)  |
+| `lifecycle.maxAgeMs`                   | `maxDurationSeconds` (exact; must be whole seconds)  |
+| `lifecycle.onIdle` / `autoResume`      | only `"stop"` / `false`; other values are rejected   |
+| `network`                              | `network.policy` rules at create                     |
+| `volumes`                              | named volume mounts                                  |
+| `ports`                                | `portBind("127.0.0.1", port, port)`                  |
+| `region`                               | rejected                                             |
+
+Microsandbox has no fixed size tiers, so `spec.size` uses the default ladder.
+The adapter declares no label or port limits; the SDK limits sandbox names to
+128 UTF-8 bytes.
 
 ## Limitations and verification
 
