@@ -265,6 +265,125 @@ export const Routing = () => {
   );
 };
 
+/* ── outage protection ─────────────────────────────────────────────────── */
+
+type Health = "ok" | "limited" | "outage";
+
+const HEALTH_ROUTES = [
+  ["e2b", "E2B", "All Systems Operational"],
+  ["modal", "Modal", "Operational"],
+  ["northflank", "Northflank", "Operational"],
+  ["daytona", "Daytona", "Operational"],
+] as const;
+
+interface HealthBeat {
+  note: string;
+  states: Health[];
+}
+
+// Sample dashboard, one beat every 2.6 s.
+const HEALTH_BEATS: HealthBeat[] = [
+  { note: "every provider healthy", states: ["ok", "ok", "ok", "ok"] },
+  {
+    note: "your modal key hit a rate limit",
+    states: ["ok", "limited", "ok", "ok"],
+  },
+  {
+    note: "northflank failing for several accounts",
+    states: ["ok", "ok", "outage", "ok"],
+  },
+  { note: "recovered: back in rotation", states: ["ok", "ok", "ok", "ok"] },
+];
+
+const HEALTH_TONE: Record<Health, string> = {
+  limited: "#f5a524",
+  ok: "#4ade80",
+  outage: "#f87171",
+};
+
+const HEALTH_TEXT: Record<Health, string> = {
+  limited: "rate limited: other keys first, 30 s",
+  ok: "",
+  outage: "outage detected: every account reroutes",
+};
+
+export const Outage = () => {
+  const ref = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref, { amount: 0.3 });
+  const reduce = useReduced();
+  const [k, setK] = useState(0);
+  useEffect(() => {
+    if (!inView || reduce) {
+      return;
+    }
+    const id = setInterval(
+      () => setK((v) => (v + 1) % HEALTH_BEATS.length),
+      2600
+    );
+    return () => clearInterval(id);
+  }, [inView, reduce]);
+  const beat = HEALTH_BEATS[reduce ? 2 : k];
+
+  return (
+    <Band id="outages">
+      <div className="grid gap-6 px-6 py-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-end lg:px-12 lg:py-16">
+        <Title lines={["One outage,", "everyone reroutes."]} />
+        <Body className="lg:justify-self-end">
+          Provider health is shared by every sbox instance. When several
+          accounts see a provider fail, or your key gets rate limited, new
+          sandboxes go to your other providers first within seconds. It applies
+          when a sandbox is created: one that is running stays where it is. Your
+          dashboard shows each provider&apos;s own status page too, linked.
+        </Body>
+      </div>
+      <div className="border-t border-[#1c1c20]" ref={ref} style={DOT_FIELD}>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1c1c20] bg-[#0a0a0b]/80 px-6 py-4 lg:px-10">
+          <Label>provider health</Label>
+          <Label>{beat.note}</Label>
+        </div>
+        {HEALTH_ROUTES.map(([id, name, status], i) => {
+          const Icon = PROVIDER_ICONS[id];
+          const state = beat.states[i];
+          const tone = HEALTH_TONE[state];
+          return (
+            <div
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-[#1c1c20] bg-[#0a0a0b]/60 px-5 py-4 last:border-b-0 sm:gap-4 sm:px-6 lg:px-10"
+              key={id}
+            >
+              <span className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                <span
+                  className="size-2.5 shrink-0 rounded-full transition-colors duration-500"
+                  style={{
+                    backgroundColor: tone,
+                    boxShadow: state === "ok" ? "none" : `0 0 10px ${tone}`,
+                  }}
+                />
+                <span className="shrink-0 text-[#868691]">
+                  {Icon ? <Icon className="size-4" /> : null}
+                </span>
+                <span
+                  className={`${DOTO} truncate text-[18px] font-[800] text-[#ededef] sm:text-[22px]`}
+                >
+                  {name}
+                </span>
+              </span>
+              <span
+                className="text-right font-mono text-[12px] transition-colors duration-500"
+                style={{ color: state === "ok" ? "#868691" : tone }}
+              >
+                {state === "ok" ? `${status} ↗` : HEALTH_TEXT[state]}
+              </span>
+            </div>
+          );
+        })}
+        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#4a4a52] lg:px-10">
+          Sample dashboard
+        </p>
+      </div>
+    </Band>
+  );
+};
+
 /* ── vault and budgets ─────────────────────────────────────────────────── */
 
 const Budget = () => {
@@ -370,6 +489,8 @@ const SPEC = [
   ["provider keys", "AES-256-GCM under AWS KMS, write-only"],
   ["routing", "Priority, cheapest, fastest, round robin"],
   ["failover", "Safe, always or never"],
+  ["outage protection", "Health shared by every instance"],
+  ["provider status", "Shown and linked in the dashboard"],
   ["budgets", "Workspace, project, key or customer"],
   ["alerts", "Email and signed webhook at 80% and 100%"],
   ["sign-in", "GitHub or passkey"],
