@@ -241,6 +241,57 @@
     },
     "name": "docker"
   },
+  "agentos": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "native",
+      "egressControl": "unsupported",
+      "exposePort": "unsupported",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "emulated",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "emulated",
+      "metrics": "unsupported",
+      "pause": "unsupported",
+      "privatePreview": "unsupported",
+      "proxiedFetch": "unsupported",
+      "pty": "native",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "unsupported",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "native",
+      "stdin": "native",
+      "stop": "unsupported",
+      "streaming": "native",
+      "templateBuild": "unsupported",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "maxPorts": 0
+      },
+      "previewBrowserAuth": false,
+      "previewModel": "none",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "maxAgeMs": "rejected",
+        "memoryMB": "rejected",
+        "shmMB": "rejected",
+        "vcpus": "rejected"
+      },
+      "templateSources": []
+    },
+    "name": "agentos"
+  },
   "microsandbox": {
     "caps": {
       "background": "native",

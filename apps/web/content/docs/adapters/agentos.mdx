@@ -155,7 +155,17 @@ VMs live only as long as your Node process and the provider instance. `list()`, 
 | `stop` / `pause` / `setTimeout`                  | unsupported | VMs end with the process or `destroy()`             |
 | `gpu` / `region` / `secretsVault` / `metrics`    | unsupported |                                                     |
 
-Flags: `exitCodeNative: true`, `perCommandEnvCwd: true`, `preservesDiskOnStop: false`, `preservesMemoryOnPause: false`, `previewModel: "none"`.
+Flags: `exitCodeNative: true`, `perCommandEnvCwd: true`, `preservesDiskOnStop: false`, `preservesMemoryOnPause: false`, `previewModel: "none"`, `idempotency: "exact"`.
+
+### Create contract
+
+- **Idempotency is `exact`.** VMs live in the provider instance's own registry, and a create is recorded under its idempotency key as soon as it starts. A retry with the same key gets the same VM, even when it races the first attempt or the create was named. A failed `AgentOs.create()` disposes its VM before rejecting, so a retry never leaves one behind. Keys don't outlive the provider instance, and neither do VMs.
+- **Only disk is mapped.** `resources.diskMB` is `approximate`: it becomes the runtime's `maxFilesystemBytes` cap, not a provisioned disk. agentOS has no VM sizes, so `vcpus`, `memoryMB`, `shmMB` and `gpu`/`gpuCount` are `rejected`. Tune runtime caps (`cpuCount`, WASM memory, V8 heap) with the `limits` option instead.
+- **No TTL or idle policy.** `lifecycle.idleTimeoutMs` and `lifecycle.maxAgeMs` (and the deprecated `ttlMs`) are `rejected`. VMs end with `destroy()`, `client.dispose()` or the process.
+- **Limits.** `maxPorts` is `0`: guest servers stay VM-local, so any `spec.ports` throws `Validation`. Metadata is held in memory with no cap.
+- **Sizes.** None are declared. `spec.size` expands through the default ladder, which sets `vcpus` and `memoryMB`, so every preset throws `Validation`. Use `resources.diskMB` alone.
+
+No field is `ignored`, so `strictSpec` changes nothing here.
 
 ### How the spec maps
 

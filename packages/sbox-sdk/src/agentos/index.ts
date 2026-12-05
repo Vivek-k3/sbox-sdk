@@ -140,9 +140,11 @@ const AGENTOS_FLAGS: CapabilityFlags = {
   previewModel: "none",
   resumeChangesId: false,
   templateSources: [],
-  // The VM lives in this process: a retry finds the earlier VM by key, but
-  // the key is recorded only after boot, so a racing retry can boot a twin.
-  idempotency: "best-effort",
+  // VMs live in this provider's in-process registry and creates are tracked
+  // by idempotency key from the moment they start, so a retry (even one
+  // racing the first attempt) gets the same VM. A failed AgentOs.create()
+  // tears its own VM down before rejecting, so there is nothing to orphan.
+  idempotency: "exact",
   // Guest servers stay VM-local; create() rejects spec.ports.
   limits: { maxPorts: 0 },
   specSupport: {
@@ -811,9 +813,13 @@ function startProcess(
   const self = {
     [Symbol.asyncIterator]: () => q.iterator(),
     async closeStdin() {
-      const p = Number(await ready);
-      if (!settled) {
-        await vm.process.closeStdin(p);
+      try {
+        const p = Number(await ready);
+        if (!settled) {
+          await vm.process.closeStdin(p);
+        }
+      } catch (error) {
+        throw wrap(error);
       }
     },
     async kill(signal?: string) {
@@ -822,7 +828,11 @@ function startProcess(
     pid: ready,
     ready,
     async writeStdin(data: Uint8Array) {
-      await vm.process.writeStdin(Number(await ready), data);
+      try {
+        await vm.process.writeStdin(Number(await ready), data);
+      } catch (error) {
+        throw wrap(error);
+      }
     },
   };
 
@@ -847,7 +857,8 @@ function startProcess(
       await new Promise((res) => setTimeout(res, 0));
       if (exit.outcome === "timed_out") {
         finish({
-          error: new SandboxError("Timeout", `command '${cmd}' timed out`, {
+          // The command text stays out of the message: it may carry secrets.
+          error: new SandboxError("Timeout", "command timed out", {
             provider: PROVIDER,
             timedOut: true,
           }),
@@ -898,6 +909,8 @@ export function agentos(
   const pendingByName = new Map<string, Promise<VmEntry>>();
   /** Idempotency key → VM id, so a retried create reuses the first VM. */
   const byKey = new Map<string, string>();
+  /** In-flight creates by idempotency key, so a racing retry joins the first. */
+  const pendingByKey = new Map<string, Promise<VmEntry>>();
   const snapshotMaxBytes = opts.snapshotMaxBytes ?? DEFAULT_SNAPSHOT_MAX_BYTES;
 
   const findByName = (name: string): VmEntry | undefined => {
@@ -1066,14 +1079,21 @@ export function agentos(
         return {
           id: `pty-${++ptyCounter}-${shellId}`,
           async kill() {
-            if (!entry.disposed) {
+            if (entry.disposed) {
+              return;
+            }
+            try {
               vm.terminal.close(shellId);
+            } catch (error) {
+              // Already closed: its exit is (or will be) on wait().
+              if (wrap(error).code !== "NotFound") {
+                throw wrap(error);
+              }
             }
           },
           output: { [Symbol.asyncIterator]: () => out.iterator() },
           async resize(cols: number, rows: number) {
-            alive();
-            vm.terminal.resize(shellId, cols, rows);
+            await call(async () => vm.terminal.resize(shellId, cols, rows));
           },
           wait: () => exited,
           async write(data: Uint8Array) {
@@ -1367,6 +1387,21 @@ export function agentos(
       if (spec.fromSnapshot) {
         snapshotData(spec.fromSnapshot);
       }
+      // The key is checked before the name: a retry of a named create must
+      // get its own VM back, not a Conflict with it.
+      const key = ctx.idempotencyKey;
+      if (key) {
+        const prior = byKey.get(key);
+        const reused = prior ? entries.get(prior) : undefined;
+        if (reused && !reused.disposed) {
+          return makeHandle(reused);
+        }
+        byKey.delete(key);
+        const pending = pendingByKey.get(key);
+        if (pending) {
+          return makeHandle(await pending);
+        }
+      }
       if (
         spec.name &&
         (findByName(spec.name) || pendingByName.has(spec.name))
@@ -1377,21 +1412,20 @@ export function agentos(
           { provider: PROVIDER }
         );
       }
-      const key = ctx.idempotencyKey;
-      if (key) {
-        const prior = byKey.get(key);
-        const reused = prior ? entries.get(prior) : undefined;
-        if (reused && !reused.disposed) {
-          return makeHandle(reused);
-        }
+      const started = spec.name
+        ? getOrCreateEntry({ ...spec, name: spec.name })
+        : createEntry(spec);
+      if (!key) {
+        return makeHandle(await started);
       }
-      const entry = spec.name
-        ? await getOrCreateEntry({ ...spec, name: spec.name })
-        : await createEntry(spec);
-      if (key) {
-        byKey.set(key, entry.id);
-      }
-      return makeHandle(entry);
+      const tracked = started
+        .then((entry) => {
+          byKey.set(key, entry.id);
+          return entry;
+        })
+        .finally(() => pendingByKey.delete(key));
+      pendingByKey.set(key, tracked);
+      return makeHandle(await tracked);
     },
     async dispose() {
       const all = [...entries.values()];

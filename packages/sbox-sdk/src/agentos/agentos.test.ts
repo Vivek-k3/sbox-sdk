@@ -868,6 +868,49 @@ describe("agentos provider", () => {
     await p.dispose!();
   });
 
+  it("returns the named VM to a create retried with its key, not a Conflict", async () => {
+    const p = agentos();
+    const a = await p.create({ name: "box" }, ctx({ idempotencyKey: "k2" }));
+    const b = await p.create(
+      { name: "box" },
+      ctx({ attempt: 2, idempotencyKey: "k2" })
+    );
+    expect(b.id).toBe(a.id);
+    // A different key for the same name is still a conflict.
+    await expect(
+      p.create({ name: "box" }, ctx({ idempotencyKey: "k3" }))
+    ).rejects.toMatchObject({ code: "Conflict" });
+    expect(callsOf("AgentOs.create")).toHaveLength(1);
+    await p.dispose!();
+  });
+
+  it("boots one VM for concurrent creates with the same key", async () => {
+    const p = agentos();
+    const [a, b, c] = await Promise.all([
+      p.create({}, ctx({ idempotencyKey: "race" })),
+      p.create({}, ctx({ idempotencyKey: "race" })),
+      p.create({ name: "named" }, ctx({ idempotencyKey: "race-named" })),
+    ]);
+    expect(b.id).toBe(a.id);
+    expect(c.id).not.toBe(a.id);
+    expect(callsOf("AgentOs.create")).toHaveLength(2);
+    await p.dispose!();
+  });
+
+  it("boots a fresh VM for a key whose first create failed or was destroyed", async () => {
+    state.failCreates = [0];
+    const p = agentos();
+    await expect(
+      p.create({}, ctx({ idempotencyKey: "k4" }))
+    ).rejects.toBeInstanceOf(SandboxError);
+    const a = await p.create({}, ctx({ attempt: 2, idempotencyKey: "k4" }));
+    await a.destroy(ctx());
+    const b = await p.create({}, ctx({ idempotencyKey: "k4" }));
+    expect(b.id).not.toBe(a.id);
+    expect(callsOf("AgentOs.create")).toHaveLength(3);
+    await p.dispose!();
+  });
+
   it("converges concurrent getOrCreate calls and rejects duplicate names", async () => {
     const p = agentos();
     const [a, b] = await Promise.all([
