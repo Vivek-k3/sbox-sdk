@@ -26,6 +26,7 @@ import type {
   TemplatesAPI,
   VolumesAPI,
 } from "./internal/types.js";
+import type { MARITIME_CAPS } from "./maritime/index.js";
 import type { MemoryCaps } from "./memory/index.js";
 import type { MODAL_CAPS } from "./modal/index.js";
 import type { RAILWAY_CAPS } from "./railway/index.js";
@@ -113,6 +114,16 @@ export function _providerTypeChecks(): void {
   expectTypeOf<SB<typeof UPSTASH_BOX_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
   expectTypeOf<
     Client<typeof UPSTASH_BOX_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
+
+  expectTypeOf<SB<typeof MARITIME_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof MARITIME_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof MARITIME_CAPS>["code"]>().toEqualTypeOf<CodeAPI>();
+  expectTypeOf<
+    Client<typeof MARITIME_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
+  expectTypeOf<
+    Client<typeof MARITIME_CAPS>["volumes"]
   >().toEqualTypeOf<undefined>();
 
   // The in-memory reference implements everything except the code interpreter.

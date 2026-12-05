@@ -40,7 +40,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
-   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Maritime → `maritime-sdk`, Upstash Box → `@upstash/box`, Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
@@ -167,3 +167,12 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+### Maritime short-lived VMs
+
+`maritime()` from `sbox-sdk/maritime` drives Maritime short-lived VMs (`MARITIME_API_KEY`,
+optional `MARITIME_API_URL`). Idle timeout is whole minutes 1-60 and max age whole minutes
+5-1440; `onIdle` is `"pause"` or `"destroy"`. Exec is polled, so streaming is emulated;
+stdin and PTY are unsupported. Python code contexts need `template: "code-interpreter"`.
+Snapshots capture disk and memory. Region, volumes, secrets, GPUs, CIDR/deny egress rules
+and credential injection are rejected.

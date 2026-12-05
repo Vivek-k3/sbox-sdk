@@ -623,6 +623,43 @@
     },
     "name": "upstash-box"
   },
+  "maritime": {
+    "caps": {
+      "background": "native",
+      "codeInterpreter": "native",
+      "egressControl": "native",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "native",
+      "fork": "unsupported",
+      "gpu": "unsupported",
+      "killProcess": "native",
+      "list": "native",
+      "metrics": "native",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "unsupported",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "native",
+      "stdin": "unsupported",
+      "stop": "unsupported",
+      "streaming": "emulated",
+      "templateBuild": "native",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "previewBrowserAuth": true,
+      "previewModel": "subdomain",
+      "templateSources": ["dockerfile", "image"]
+    },
+    "name": "maritime"
+  },
   "blaxel": {
     "caps": {
       "background": "native",

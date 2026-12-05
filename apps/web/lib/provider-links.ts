@@ -65,6 +65,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://www.freestyle.sh", label: "Website" },
     { href: "https://www.freestyle.sh/docs", label: "Docs" },
   ],
+  maritime: [
+    { href: "https://maritime.sh", label: "Website" },
+    { href: "https://maritime.sh/docs/ephemeral-sandboxes", label: "Docs" },
+    { href: "https://github.com/maritime-sh/maritime-sdk", label: "GitHub" },
+  ],
   modal: [
     { href: "https://modal.com", label: "Website" },
     { href: "https://modal.com/docs", label: "Docs" },

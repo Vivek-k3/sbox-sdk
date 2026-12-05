@@ -50,6 +50,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     tokenId: "MODAL_TOKEN_ID",
     tokenSecret: "MODAL_TOKEN_SECRET",
   },
+  maritime: { apiKey: "MARITIME_API_KEY", baseUrl: "MARITIME_API_URL" },
   morph: { apiKey: "MORPH_API_KEY" },
   northflank: {
     projectId: "NORTHFLANK_PROJECT_ID",
@@ -144,6 +145,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   },
   sprites: { caps: "SPRITES_CAPS", factory: "sprites", pkg: "@fly/sprites" },
   freestyle: { caps: "FREESTYLE_CAPS", factory: "freestyle", pkg: "freestyle" },
+  maritime: { caps: "MARITIME_CAPS", factory: "maritime", pkg: "maritime-sdk" },
   together: {
     caps: "TOGETHER_CAPS",
     factory: "together",
