@@ -150,6 +150,33 @@ const AGENT37_FLAGS: CapabilityFlags = {
   previewBrowserAuth: true, // signed URLs promote to a cookie, WebSockets included
   previewModel: "subdomain",
   templateSources: ["dockerfile", "image"],
+  // No native key: a retry lists instances for the key stored in metadata, so
+  // a retry racing the first create can still make a second instance.
+  idempotency: "best-effort",
+  // Idle timeouts are clamped to 300-86400 s.
+  limits: { minIdleTimeoutMs: 300_000 },
+  // Documented shapes, in vCPU / GB: 2/4, 4/8, 4/16, 4/32 (8/64 on vm and
+  // performance instances). Disk is set separately, so presets leave it out.
+  sizes: {
+    large: { memoryMB: 16 * 1024, vcpus: 4 },
+    medium: { memoryMB: 8 * 1024, vcpus: 4 },
+    small: { memoryMB: 4 * 1024, vcpus: 2 },
+    xlarge: { memoryMB: 32 * 1024, vcpus: 4 },
+  },
+  specSupport: {
+    // Whole GB, minimum 2 GB.
+    diskMB: "approximate",
+    gpu: "rejected",
+    // Maps to auto-sleep (never a stop), clamped to 300-86400 s;
+    // onIdle "destroy" adds a 1 h auto-delete.
+    idleTimeoutMs: "approximate",
+    // No wall-clock lifetime.
+    maxAgeMs: "rejected",
+    // Rounded up to the next documented shape.
+    memoryMB: "approximate",
+    shmMB: "ignored",
+    vcpus: "approximate",
+  },
 };
 
 const P = "agent37";
