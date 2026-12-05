@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { failing } from "../testing/index.js";
 import { createSandboxClient } from "./client.js";
 import { SandboxError } from "./errors.js";
+import { telemetryContextFromSpec } from "./telemetry.js";
 
 function fakeFetch(bodies: unknown[]): typeof fetch {
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -100,6 +101,103 @@ describe("telemetry", () => {
         (event) => event.properties.$process_person_profile === false
       )
     ).toBe(true);
+  });
+
+  it("adds raw durations and the non-secret create shape to sandbox events", async () => {
+    const bodies: unknown[] = [];
+    const client = createSandboxClient({
+      fetch: fakeFetch(bodies),
+      telemetry: {
+        distinctId: "anon-test",
+        enabled: true,
+        flushAt: 1,
+        projectKey: "phc_test",
+      },
+    });
+
+    const sandbox = await client.create({
+      env: { SECRET_TOKEN: "super-secret-value" },
+      lifecycle: { idleTimeoutMs: 120_000, onIdle: "stop" },
+      metadata: { project: "acme-internal" },
+      name: "my-private-sandbox",
+      ports: [3000, 8080],
+      region: "us-west",
+      resources: { gpu: "a100", memoryMB: 9999 },
+      size: "medium",
+    });
+    const result = await sandbox.commands.run("echo hi");
+    expect(result.durationMs).toBeGreaterThanOrEqual(0);
+    await sandbox.destroy();
+    await client.dispose();
+
+    const events = eventsFrom(bodies);
+    const find = (name: string) =>
+      events.find((event) => event.event === name)?.properties;
+    const shape = {
+      disk_mb: 20_480,
+      has_env: true,
+      has_gpu: true,
+      idle_timeout_ms: 120_000,
+      memory_mb: 9999,
+      on_idle: "stop",
+      port_count: 2,
+      region: "us-west",
+      size: "medium",
+      vcpus: 2,
+    };
+    expect(find("sbox_sdk_sandbox_create")).toMatchObject({
+      ...shape,
+      ok: true,
+    });
+    expect(find("sbox_sdk_command_run")).toMatchObject({ ...shape, ok: true });
+    expect(find("sbox_sdk_sandbox_destroy")).toMatchObject(shape);
+    for (const name of [
+      "sbox_sdk_sandbox_create",
+      "sbox_sdk_command_run",
+      "sbox_sdk_sandbox_destroy",
+    ]) {
+      expect(find(name)?.duration_ms).toEqual(expect.any(Number));
+    }
+    expect(find("sbox_sdk_command_run")?.duration_ms).toBe(result.durationMs);
+
+    const serialized = JSON.stringify(bodies);
+    for (const secret of [
+      "super-secret-value",
+      "SECRET_TOKEN",
+      "acme-internal",
+      "my-private-sandbox",
+      "acme-private-image",
+      "a100",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("records only the kind of template, never its id", () => {
+    expect(telemetryContextFromSpec({ template: "acme-image" })).toEqual({
+      has_env: false,
+      has_gpu: false,
+      has_network_policy: false,
+      has_secrets: false,
+      has_volumes: false,
+      template_kind: "id",
+    });
+    expect(
+      telemetryContextFromSpec({
+        template: { source: { dockerfile: "FROM alpine" } },
+      }).template_kind
+    ).toBe("inline");
+    expect(
+      telemetryContextFromSpec({ fromSnapshot: "snap-private" }).template_kind
+    ).toBe("snapshot");
+    expect(
+      JSON.stringify(
+        telemetryContextFromSpec({
+          fromSnapshot: "snap-private",
+          template: "acme-image",
+        })
+      )
+    ).not.toMatch(/acme-image|snap-private/);
   });
 
   it("captures by default with the bundled project key", async () => {

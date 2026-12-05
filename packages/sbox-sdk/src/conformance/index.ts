@@ -299,6 +299,10 @@ export async function runConformance(
     const r = await s.commands.run("echo hi");
     assert(r.exitCode === 0, `exit 0 (got ${r.exitCode})`);
     assert(
+      typeof r.durationMs === "number" && r.durationMs >= 0,
+      `durationMs >= 0 (got ${r.durationMs})`
+    );
+    assert(
       r.stdout.trim() === "hi",
       `stdout 'hi' (got ${JSON.stringify(r.stdout)})`
     );
