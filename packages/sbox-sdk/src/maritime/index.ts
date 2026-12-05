@@ -134,17 +134,19 @@ export function mapMaritimeError(error: unknown): SandboxError | undefined {
     ].includes(code)
   )
     return new SandboxError("Conflict", message, init);
-  if (
-    status === 408 ||
-    status === 504 ||
-    code === "command_timeout" ||
-    (error instanceof Error && /timeout|timed out/i.test(error.message))
-  )
+  if (status === 408 || status === 504 || code === "command_timeout")
     return new SandboxError("Timeout", message, init);
   if (status === 400 || status === 422 || code === "file_too_large")
     return new SandboxError("Validation", message, init);
   if (status === 501 || code === "not_supported")
     return new SandboxError("NotSupported", message, init);
+  if (
+    status === undefined &&
+    !code &&
+    error instanceof Error &&
+    /timeout|timed out/i.test(error.message)
+  )
+    return new SandboxError("Timeout", message, init);
   return undefined;
 }
 
@@ -547,7 +549,7 @@ export const maritime = defineProvider<
               cleanupFailures.push(wrap(cleanup));
             }
           }
-          events.fail(wrap(error));
+          if (!cancelled) events.fail(wrap(error));
         } finally {
           done = true;
           detach();

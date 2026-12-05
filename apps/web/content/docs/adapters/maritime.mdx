@@ -115,3 +115,11 @@ Builds stay in the user's account. A public `source.image` is converted to a Doc
 Context uploads, private registry authentication, snapshot template builds and separate template env/workdir/user options are rejected. Put these settings directly into a context-free Dockerfile. `startCmd` and `readyCmd` are passed natively. Template size is fixed by Maritime. Reusing a taken name with different content returns a conflict; force build does not delete an existing template. Aborting the local wait leaves an already submitted remote build running.
 
 The offline suite runs the published SDK against a MiniShell-backed fake transport. Live VM creation, account quotas, VM memory restoration, browser preview upgrades, file watch delivery and actual template builds need account credentials and remain unverified against Maritime.
+
+For a separate, explicitly paid template build/boot/delete check, set `MARITIME_API_KEY`, `SBOX_LIVE=maritime` and `MARITIME_LIVE_TEMPLATES=1`, then run from `packages/sbox-sdk`:
+
+```bash
+pnpm exec vitest run -c src/maritime/vitest.templates.config.mjs
+```
+
+This check deletes its test VM and template in cleanup. The ordinary live conformance config does not build a template. No template check runs without all three environment gates.

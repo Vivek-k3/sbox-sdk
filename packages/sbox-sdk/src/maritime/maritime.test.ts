@@ -2,6 +2,7 @@ import type {
   Command,
   CodeExecution,
   FileWatchEvent,
+  NetworkPolicy,
   CreateEphemeralSandboxParams,
   FileEntry,
   SandboxData,
@@ -54,6 +55,7 @@ vi.mock("maritime-sdk", async (importOriginal) => {
 
 interface RecordVm {
   data: SandboxData;
+  expiresAt: string | null;
   mem: DriverHandle;
   commands: Map<string, { data: Command; process: DriverExec }>;
 }
@@ -103,6 +105,19 @@ function num(value: unknown, fallback: number): number {
   if (value === undefined) return fallback;
   if (typeof value !== "number") throw new Error("expected number");
   return value;
+}
+
+function network(value: unknown): NetworkPolicy {
+  const policy = object(value);
+  if (policy.egress === "all" || policy.egress === "none")
+    return { egress: policy.egress };
+  if (
+    policy.egress === "allowlist" &&
+    Array.isArray(policy.hosts) &&
+    policy.hosts.every((host): host is string => typeof host === "string")
+  )
+    return { egress: "allowlist", hosts: policy.hosts };
+  throw new Error("invalid native network policy");
 }
 
 const offlineFetch: typeof fetch = async (input, init) => {
@@ -162,8 +177,11 @@ const offlineFetch: typeof fetch = async (input, init) => {
         endedReason: null,
         pausedReason: null,
       };
-      state.vms.set(id, { data, mem, commands: new Map() });
-      return json({ ...data, expiresAt: null, endsWhenIdleSeconds: 300 }, 201);
+      const expiresAt = new Date(
+        Date.now() + num(b.timeLimitMinutes, 1440) * 60_000
+      ).toISOString();
+      state.vms.set(id, { data, expiresAt, mem, commands: new Map() });
+      return json({ ...data, expiresAt, endsWhenIdleSeconds: 300 }, 201);
     }
     // One entry per page exercises the adapter's cursor traversal.
     const offset = Number(url.searchParams.get("cursor") ?? "0");
@@ -171,9 +189,11 @@ const offlineFetch: typeof fetch = async (input, init) => {
       (v) => v.data.state !== "ended"
     );
     return json({
-      sandboxes: live
-        .slice(offset, offset + 1)
-        .map((v) => ({ ...v.data, expiresAt: null, endsWhenIdleSeconds: 300 })),
+      sandboxes: live.slice(offset, offset + 1).map((v) => ({
+        ...v.data,
+        expiresAt: v.expiresAt,
+        endsWhenIdleSeconds: 300,
+      })),
       nextCursor: offset + 1 < live.length ? String(offset + 1) : null,
     });
   }
@@ -182,9 +202,27 @@ const offlineFetch: typeof fetch = async (input, init) => {
     if (!vm) return failure("sandbox_not_found");
     if (method === "DELETE") {
       vm.data.state = "ended";
+      vm.expiresAt = null;
       await vm.mem.destroy(ctx);
-    }
-    return json({ ...vm.data, expiresAt: null, endsWhenIdleSeconds: 300 });
+    } else if (method === "POST") {
+      if (b.timeLimitMinutes !== undefined && b.lifetimeMinutes !== undefined)
+        return failure("invalid_request", 400);
+      // The native API accepts omission, defaulting to 1440 minutes.
+      const minutes = b.timeLimitMinutes ?? b.lifetimeMinutes ?? 1440;
+      if (
+        typeof minutes !== "number" ||
+        !Number.isInteger(minutes) ||
+        minutes < 5 ||
+        minutes > 1440
+      )
+        return failure("invalid_request", 400);
+      vm.expiresAt = new Date(Date.now() + minutes * 60_000).toISOString();
+    } else return failure("invalid_request", 405);
+    return json({
+      ...vm.data,
+      expiresAt: vm.expiresAt,
+      endsWhenIdleSeconds: 300,
+    });
   }
   if (pathname === "/v1/templates") {
     if (method === "POST") {
@@ -239,7 +277,7 @@ const offlineFetch: typeof fetch = async (input, init) => {
     switch (segments[4]) {
       case undefined:
         if (method === "PATCH" && b.network)
-          vm.data.network = { egress: "none" };
+          vm.data.network = network(b.network);
         return json(vm.data);
       case "info":
         return json({
@@ -814,6 +852,74 @@ describe("Maritime", () => {
     await expect(
       maritime({ timeLimitMinutes: 4 }).create({}, ctx)
     ).rejects.toMatchObject({ code: "Validation" });
+    await h.destroy(ctx);
+  });
+  it("keeps validation statuses ahead of timeout message fallbacks", () => {
+    expect(
+      mapMaritimeError(
+        Object.assign(new Error("timeoutSeconds must be at least 1"), {
+          status: 422,
+        })
+      )
+    ).toMatchObject({ code: "Validation", timedOut: false });
+    expect(
+      mapMaritimeError(
+        Object.assign(new Error("deadline expired"), {
+          status: 400,
+          code: "command_timeout",
+        })
+      )
+    ).toMatchObject({ code: "Timeout" });
+  });
+  it("preserves the timeout for a reader that starts after late process cleanup", async () => {
+    const h = await maritime({}).create({}, ctx);
+    state.startupDelay = 50;
+    const execution = h.exec("sleep 30", { timeoutMs: 10 }, ctx);
+    await pause(100);
+    await expect(execution.pid).rejects.toMatchObject({
+      code: "Timeout",
+      aborted: false,
+    });
+    await expect(async () => {
+      for await (const _ of execution) {
+        /* consume */
+      }
+    }).rejects.toMatchObject({ code: "Timeout", aborted: false });
+    await h.destroy(ctx);
+  });
+  it("validates native timeout extension and updates its deadline", async () => {
+    const h = await maritime({ timeLimitMinutes: 30 }).create({}, ctx);
+    const before = state.vms.get(h.id)?.expiresAt;
+    await h.setTimeout?.(600_000, ctx);
+    const after = state.vms.get(h.id)?.expiresAt;
+    expect(
+      before && after && Date.parse(before) - Date.parse(after)
+    ).toBeGreaterThan(19 * 60_000);
+    const { Maritime } = await import("maritime-sdk");
+    const api = new Maritime({ apiKey: "mk_offline" });
+    await expect(
+      api.ephemeral.extendEphemeral(h.id, { timeLimitMinutes: 4 })
+    ).rejects.toBeDefined();
+    // Omitting the field is valid upstream and selects its default.
+    expect(
+      (await api.ephemeral.extendEphemeral(h.id, {})).expiresAt
+    ).not.toBeNull();
+    await h.destroy(ctx);
+  });
+  it("distinguishes every native egress mode and allow-list hosts", async () => {
+    const h = await maritime({}).create({}, ctx);
+    await h.setEgressPolicy?.(
+      { mode: "allow-list", domains: ["example.com"] },
+      ctx
+    );
+    expect(state.vms.get(h.id)?.data.network).toEqual({
+      egress: "allowlist",
+      hosts: ["example.com"],
+    });
+    await h.setEgressPolicy?.({ mode: "block-all" }, ctx);
+    expect(state.vms.get(h.id)?.data.network).toEqual({ egress: "none" });
+    await h.setEgressPolicy?.({ mode: "allow-all" }, ctx);
+    expect(state.vms.get(h.id)?.data.network).toEqual({ egress: "all" });
     await h.destroy(ctx);
   });
 });
