@@ -71,6 +71,14 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://www.freestyle.sh", label: "Website" },
     { href: "https://www.freestyle.sh/docs", label: "Docs" },
   ],
+  instabox: [
+    { href: "https://instabox.sh", label: "Website" },
+    { href: "https://instabox.sh/docs/start.md", label: "Docs" },
+    {
+      href: "https://www.npmjs.com/package/@insforge/instabox-sdk",
+      label: "SDK",
+    },
+  ],
   modal: [
     { href: "https://modal.com", label: "Website" },
     { href: "https://modal.com/docs", label: "Docs" },

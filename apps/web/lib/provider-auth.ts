@@ -296,6 +296,25 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  instabox: {
+    notes:
+      "Uses X-API-Key. SDK falls back to INSTABOX_API_KEY and INSTABOX_API_URL. verify lists machines and requires machines:read. Vault delivery is enabled by the SDK unless vault:false is passed.",
+    summary: "An Instabox API key, scoped to the operations you use.",
+    vars: [
+      {
+        description: "Instabox scoped API key.",
+        env: "INSTABOX_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.instabox.sh.",
+        env: "INSTABOX_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+    ],
+  },
   memory: {
     summary: "No credentials — runs in-process.",
     vars: [],
