@@ -176,6 +176,9 @@ importers:
       '@blaxel/core':
         specifier: ^0.3.40
         version: 0.3.40(@cfworker/json-schema@4.1.1)(@hey-api/openapi-ts@0.99.0(typescript@5.9.2))(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+      '@boatdev/sdk':
+        specifier: ^1.14.1
+        version: 1.14.1
       '@cloudflare/sandbox':
         specifier: ^0.12.14
         version: 0.12.14(@openai/agents@0.12.0(@aws-sdk/credential-provider-node@3.972.98)(@cfworker/json-schema@4.1.1)(@smithy/signature-v4@5.7.5)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.4.3))(@xterm/xterm@5.5.0)
@@ -553,6 +556,9 @@ packages:
   '@blaxel/core@0.3.40':
     resolution: {integrity: sha512-JJtyijO0HNTrZK9Dud/kA9PfoFWxQrf7aZMm9/BPzwJDObx6x04zCEICVw3H9C8GNoYGV48rRWyX0WoRANcRxA==}
     engines: {node: '>=18'}
+
+  '@boatdev/sdk@1.14.1':
+    resolution: {integrity: sha512-R2ntj3exjWcmlRH5lNcDyl0PTSFtV0rAarydEABh4/4fJQBeXby3offwjAkpdikBAyuSODWDhY5hGYtsQW12lg==}
 
   '@bufbuild/protobuf@2.17.0':
     resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
@@ -7365,6 +7371,8 @@ snapshots:
       - react-native-b4a
       - supports-color
       - utf-8-validate
+
+  '@boatdev/sdk@1.14.1': {}
 
   '@bufbuild/protobuf@2.17.0': {}
 

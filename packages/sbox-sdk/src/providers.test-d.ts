@@ -9,6 +9,7 @@ import { expectTypeOf } from "vitest";
 import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
 import type { BLAXEL_CAPS } from "./blaxel/index.js";
+import type { BOAT_CAPS } from "./boat/index.js";
 import type { CLOUDFLARE_CAPS } from "./cloudflare/index.js";
 import type { DAYTONA_CAPS } from "./daytona/index.js";
 import type { DOCKER_CAPS } from "./docker/index.js";
@@ -48,6 +49,11 @@ type Client<C> = C extends import("./internal/capabilities.js").CapabilityMap
   : never;
 
 export function _providerTypeChecks(): void {
+  expectTypeOf<SB<typeof BOAT_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof BOAT_CAPS>["ssh"]>().toEqualTypeOf<SshAPI>();
+  expectTypeOf<
+    Client<typeof BOAT_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
   // Borat's targets: templates + PTY + previews
   expectTypeOf<
     Client<typeof DOCKER_CAPS>["templates"]

@@ -29,6 +29,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://docs.blaxel.ai", label: "Docs" },
     { href: "https://github.com/blaxel-ai/sdk-typescript", label: "GitHub" },
   ],
+  boat: [
+    { href: "https://boat.dev", label: "Website" },
+    { href: "https://docs.boat.dev", label: "Docs" },
+    { href: "https://www.npmjs.com/package/@boatdev/sdk", label: "SDK" },
+  ],
   cloudflare: [
     { href: "https://www.cloudflare.com", label: "Website" },
     { href: "https://developers.cloudflare.com/containers/", label: "Docs" },
