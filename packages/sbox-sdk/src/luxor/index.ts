@@ -390,7 +390,8 @@ function execute(
   session: Session,
   cmd: string,
   opts: ExecOptions,
-  ctx: CallContext
+  ctx: CallContext,
+  keepStdin: boolean
 ): DriverExec & { native: ProcessRunHandle } {
   if (opts.user !== undefined) throw unsupported("exec.user");
   const signal =
@@ -406,6 +407,14 @@ function execute(
   });
   const queue = new AsyncQueue<OutputEvent>();
   const stdin = native.stdin.getWriter();
+  let wroteStdin = false;
+  // The guest waits for EOF on an open stdin, so a run() of `cat` or `read`
+  // would hang. Like the SDK's own exec(), close it unless the caller writes
+  // in the same tick; spawn() keeps it open for interactive use.
+  if (!keepStdin)
+    setTimeout(() => {
+      if (!wroteStdin) void stdin.close().catch(() => {});
+    }, 0);
   async function pump(
     stream: ReadableStream<Uint8Array>,
     type: "stdout" | "stderr"
@@ -459,7 +468,10 @@ function execute(
     pid,
     [Symbol.asyncIterator]: () => queue.iterator(),
     kill: (sig) => (sig ? native.signal(sig) : native.kill()),
-    writeStdin: (data) => stdin.write(data),
+    writeStdin: (data) => {
+      wroteStdin = true;
+      return stdin.write(data);
+    },
     closeStdin: () => stdin.close(),
   };
 }
@@ -474,9 +486,9 @@ function handle(session: Session, client: LuxorSandbox): DriverHandle<Session> {
       return info(session);
     },
     destroy: () => session.close(),
-    exec: (cmd, opts, ctx) => execute(session, cmd, opts, ctx),
+    exec: (cmd, opts, ctx) => execute(session, cmd, opts, ctx, false),
     spawn: async (cmd, opts, ctx) => {
-      const exec = execute(session, cmd, opts, ctx);
+      const exec = execute(session, cmd, opts, ctx, true);
       const id = await exec.pid;
       const process = { ...exec, id };
       processes.set(id, process);
@@ -627,6 +639,20 @@ export function luxor(
     capabilities: LUXOR_CAPS,
     flags: {
       exitCodeNative: true,
+      // Luxor has no server-side idempotency token or unique-name guarantee.
+      // A retry lists sessions by the key's `sbox-idem-` tag before creating
+      // (and one provider instance shares an in-flight create), so a retry
+      // racing the first attempt from another process can still make a twin.
+      idempotency: "best-effort",
+      // No fixed size tiers (vcpus and memory are free-form), so `sizes` keeps
+      // the default ladder. The server caps on tags and exposed ports are not
+      // published in the SDK, so no `limits` are declared.
+      specSupport: {
+        diskMB: "approximate", // rounded up to a whole GiB
+        gpu: "rejected",
+        idleTimeoutMs: "rejected", // sessions never auto-pause on idle
+        shmMB: "rejected",
+      },
       perCommandEnvCwd: true,
       preservesDiskOnStop: true,
       preservesMemoryOnPause: true,
@@ -652,6 +678,14 @@ export function luxor(
           if (existing) {
             if (existing.state === "CREATING" || existing.state === "RESUMING")
               await existing.waitReady(undefined, ctx.signal);
+            // The first attempt may have died before exposing its ports.
+            if (spec.ports?.length) {
+              const open = new Set(
+                (await existing.listExposedPorts()).map((p) => p.port)
+              );
+              for (const port of spec.ports)
+                if (!open.has(port)) await existing.exposePort(port);
+            }
             return handle(existing, c);
           }
         }
@@ -745,7 +779,16 @@ export function luxor(
           sizeBytes,
           workspaceId: options.workspaceId,
         });
-        return volumeInfo(await c.waitVolumeReady(v.id, undefined, ctx.signal));
+        try {
+          return volumeInfo(
+            await c.waitVolumeReady(v.id, undefined, ctx.signal)
+          );
+        } catch (err) {
+          // The caller never sees the id, so a volume that did not become
+          // ready would otherwise be orphaned.
+          await c.deleteVolume(v.id).catch(() => {});
+          throw err;
+        }
       },
       async get(idOrName) {
         const c = await client();
@@ -809,31 +852,41 @@ export function luxor(
           tags: [`sbox-cache-${spec.cacheKey}`],
           workspaceId: options.workspaceId,
         });
-        const build = await c.buildTemplate(t.id, {
-          onEvent: (e) => {
-            if (e.type === "log")
-              opts.onEvent({
-                line: e.data,
-                stream: e.stream === "system" ? undefined : e.stream,
-                type: "log",
-              });
-            else
-              opts.onEvent({
-                message: e.message,
-                status: e.state === "failed" ? "failed" : "building",
-                type: "status",
-              });
-          },
-          signal: opts.signal ?? ctx.signal,
-          waitForCompletion: true,
-        });
-        const ref = templateRef({ ...t, latestBuild: build });
-        if (!ref)
-          throw new SandboxError(
-            "Provider",
-            build.error || "Luxor template build did not produce a ready image",
-            { provider: PROVIDER }
-          );
+        let ref: TemplateRef;
+        try {
+          const build = await c.buildTemplate(t.id, {
+            onEvent: (e) => {
+              if (e.type === "log")
+                opts.onEvent({
+                  line: e.data,
+                  stream: e.stream === "system" ? undefined : e.stream,
+                  type: "log",
+                });
+              else
+                opts.onEvent({
+                  message: e.message,
+                  status: e.state === "failed" ? "failed" : "building",
+                  type: "status",
+                });
+            },
+            signal: opts.signal ?? ctx.signal,
+            waitForCompletion: true,
+          });
+          const built = templateRef({ ...t, latestBuild: build });
+          if (!built)
+            throw new SandboxError(
+              "Provider",
+              build.error ||
+                "Luxor template build did not produce a ready image",
+              { provider: PROVIDER }
+            );
+          ref = built;
+        } catch (err) {
+          // Template names are unique, so a record left behind by a failed or
+          // aborted build would make every rebuild of the same spec conflict.
+          await c.deleteTemplate(t.id).catch(() => {});
+          throw err;
+        }
         opts.onEvent({ status: "ready", type: "status" });
         return ref;
       },

@@ -654,8 +654,17 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {},
       "previewBrowserAuth": false,
       "previewModel": "subdomain",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "shmMB": "rejected"
+      },
       "templateSources": ["image", "snapshot"]
     },
     "name": "luxor"

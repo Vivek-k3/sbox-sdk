@@ -46,6 +46,8 @@ let lastNative: ProcessRunHandle | undefined;
 let timedOut = false;
 let splitUtf8 = false;
 let createFailure: "ready" | "runtime" | undefined;
+let buildFailure = false;
+let volumeFailure = false;
 const enc = new TextEncoder();
 const record = (method: string, args?: unknown) => calls.push({ args, method });
 
@@ -131,7 +133,10 @@ function processHandle(
     stderr: err,
     stdin: new WritableStream<Uint8Array>({
       write: (d) => exec.writeStdin?.(d),
-      close: () => exec.closeStdin?.(),
+      close: () => {
+        record("stdin.close");
+        return exec.closeStdin?.();
+      },
     }),
     kill: async () => {
       record("kill");
@@ -390,8 +395,10 @@ vi.mock("@luxorai/sandbox", async (importOriginal) => {
       volumes.set(v.id, v);
       return v;
     };
-    waitVolumeReady: LuxorSandbox["waitVolumeReady"] = async (id) =>
-      volumes.get(id)!;
+    waitVolumeReady: LuxorSandbox["waitVolumeReady"] = async (id) => {
+      if (volumeFailure) throw new Error("volume never ready");
+      return volumes.get(id)!;
+    };
     listVolumes: LuxorSandbox["listVolumes"] = async () => [
       ...volumes.values(),
     ];
@@ -424,6 +431,7 @@ vi.mock("@luxorai/sandbox", async (importOriginal) => {
     };
     buildTemplate: LuxorSandbox["buildTemplate"] = async (ref, opts) => {
       const t = templates.get(typeof ref === "string" ? ref : ref.id)!;
+      if (buildFailure) throw new Error("build failed");
       await opts?.onEvent?.({
         data: "building",
         phase: "build",
@@ -452,6 +460,12 @@ vi.mock("@luxorai/sandbox", async (importOriginal) => {
       t.latestBuild = build;
       return build;
     };
+    deleteTemplate: LuxorSandbox["deleteTemplate"] = async (ref) => {
+      const id = typeof ref === "string" ? ref : ref.id;
+      const t = templates.get(id)!;
+      templates.delete(id);
+      return t;
+    };
     listTemplates: LuxorSandbox["listTemplates"] = async () => [
       ...templates.values(),
     ];
@@ -468,6 +482,8 @@ beforeEach(() => {
   timedOut = false;
   splitUtf8 = false;
   createFailure = undefined;
+  buildFailure = false;
+  volumeFailure = false;
 });
 
 describe("Luxor offline conformance", () => {
@@ -699,6 +715,58 @@ describe("SDK behavior and edges", () => {
     const c = await p.create({}, idem);
     expect([b.id, c.id]).toEqual([a.id, a.id]);
     expect(calls.filter((c) => c.method === "create")).toHaveLength(1);
+  });
+  it("re-exposes ports when a retry reuses a session from a dead attempt", async () => {
+    const p = luxor();
+    const idem = { ...ctx, idempotencyKey: "ports-key" };
+    await p.create({}, idem);
+    const reused = await p.create({ ports: [3000, 4000] }, idem);
+    expect(calls.filter((c) => c.method === "create")).toHaveLength(1);
+    expect((await reused.listPorts!(ctx)).map((x) => x.port)).toEqual([
+      3000, 4000,
+    ]);
+  });
+  it("closes stdin for run() unless the caller writes, and keeps it for spawn()", async () => {
+    const h = await luxor().create({}, ctx);
+    const closes = () => calls.filter((c) => c.method === "stdin.close").length;
+    await h.exec("echo hi", {}, ctx).pid;
+    await new Promise((r) => setTimeout(r, 5));
+    expect(closes()).toBe(1);
+    const proc = h.exec("sleep 30", {}, ctx);
+    await proc.writeStdin!(enc.encode("x"));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(closes()).toBe(1);
+    await proc.kill();
+    const bg = await h.spawn!("sleep 30", {}, ctx);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(closes()).toBe(1);
+    await bg.kill();
+  });
+  it("deletes a template record when its build fails so the name can be reused", async () => {
+    const p = luxor();
+    buildFailure = true;
+    const spec = {
+      cacheKey: "k1",
+      name: "tpl",
+      source: { image: "sandbox" },
+    } as const;
+    const opts = { onEvent: () => {} };
+    await expect(p.templates!.build(spec, opts, ctx)).rejects.toThrow(
+      "build failed"
+    );
+    expect(templates.size).toBe(0);
+    buildFailure = false;
+    await expect(p.templates!.build(spec, opts, ctx)).resolves.toMatchObject({
+      cacheKey: "k1",
+    });
+  });
+  it("deletes a volume that never became ready", async () => {
+    const p = luxor();
+    volumeFailure = true;
+    await expect(
+      p.volumes!.create({ name: "v", sizeMB: 1024 }, ctx)
+    ).rejects.toThrow("volume never ready");
+    expect(volumes.size).toBe(0);
   });
   it("verify calls identity only and dispose closes the client", async () => {
     const p = luxor();
