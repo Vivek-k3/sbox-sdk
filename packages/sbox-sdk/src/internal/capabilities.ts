@@ -69,6 +69,13 @@ export interface CapabilityFlags {
   perCommandEnvCwd: boolean;
   /** false => core synthesizes exit code via `; echo __sbox_rc=$?`. */
   exitCodeNative: boolean;
+  /**
+   * true => the core hands buffered stdin (string/bytes; a stream is drained
+   * first) to the adapter's `exec` and `spawn`, which must then accept it,
+   * instead of piping it in via `printf <b64> | base64 -d`. Avoids the
+   * command-line size limit for large inputs. Defaults to false.
+   */
+  stdinNative?: boolean;
   previewModel: PreviewModel;
   /**
    * true when a PRIVATE preview can be opened from a browser, including a
@@ -262,6 +269,7 @@ const ALL_CAPABILITY_NAMES: readonly CapabilityName[] = [
 
 const DEFAULT_FLAGS: ResolvedCapabilityFlags = {
   exitCodeNative: true,
+  stdinNative: false,
   perCommandEnvCwd: true,
   preservesDiskOnStop: false,
   preservesMemoryOnPause: false,

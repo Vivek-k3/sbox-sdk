@@ -120,6 +120,21 @@ describe("cloud: session", () => {
     expect(urls[0]).toBe("https://api.sbox-sdk.dev/v1/session");
   });
 
+  it("never reports native stdin: the wire carries none", async () => {
+    const backend = memory();
+    const gw = single({
+      ...backend,
+      flags: { ...backend.flags, stdinNative: true },
+    });
+    const p = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: gw.fetch });
+    expect(p.flags.stdinNative).toBe(false);
+    const sb = await createSandboxClient({ provider: p }).create();
+    expect((await sb.commands.run("cat", { stdin: "over wire" })).stdout).toBe(
+      "over wire"
+    );
+    await sb.destroy();
+  });
+
   it("forwards `requires` so the gateway routes on it", async () => {
     const gw = gateway();
     await expect(

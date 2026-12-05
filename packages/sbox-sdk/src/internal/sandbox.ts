@@ -382,12 +382,21 @@ export function buildSandbox<Caps extends CapabilityMap, Raw>(
       if (!handle.exposePort) {
         throw new NotSupportedError(name, "ports.expose");
       }
-      const isPrivate = opts?.visibility === "private" || opts?.private;
+      const isPrivate =
+        opts?.visibility === undefined
+          ? opts?.private
+          : opts.visibility === "private";
       if (isPrivate) {
         assertCapability(name, caps, "privatePreview", "ports.expose(private)");
       }
       const preview = await guard(() =>
-        handle.exposePort!(port, { private: !!isPrivate }, mkCtx())
+        handle.exposePort!(
+          port,
+          {
+            private: isPrivate,
+          },
+          mkCtx()
+        )
       );
       return normalizePreview(preview);
     },
