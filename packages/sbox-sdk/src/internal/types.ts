@@ -546,7 +546,7 @@ export interface CodeAPI {
 }
 
 export interface ExposeOptions {
-  /** "public" (default) or "private" (auth required, see `Preview.auth`). */
+  /** Omit for the provider/handle default. "private" requires auth, see `Preview.auth`. */
   visibility?: "public" | "private";
   /** @deprecated use `visibility: "private"`. */
   private?: boolean;
@@ -874,7 +874,10 @@ export interface DriverHandle<Raw = unknown> {
 
   exposePort?(
     port: number,
-    opts: { private?: boolean },
+    opts: {
+      /** Omitted means use the provider/handle default. */
+      private?: boolean;
+    },
     ctx: CallContext
   ): MaybePromise<Preview>;
   unexposePort?(port: number, ctx: CallContext): MaybePromise<void>;

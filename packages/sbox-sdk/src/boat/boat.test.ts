@@ -37,6 +37,11 @@ const snapshots = new Map<string, { snapshot: SavedSnapshot; memId: string }>();
 const commands = new Map<number, DriverExec>();
 const calls: { method: string; args: unknown }[] = [];
 let seq = 0;
+let loseCreateResponse = false;
+const idempotentCreates = new Map<
+  string,
+  Awaited<ReturnType<BoatApi["create"]>>
+>();
 let dropExit = false;
 let frameError = false;
 let repeatCursor = false;
@@ -57,6 +62,10 @@ vi.mock("@boatdev/sdk", () => {
     }
     create: BoatApi["create"] = async (r = {}) => {
       record("create", r);
+      const replay = r.idempotencyKey
+        ? idempotentCreates.get(r.idempotencyKey)
+        : undefined;
+      if (replay) return replay;
       if (!("createSandboxRequest" in r) || !r.createSandboxRequest)
         throw new Error("Expected wrapped create body");
       const b = r.createSandboxRequest;
@@ -101,13 +110,19 @@ vi.mock("@boatdev/sdk", () => {
           : {}),
       };
       records.set(id, { sandbox, mem });
-      return {
+      const response = {
         ok: true,
         type: "sandbox.created",
         status: "ready",
         ttlSeconds: b.ttlSeconds ?? null,
         sandbox,
-      };
+      } satisfies Awaited<ReturnType<BoatApi["create"]>>;
+      if (r.idempotencyKey) idempotentCreates.set(r.idempotencyKey, response);
+      if (loseCreateResponse) {
+        loseCreateResponse = false;
+        throw new Error("accepted create response lost");
+      }
+      return response;
     };
     get: BoatApi["get"] = async (r) => ({
       ok: true,
@@ -328,16 +343,28 @@ vi.mock("@boatdev/sdk", () => {
     };
     setNetworkPolicy: BoatApi["setNetworkPolicy"] = async (r) => {
       record("setNetworkPolicy", r);
+      if (!("networkPolicyRequest" in r))
+        throw new Error("Missing policy body");
+      const row = get(r.sandboxId);
+      const request = r.networkPolicyRequest;
+      const network = {
+        mode:
+          request.mode === "environment" ? "open" : (request.mode ?? "open"),
+        allow: request.allow ?? [],
+        status:
+          row.sandbox.state === "archived"
+            ? "pending"
+            : request.mode === "open"
+              ? "none"
+              : "enforced",
+        updatedAt: new Date(),
+      } satisfies NonNullable<BoatSandbox["network"]>;
+      row.sandbox.network = network;
       return {
         ok: true,
         type: "network.updated",
-        sandboxId: r.sandboxId,
-        network: {
-          mode: "open",
-          allow: [],
-          status: "none",
-          updatedAt: new Date(),
-        },
+        sandbox: { id: r.sandboxId, state: row.sandbox.state },
+        network,
       };
     };
     getNetworkPolicy: BoatApi["getNetworkPolicy"] = async (r) => {
@@ -450,6 +477,8 @@ const transferFetch: typeof fetch = async (input, init) => {
 };
 beforeEach(() => {
   records.clear();
+  idempotentCreates.clear();
+  loseCreateResponse = false;
   snapshots.clear();
   commands.clear();
   calls.length = 0;
@@ -460,6 +489,282 @@ beforeEach(() => {
 });
 
 describe("Boat adapter", () => {
+  it("recovers lost fork create responses with per-child keys and cleans up recovered children on failure", async () => {
+    const h = await provider().create({}, ctx());
+    const api = h.raw.api;
+    const original = api.create;
+    const keys: string[] = [];
+    const created: string[] = [];
+    const seen = new Set<string>();
+    vi.spyOn(api, "create").mockImplementation(async (request, init) => {
+      if (!request?.idempotencyKey) throw new Error("missing per-child key");
+      const key = request.idempotencyKey;
+      keys.push(key);
+      if (!seen.has(key)) {
+        seen.add(key);
+        if (seen.size === 3)
+          throw Object.assign(new Error("permanent rejection"), {
+            response: new Response(null, { status: 409 }),
+          });
+        const response = await original(request, init);
+        created.push(response.sandbox.id);
+        if (seen.size === 2) throw new Error("accepted child response lost");
+        return response;
+      }
+      return original(request, init);
+    });
+    await expect(
+      h.fork!(3, { ...ctx(), idempotencyKey: "parent-key" })
+    ).rejects.toThrow("permanent rejection");
+    expect(keys).toHaveLength(4);
+    expect(keys[1]).toBe(keys[2]);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys).not.toContain("parent-key");
+    expect(created).toHaveLength(2);
+    for (const id of created)
+      expect(calls).toContainEqual({
+        method: "deleteSandbox",
+        args: { sandboxId: id, xAsciiConfirmDelete: id },
+      });
+    expect(records.size).toBe(1);
+    expect(snapshots.size).toBe(0);
+  });
+  it("recovers an accepted template transient create and deletes it after a later save failure", async () => {
+    const p = provider();
+    const h = await p.create({}, ctx());
+    await h.snapshot!({ name: "source" }, ctx());
+    const key = "b".repeat(64);
+    // A preexisting output name makes the later save fail. The accepted VM
+    // still has to be recovered from the lost create response and deleted.
+    await h.snapshot!({ name: boatTemplateName(key) }, ctx());
+    loseCreateResponse = true;
+    await expect(
+      p.templates!.build(
+        { source: { snapshot: "source" }, cacheKey: key, name: "test" },
+        { onEvent: vi.fn() },
+        ctx()
+      )
+    ).rejects.toMatchObject({ code: "Conflict" });
+    expect(records.size).toBe(1);
+    const creates = calls.filter((c) => c.method === "create").slice(-2);
+    expect(creates[0]?.args).toEqual(creates[1]?.args);
+  });
+
+  it("waits through pending deny until matching enforced deny", async () => {
+    const h = await provider().create({}, ctx());
+    const api = h.raw.api;
+    const pending = {
+      mode: "deny",
+      allow: [],
+      status: "pending",
+      updatedAt: new Date(),
+    } satisfies NonNullable<BoatSandbox["network"]>;
+    vi.spyOn(api, "setNetworkPolicy").mockResolvedValue({
+      ok: true,
+      type: "network.updated",
+      network: pending,
+    });
+    let release: () => void = () => {
+      throw new Error("not waiting");
+    };
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const read = vi
+      .spyOn(api, "getNetworkPolicy")
+      .mockResolvedValueOnce({
+        ok: true,
+        type: "network.info",
+        network: pending,
+      })
+      .mockImplementation(async () => {
+        await gate;
+        return {
+          ok: true,
+          type: "network.info",
+          network: { ...pending, status: "enforced" },
+        };
+      });
+    let settled = false;
+    const update = Promise.resolve(
+      h.setEgressPolicy!({ mode: "block-all" }, ctx())
+    ).then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2), {
+      interval: 1,
+    });
+    expect(settled).toBe(false);
+    release();
+    await update;
+  });
+  it.each([
+    { mode: "open", allow: [], status: "none", updatedAt: null },
+    { mode: "open", allow: [], status: "enforced", updatedAt: null },
+    { mode: "deny", allow: [], status: "none", updatedAt: null },
+  ] satisfies NonNullable<BoatSandbox["network"]>[])(
+    "never accepts stale network policy %j",
+    async (network) => {
+      const h = await provider().create({}, ctx());
+      const api = h.raw.api;
+      vi.spyOn(api, "setNetworkPolicy").mockResolvedValue({
+        ok: true,
+        type: "network.updated",
+        network,
+      });
+      vi.spyOn(api, "getNetworkPolicy").mockResolvedValue({
+        ok: true,
+        type: "network.info",
+        network,
+      });
+      await expect(
+        h.setEgressPolicy!({ mode: "block-all" }, ctx())
+      ).rejects.toMatchObject({ code: "Timeout" });
+    }
+  );
+  it("accepts matching pending policy on a stopped VM, including after reconnect", async () => {
+    const p = provider();
+    const h = await p.create({}, ctx());
+    await h.stop!(ctx());
+    const connected = await p.connect(h.id, ctx());
+    const read = vi.spyOn(connected.raw.api, "getNetworkPolicy");
+    await connected.setEgressPolicy!({ mode: "block-all" }, ctx());
+    expect(read).not.toHaveBeenCalled();
+    expect(get(h.id).sandbox.network).toMatchObject({
+      mode: "deny",
+      status: "pending",
+    });
+  });
+  it("rejects snapshot replacement before submitting a save", async () => {
+    const h = await provider().create({}, ctx());
+    await h.snapshot!({ name: "existing" }, ctx());
+    const saves = calls.filter((c) => c.method === "saveSavedSnapshot").length;
+    await expect(
+      h.snapshot!({ name: "existing" }, ctx())
+    ).rejects.toMatchObject({ code: "Conflict" });
+    expect(calls.filter((c) => c.method === "saveSavedSnapshot")).toHaveLength(
+      saves
+    );
+  });
+  it.each(["deleteSandbox", "stop", "saveSavedSnapshot"] as const)(
+    "bounds hanging initial %s",
+    async (method) => {
+      const h = await provider().create({}, ctx());
+      vi.spyOn(h.raw.api, method).mockImplementation(
+        (): Promise<never> => new Promise(() => undefined)
+      );
+      const operation =
+        method === "deleteSandbox"
+          ? h.destroy(ctx())
+          : method === "stop"
+            ? h.stop!(ctx())
+            : h.snapshot!({ name: "hanging" }, ctx());
+      await expect(operation).rejects.toMatchObject({ code: "Timeout" });
+    }
+  );
+  it("does not poll an immediately completed delete", async () => {
+    const h = await provider().create({}, ctx());
+    h.raw.api.getDeletionOperation = vi.fn<BoatApi["getDeletionOperation"]>();
+    await h.destroy(ctx());
+    expect(h.raw.api.getDeletionOperation).not.toHaveBeenCalled();
+  });
+  it("does not claim erasure completed when only the operation lookup is absent", async () => {
+    const h = await provider().create({}, ctx());
+    vi.spyOn(h.raw.api, "deleteSandbox").mockResolvedValue({
+      ok: true,
+      type: "sandbox.deleting",
+      operation: {
+        id: "unknown-op",
+        kind: "sandbox",
+        targetId: h.id,
+        reason: "explicit",
+        status: "pending",
+        attemptCount: 1,
+        requestedAt: new Date(),
+        completedAt: null,
+      },
+    });
+    h.raw.api.getDeletionOperation = vi
+      .fn<BoatApi["getDeletionOperation"]>()
+      .mockRejectedValue(
+        Object.assign(new Error("operation absent"), {
+          response: new Response(null, { status: 404 }),
+        })
+      );
+    await expect(h.destroy(ctx())).rejects.toMatchObject({ code: "Provider" });
+  });
+  it("preserves caller abort after timeout and late stream failures when kill stalls", async () => {
+    const h = await provider().create({}, ctx());
+    const stop = h.raw.api.stopCommand;
+    vi.spyOn(h.raw.api, "stopCommand").mockImplementation(
+      () => new Promise(() => undefined)
+    );
+    const controller = new AbortController();
+    const exec = h.exec(
+      "sleep 30",
+      { signal: controller.signal, timeoutMs: 10 },
+      ctx()
+    );
+    const pid = await exec.pid;
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(collect(exec)).rejects.toMatchObject({
+      code: "Timeout",
+      aborted: true,
+    });
+    await stop({ sandboxId: h.id, processId: Number(pid) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(collect(exec)).rejects.toMatchObject({ aborted: true });
+  });
+  it("leaves a preexisting process running after attachment fails, but explicit kill works", async () => {
+    const h = await provider().create({}, ctx());
+    const running = await h.spawn!("sleep 30", {}, ctx());
+    frameError = true;
+    const attached = await h.connectProcess!(running.id, ctx());
+    await expect(collect(attached)).rejects.toMatchObject({ code: "Provider" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter((c) => c.method === "stopCommand")).toHaveLength(0);
+    await attached.kill();
+    expect(calls.filter((c) => c.method === "stopCommand")).toHaveLength(1);
+    frameError = false;
+  });
+  it.each([0, -1, 1.5, Infinity, Number.NaN])(
+    "rejects invalid fork count %s before any resource operation",
+    async (count) => {
+      const h = await provider().create({}, ctx());
+      const before = calls.length;
+      vi.spyOn(h.raw.api, "saveSavedSnapshot").mockRejectedValue(
+        new Error("invalid count reached resource creation")
+      );
+      await expect(h.fork!(count, ctx())).rejects.toMatchObject({
+        code: "Validation",
+      });
+      expect(calls).toHaveLength(before);
+    }
+  );
+  it("honors explicit public on a private default through the public client, and reconnect defaults safely", async () => {
+    const p = provider();
+    const client = createSandboxClient({ provider: p, telemetry: false });
+    const s = await client.create({ previewVisibility: "private" });
+    expect((await s.ports.expose(8080)).auth?.type).toBe("query");
+    expect(
+      (await s.ports.expose(8080, { visibility: "public" })).auth?.type
+    ).toBe("public");
+    expect((await s.ports.expose(8080, { private: false })).auth?.type).toBe(
+      "public"
+    );
+    const reconnected = await createSandboxClient({
+      provider: provider(),
+      telemetry: false,
+    }).connect(s.id);
+    expect((await reconnected.ports.expose(8080)).auth?.type).toBe("query");
+    expect(
+      (await reconnected.ports.expose(8080, { visibility: "public" })).auth
+        ?.type
+    ).toBe("public");
+    await s.destroy();
+  });
+
   it("passes offline live:true conformance through MiniShell", async () => {
     const report = await runConformance(provider(), { live: true });
     expect(report.checks.filter((c) => !c.ok)).toEqual([]);
@@ -729,16 +1034,9 @@ describe("Boat adapter", () => {
     );
     expect(await h.readFile("/tmp/x", ctx())).toEqual(bytes);
   });
-  it("waits for deletion and network enforcement rather than returning pending state", async () => {
+  it("waits for deletion completion", async () => {
     const h = await provider().create({}, ctx());
     const api = h.raw.api;
-    const original = api.setNetworkPolicy;
-    vi.spyOn(api, "setNetworkPolicy").mockImplementation(async (...args) => {
-      const r = await original(...args);
-      return { ...r, network: { ...r.network, status: "pending" } };
-    });
-    await h.setEgressPolicy!({ mode: "block-all" }, ctx());
-    expect(calls.some((c) => c.method === "getNetworkPolicy")).toBe(true);
     const deletion = {
       id: "op",
       kind: "sandbox",
@@ -787,7 +1085,12 @@ describe("Boat adapter", () => {
     let count = 0;
     vi.spyOn(api, "create").mockImplementation((...args) => {
       count++;
-      if (count === 2) return Promise.reject(new Error("no capacity"));
+      if (count === 2)
+        return Promise.reject(
+          Object.assign(new Error("no capacity"), {
+            response: new Response(null, { status: 409 }),
+          })
+        );
       return original(...args);
     });
     await expect(h.fork!(2, ctx())).rejects.toThrow("no capacity");
@@ -863,17 +1166,23 @@ describe("Boat adapter", () => {
     });
     const api = h.raw.api;
     const remove = vi.spyOn(api, "deleteSavedSnapshot");
-    vi.spyOn(api, "getSavedSnapshot").mockResolvedValue({
-      ok: true,
-      type: "snapshot.saved.info",
-      snapshot: {
-        name: "base",
-        status: "failed",
-        error: "capture failed",
-        sourceSandboxId: h.id,
-        createdAt: new Date(),
-      },
-    });
+    vi.spyOn(api, "getSavedSnapshot")
+      .mockRejectedValueOnce(
+        Object.assign(new Error("absent"), {
+          response: new Response(null, { status: 404 }),
+        })
+      )
+      .mockResolvedValue({
+        ok: true,
+        type: "snapshot.saved.info",
+        snapshot: {
+          name: "base",
+          status: "failed",
+          error: "capture failed",
+          sourceSandboxId: h.id,
+          createdAt: new Date(),
+        },
+      });
     await expect(h.snapshot!({ name: "base" }, ctx())).rejects.toMatchObject({
       code: "Provider",
     });

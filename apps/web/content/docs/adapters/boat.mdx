@@ -50,7 +50,7 @@ try {
 }
 ```
 
-`destroy()` uses permanent deletion with Boat's confirmation header, then polls the deletion operation until completion. It does not substitute `stop()`. Separately saved snapshots remain available until explicitly deleted.
+`destroy()` uses permanent deletion with Boat's confirmation header, then polls the deletion operation until completion. The deadline covers both the initial request and polling. An already-absent DELETE succeeds; a missing deletion operation reports unconfirmed erasure. It does not substitute `stop()`. Separately saved snapshots remain available until explicitly deleted.
 
 <AutoTypeTable
   path="../../packages/sbox-sdk/src/boat/index.ts"
@@ -59,22 +59,24 @@ try {
 
 ## Spec mapping
 
-| Input                                     | Boat behavior                                                                                                                                                                                      |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `template`, `templateRef`, `fromSnapshot` | A **saved snapshot name** accepted by `create({ from })`. Raw automatic snapshot IDs do not support restore. References from another provider and competing template/snapshot inputs are rejected. |
-| `name`                                    | Display name, 1–120 characters. Names are not unique IDs; `connect()` takes a sandbox ID. `getOrCreate()` uses the core's list-based emulation, without an atomic naming guarantee.                |
-| `env`, inline env `secrets`               | Native create-time environment. At most 100 entries and 64 KiB; reserved names, invalid keys and NUL values are rejected. Vault references and egress secrets are rejected.                        |
-| `metadata`                                | Native labels, at most 20. Keys use Boat's label syntax; values have a 256-byte limit.                                                                                                             |
-| `resources.vcpus`, `memoryMB`, `diskMB`   | Smallest fitting fixed size: small, default, large, xlarge. Requests beyond the largest size are rejected. Without resource requests, `options.type` or Boat's default applies.                    |
-| `resources.shmMB`, GPU configuration      | Rejected.                                                                                                                                                                                          |
-| `region`                                  | Rejected: the published API has no region selector. Boat operates in the EU, but this adapter cannot choose a country.                                                                             |
-| `lifecycle.maxAgeMs`                      | Native `ttlSeconds`, rounded up to seconds. Zero disables auto-stop. Maximum 30 days. `setTimeout()` resets the deadline relative to now.                                                          |
-| `lifecycle.onIdle`                        | `stop` and `pause` both mean disk-preserving stop at the wall-clock deadline. `destroy` is rejected.                                                                                               |
-| `idleTimeoutMs`, `autoResume: true`       | Rejected. Boat's TTL is elapsed time, not inactivity, and inbound traffic does not automatically resume a stopped VM.                                                                              |
-| `network`                                 | Native open, deny, or domain/public-IP/CIDR allowlist. Per-destination deny overrides and credential injection are rejected. Updates wait for pending host enforcement.                            |
-| `volumes`                                 | Rejected.                                                                                                                                                                                          |
-| `ports`, `previewVisibility`              | Native hosted ports at creation. They are private unless `previewVisibility: "public"` is explicit.                                                                                                |
-| `idempotencyKey`                          | Native `Idempotency-Key` header from the core call context.                                                                                                                                        |
+| Input                                     | Boat behavior                                                                                                                                                                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `template`, `templateRef`, `fromSnapshot` | A **saved snapshot name** accepted by `create({ from })`. Raw automatic snapshot IDs do not support restore. References from another provider and competing template/snapshot inputs are rejected.                                          |
+| `name`                                    | Display name, 1–120 characters. Names are not unique IDs; `connect()` takes a sandbox ID. `getOrCreate()` uses the core's list-based emulation, without an atomic naming guarantee.                                                         |
+| `env`, inline env `secrets`               | Native create-time environment. At most 100 entries and 64 KiB; reserved names, invalid keys and NUL values are rejected. Vault references and egress secrets are rejected.                                                                 |
+| `metadata`                                | Native labels, at most 20. Keys use Boat's label syntax; values have a 256-byte limit.                                                                                                                                                      |
+| `resources.vcpus`, `memoryMB`, `diskMB`   | Smallest fitting fixed size: small, default, large, xlarge. Requests beyond the largest size are rejected. Without resource requests, `options.type` or Boat's default applies.                                                             |
+| `resources.shmMB`, GPU configuration      | Rejected.                                                                                                                                                                                                                                   |
+| `region`                                  | Rejected: the published API has no region selector. Boat operates in the EU, but this adapter cannot choose a country.                                                                                                                      |
+| `lifecycle.maxAgeMs`                      | Native `ttlSeconds`, rounded up to seconds. Zero disables auto-stop. Maximum 30 days. `setTimeout()` resets the deadline relative to now.                                                                                                   |
+| `lifecycle.onIdle`                        | `stop` and `pause` both mean disk-preserving stop at the wall-clock deadline. `destroy` is rejected.                                                                                                                                        |
+| `idleTimeoutMs`, `autoResume: true`       | Rejected. Boat's TTL is elapsed time, not inactivity, and inbound traffic does not automatically resume a stopped VM.                                                                                                                       |
+| `network`                                 | Native open, deny, or domain/public-IP/CIDR allowlist. Per-destination deny overrides and credential injection are rejected. Running VMs wait for matching host enforcement; matching pending policy on stopped VMs is saved for next boot. |
+| `volumes`                                 | Rejected.                                                                                                                                                                                                                                   |
+| `ports`, `previewVisibility`              | Native hosted ports at creation. They are private unless `previewVisibility: "public"` is explicit.                                                                                                                                         |
+| `idempotencyKey`                          | Native `Idempotency-Key` header from the core call context.                                                                                                                                                                                 |
+
+The published [v1 create request](https://docs.boat.dev/api/reference/sandboxes/create-sandbox) and `@boatdev/sdk` 1.14.1 `CreateSandboxRequest` expose machine `type`, `environment`, `network` and `hostedPorts`, but no `region` field. EU hosting does not provide a selectable EU region in this adapter. `region` remains unsupported.
 
 The adapter defaults `noEnv` to `true`. Boat then excludes account credentials and strips saved per-sandbox environment on restore. Pass fresh `env` at create time. Set `noEnv: false` only when you intend Boat to attach the selected account environment and preserve saved credentials. `environment` selects that native environment.
 
@@ -82,7 +84,7 @@ The adapter defaults `noEnv` to `true`. Boat then excludes account credentials a
 
 Commands start detached and attach through Boat's reconnecting NDJSON helper. stdout and stderr remain separate, and the adapter requires a numeric exit code. A missing exit frame, stream error or unknown exit code is a provider error, not a successful exit.
 
-`timeoutMs` is forwarded as `timeoutSeconds` within Boat's 1–600 second range. Detached commands do not have a documented native deadline, so the adapter also enforces the millisecond timeout by calling `stopCommand`. Cancellation likewise terminates the process tree rather than only disconnecting the reader. Without `timeoutMs`, detached commands have no adapter deadline. Custom signals beyond TERM/KILL are rejected; Boat sends SIGTERM followed by SIGKILL if needed. Background commands can be listed, killed and reattached by process ID.
+`timeoutMs` is forwarded as `timeoutSeconds` within Boat's 1–600 second range. Detached commands do not have a documented native deadline, so the adapter also enforces the millisecond timeout by calling `stopCommand`. Cancellation of a newly started command disconnects immediately and attempts process-tree termination independently. The first terminal error is preserved even if termination stalls. A stream failure while reattaching an existing command leaves that command running; explicit `kill()` still terminates it. Without `timeoutMs`, detached commands have no adapter deadline. Custom signals beyond TERM/KILL are rejected; Boat sends SIGTERM followed by SIGKILL if needed. Background commands can be listed, killed and reattached by process ID.
 
 Boat accepts native `cwd` but has no per-command env field. `perCommandEnvCwd` is false so the core safely quotes `cd` and `export` for both run and spawn. Native stdin and PTY are unsupported. Buffered `stdin` still works through the core's shell pipeline.
 
@@ -99,11 +101,11 @@ Serve on `0.0.0.0`, not only localhost. The URL is `https://<subdomain>-8080.on.
 
 An HTTP token URL redirects to set a seven-day `_port_auth` cookie and removes the token from the address. Third-party iframe cookies can be blocked. For browser WebSockets, keep `_token` in the WebSocket URL. Cookie-authenticated cross-origin writes and WebSockets otherwise undergo Boat's Origin check.
 
-`ports.fetch()` authenticates server requests directly with `Cookie: _port_auth=...`, avoiding the token redirect for writes. It rejects paths outside the preview origin. `ports.unexpose()` runs the documented `host hide <port>` command. `ports.list()` is unavailable because the published SDK has no hosted-port list endpoint; use the native `host list` command for inspection. Exposing a port without private visibility requests a public URL unless the sandbox was created with `previewVisibility: "private"`.
+`ports.fetch()` authenticates server requests directly with `Cookie: _port_auth=...`, avoiding the token redirect for writes. It rejects paths outside the preview origin. `ports.unexpose()` runs the documented `host hide <port>` command. `ports.list()` is unavailable because the published SDK has no hosted-port list endpoint; use the native `host list` command for inspection. Exposing a port with omitted visibility uses the handle default, which is private unless created with `previewVisibility: "public"`. An explicit `{ visibility: "public" }` overrides a private default. Boat does not return an SDK preview default on reconnect, so reconnected handles default to private even if the original handle used public previews. The sandbox's `visibility` field controls organization sharing, not port authentication. Request public visibility explicitly when needed.
 
 ## Snapshots, forks and templates
 
-Snapshots are disk-only **saved snapshots**. The adapter waits for `saving` to become `ready`; `includesMemory` is false. Restore starts a new VM with `client.create({ fromSnapshot: ref })`; in-place restore and memory mode are unsupported. Saved snapshot names use 1–63 lowercase letters, digits or dashes. Reserved names are rejected. Re-saving a name replaces it on success; Boat keeps the last good artifact if the new save fails.
+Snapshots are disk-only **saved snapshots**. The adapter waits for `saving` to become `ready`; `includesMemory` is false. Restore starts a new VM with `client.create({ fromSnapshot: ref })`; in-place restore and memory mode are unsupported. Saved snapshot names use 1–63 lowercase letters, digits or dashes. Reserved names are rejected. Boat supports replacing an existing name and keeps its old artifact until a replacement is ready. The published `SavedSnapshot` has an optional artifact `snapshotId` only once ready and no per-save generation token. The adapter therefore rejects saves to existing names with `Conflict`; choose a fresh name. It requires a ready artifact from the expected source. Coordinate names across external writers: v1 has no conditional save, and a concurrent external replacement cannot be correlated reliably.
 
 ```ts
 const snapshot = await sandbox.snapshots!.create({ name: "installed-tools" });
@@ -115,7 +117,7 @@ await restored.destroy();
 await sandbox.snapshots!.delete(snapshot);
 ```
 
-Boat's native fork reads its last automatic snapshot, which can omit recent writes. This adapter instead saves fresh disk, creates children from that saved snapshot, then deletes the temporary saved snapshot. It preserves size, labels, TTL and the live inbound/outbound network policy. It reapplies explicit env known to a handle created by this provider. After reconnecting, that env is unavailable to the adapter; default no-env forks scrub it, so use an explicit snapshot plus `create({ fromSnapshot, env })` when those values must survive. Processes and memory do not survive a fork. Failed multi-child forks delete already-created children.
+Boat's native fork reads its last automatic snapshot, which can omit recent writes. This adapter instead saves fresh disk, creates children from that saved snapshot, then deletes the temporary saved snapshot. It preserves size, labels, TTL and the live inbound/outbound network policy. It reapplies explicit env known to a handle created by this provider. After reconnecting, that env is unavailable to the adapter; default no-env forks scrub it, so use an explicit snapshot plus `create({ fromSnapshot, env })` when those values must survive. Processes and memory do not survive a fork. Fork counts must be positive finite integers. Each child and template transient VM uses its own UUID idempotency key. After a lost response, the adapter replays the identical create body with that key, up to three attempts, and records recovered IDs before waiting for boot. Failed forks attempt to delete every identified child using cleanup independent of caller cancellation. If Boat remains unreachable through the recovery budget, the error reports unconfirmed creation and carries the key and request body in its cause for recovery within Boat's 24-hour key retention. Unidentified VMs and failed deletions still require account reconciliation; offline tests cannot prove cleanup during a persistent outage.
 
 Snapshot template builds are emulated by booting a temporary VM from an existing saved snapshot, saving it as `sbox-t-<base36 cache key>`, and permanently deleting the temporary VM. This creates compute and saved-snapshot usage when you run it. Builds stay in your account, and lookup by cache key survives a new client. Image/Dockerfile sources, workdir, user, startup and readiness commands are rejected. With default no-env restores, template env is also rejected; pass env when creating a VM instead.
 
@@ -136,11 +138,11 @@ Both `pause()` and `stop()` call Boat's disk-preserving stop and wait for archiv
 
 Metrics are unsupported: Boat's usage/cost and account OpenTelemetry APIs do not provide the normalized point-in-time metrics contract. GPU, PTY, live stdin, filesystem watching, volumes, vault references, code interpreter and stateful kernels are unsupported.
 
-Boat has account/plan and start-rate limits, and does not queue starts beyond those limits. HTTP 429 and payment/quota failures map to retryable `QuotaExceeded`; 401/403 to `Unauthorized`, 404 to `NotFound`, 409 to `Conflict`, and timeouts to `Timeout`. A 403 plan restriction still maps to `Unauthorized` with its original cause.
+Boat has account/plan and start-rate limits, and does not queue starts beyond those limits. HTTP 429 and payment/quota failures map to retryable `QuotaExceeded`; 401/403 to `Unauthorized`, 404 to `NotFound`, 409 to `Conflict`, and timeouts to `Timeout`. A structured `idempotency_in_progress` conflict is retryable with the original key; `idempotency_key_reused` is non-retryable. A 403 plan restriction still maps to `Unauthorized` with its original cause.
 
 ## Validation and sources
 
-Offline tests use a typed fake SDK over the memory adapter's MiniShell and run the full `live: true` conformance checks. Separate tests exercise the published SDK's actual request serialization, auth, signed transfers, error class and NDJSON parser through an injected offline transport. No real Boat VM, SSH connection, preview service or paid resource was used to validate this adapter.
+Offline tests use a typed fake SDK over the memory adapter's MiniShell and run the full `live: true` conformance checks. Here `live: true` enables all conformance scenarios against that fake; it is not live account QA. Separate tests exercise the published SDK's actual request serialization, auth, signed transfers, error class and NDJSON parser through an injected offline transport. No real Boat VM, SSH connection, preview service or paid resource was used to validate this adapter.
 
 A live config is registered for `BOAT_API_KEY` and optional `BOAT_API_BASE`. Running it creates VMs and saved snapshots and can incur charges. Delete saved snapshots from the run after testing; VM deletion does not remove independently saved snapshots.
 
@@ -150,6 +152,9 @@ Sources checked against SDK 1.14.1:
 - [OpenAPI v1](https://docs.boat.dev/openapi/boat-v1.yaml)
 - [Machine sizes](https://docs.boat.dev/machines)
 - [Saved snapshots](https://docs.boat.dev/snapshots/templates)
+- [Save request and replacement behavior](https://docs.boat.dev/api/reference/snapshots/save-saved-snapshot)
+- [Network policy and stopped VMs](https://docs.boat.dev/api/reference/sandboxes/set-network-policy)
+- [Deletion completion](https://docs.boat.dev/data-retention/delete)
 - [Hosting and browser auth](https://docs.boat.dev/hosting)
 - [Host commands](https://docs.boat.dev/hosting/host-cli)
 - [Outbound network policy](https://docs.boat.dev/network-policy/outbound)

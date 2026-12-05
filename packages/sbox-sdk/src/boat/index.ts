@@ -3,6 +3,7 @@ import type {
   BoatApi,
   CreateSandboxRequest,
   NetworkPolicyRequest,
+  SandboxNetwork,
   Sandbox as BoatSandbox,
   SavedSnapshot,
 } from "@boatdev/sdk";
@@ -77,9 +78,13 @@ const bad = (message: string) =>
 const failure = (message: string) =>
   new SandboxError("Provider", message, { provider: "boat" });
 
+const responseCodes = new WeakMap<Response, string>();
 export function mapBoatError(error: unknown): SandboxError | undefined {
   if (error instanceof SandboxError) return error;
   if (!(error instanceof Error)) return undefined;
+  // Generated transport errors wrap the original AbortError/TimeoutError.
+  if (error.name === "FetchError" && error.cause instanceof Error)
+    return mapBoatError(error.cause);
   if (
     error.name === "AbortError" ||
     error.name === "TimeoutError" ||
@@ -91,10 +96,12 @@ export function mapBoatError(error: unknown): SandboxError | undefined {
       aborted: error.name === "AbortError",
     });
   }
-  const status =
+  const response =
     "response" in error && error.response instanceof Response
-      ? error.response.status
+      ? error.response
       : undefined;
+  const status = response?.status;
+  const nativeCode = response ? responseCodes.get(response) : undefined;
   const code =
     status === 401 || status === 403
       ? "Unauthorized"
@@ -111,11 +118,18 @@ export function mapBoatError(error: unknown): SandboxError | undefined {
               : status === 400 || status === 422
                 ? "Validation"
                 : "Provider";
-  return new SandboxError(code, error.message, {
-    cause: error,
-    provider: "boat",
-    status,
-  });
+  return new SandboxError(
+    code,
+    nativeCode ? `${error.message}: ${nativeCode}` : error.message,
+    {
+      cause: error,
+      provider: "boat",
+      status,
+      ...(status === 409
+        ? { retryable: nativeCode === "idempotency_in_progress" }
+        : {}),
+    }
+  );
 }
 export function mapBoatState(state: BoatSandbox["state"]): SandboxState {
   switch (state) {
@@ -372,47 +386,153 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       new m.Configuration({
         accessToken: opts.apiKey,
         basePath: opts.baseUrl ?? "https://boat.dev/api/v1",
-        fetchApi: ctx.fetch,
+        fetchApi: async (input, init) => {
+          const response = await ctx.fetch(input, init);
+          // ResponseError only holds Response. Read 409 metadata at the fetch
+          // boundary, without cloning successful command streams in middleware.
+          if (response.status === 409) {
+            const body: unknown = await response
+              .clone()
+              .json()
+              .catch(() => undefined);
+            if (body && typeof body === "object" && "error" in body) {
+              const error = body.error;
+              if (
+                error &&
+                typeof error === "object" &&
+                "code" in error &&
+                typeof error.code === "string"
+              )
+                responseCodes.set(response, error.code);
+            }
+          }
+          return response;
+        },
       })
     );
   };
+  // Use a disposable timer and a race as well as the transport signal: even
+  // a transport that ignores abort cannot hold a lifecycle call open forever.
+  const deadline = async <T>(
+    signal: AbortSignal | undefined,
+    run: (signal: AbortSignal) => Promise<T>,
+    timeoutMs = opts.waitTimeoutMs ?? 600_000
+  ): Promise<T> => {
+    const controller = new AbortController();
+    const abort = () => controller.abort(signal?.reason);
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    const timer = setTimeout(
+      () =>
+        controller.abort(
+          new SandboxError("Timeout", "Boat operation deadline exceeded", {
+            provider: "boat",
+          })
+        ),
+      timeoutMs
+    );
+    let rejectAbort: () => void = () => undefined;
+    try {
+      controller.signal.throwIfAborted();
+      return await Promise.race([
+        new Promise<never>((_resolve, reject) => {
+          rejectAbort = () => reject(controller.signal.reason);
+          controller.signal.addEventListener("abort", rejectAbort, {
+            once: true,
+          });
+        }),
+        run(controller.signal),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      controller.signal.removeEventListener("abort", rejectAbort);
+    }
+  };
+  const delay = (signal: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      const abort = () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      }, opts.pollIntervalMs ?? 1000);
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) abort();
+    });
   const wait = async <T>(
     read: (signal: AbortSignal) => Promise<T>,
     done: (value: T) => boolean,
-    signal?: AbortSignal
+    signal: AbortSignal
   ): Promise<T> => {
-    const timeout = AbortSignal.timeout(opts.waitTimeoutMs ?? 600_000);
-    const operationSignal = signal
-      ? AbortSignal.any([signal, timeout])
-      : timeout;
     for (;;) {
-      operationSignal.throwIfAborted();
-      const value = await read(operationSignal);
+      signal.throwIfAborted();
+      const value = await read(signal);
+      signal.throwIfAborted();
       if (done(value)) return value;
-      await new Promise<void>((resolve, reject) => {
-        const abort = () => {
-          clearTimeout(timer);
-          reject(operationSignal.reason);
-        };
-        const timer = setTimeout(() => {
-          operationSignal.removeEventListener("abort", abort);
-          resolve();
-        }, opts.pollIntervalMs ?? 1000);
-        operationSignal.addEventListener("abort", abort, { once: true });
-        if (operationSignal.aborted) abort();
-      });
+      await delay(signal);
     }
   };
   const ready = (api: BoatApi, id: string, signal?: AbortSignal) =>
-    wait(
-      (pollSignal) => api.get({ sandboxId: id }, { signal: pollSignal }),
-      (r) => {
-        if (r.sandbox.state === "error" || r.sandbox.state === "cancelled")
-          throw failure(r.sandbox.error ?? `Boat sandbox ${r.sandbox.state}`);
-        return mapBoatState(r.sandbox.state) === "running";
-      },
-      signal
+    deadline(signal, (operationSignal) =>
+      wait(
+        (pollSignal) => api.get({ sandboxId: id }, { signal: pollSignal }),
+        (r) => {
+          if (r.sandbox.state === "error" || r.sandbox.state === "cancelled")
+            throw failure(r.sandbox.error ?? `Boat sandbox ${r.sandbox.state}`);
+          return mapBoatState(r.sandbox.state) === "running";
+        },
+        operationSignal
+      )
     );
+  // Internal allocations cannot rely on the public create retry loop. Replay
+  // the identical body with one key per allocation, as Boat v1 documents.
+  const createOwned = async (
+    api: BoatApi,
+    body: CreateSandboxRequest,
+    signal?: AbortSignal
+  ) => {
+    signal?.throwIfAborted();
+    const key = crypto.randomUUID();
+    try {
+      return await deadline(undefined, async (recoverySignal) => {
+        let last: unknown;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            // Keep recovery independent of caller cancellation so an accepted
+            // VM can be identified and deleted by the caller's cleanup.
+            return await deadline(
+              recoverySignal,
+              (requestSignal) =>
+                api.create(
+                  { createSandboxRequest: body, idempotencyKey: key },
+                  { signal: requestSignal }
+                ),
+              Math.max(1, Math.floor((opts.waitTimeoutMs ?? 600_000) / 3))
+            );
+          } catch (error) {
+            last = error;
+            if (!mapBoatError(error)?.retryable) throw error;
+          }
+          if (attempt < 2) await delay(recoverySignal);
+        }
+        throw last instanceof Error ? last : new Error(String(last));
+      });
+    } catch (error) {
+      if (!mapBoatError(error)?.retryable) throw error;
+      throw new SandboxError(
+        "Provider",
+        `Boat create completion unconfirmed; recovery key ${key}. Retry the identical body with this key within 24 hours to locate the accepted VM.`,
+        {
+          provider: "boat",
+          cause: { error, idempotencyKey: key, createSandboxRequest: body },
+          retryable: false,
+        }
+      );
+    }
+  };
   const save = async (
     api: BoatApi,
     sandboxId: string,
@@ -435,41 +555,77 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       throw bad(
         "Boat saved snapshot names require 1-63 lowercase letters, digits or dashes and cannot use reserved names"
       );
-    await api.saveSavedSnapshot(
-      { savedSnapshotSaveRequest: { sandboxId, name } },
-      { signal }
-    );
-    return (
-      await wait(
-        (pollSignal) => api.getSavedSnapshot({ name }, { signal: pollSignal }),
-        (r) => {
-          if (r.snapshot.status === "failed")
-            throw failure(r.snapshot.error ?? "Boat snapshot failed");
-          return r.snapshot.status === "ready";
-        },
-        signal
-      )
-    ).snapshot;
-  };
-  const deleteVm = async (api: BoatApi, id: string) => {
-    try {
-      const r = await api.deleteSandbox({
-        sandboxId: id,
-        xAsciiConfirmDelete: id,
-      });
-      if (r.operation.status !== "completed")
-        await wait(
-          (signal) =>
-            api.getDeletionOperation(
-              { operationId: r.operation.id },
-              { signal }
-            ),
-          (v) => v.operation.status === "completed"
+    return deadline(signal, async (operationSignal) => {
+      // v1 has no conditional save or per-save generation token. Refuse an
+      // existing name rather than mistake the old ready artifact for this save.
+      let exists = false;
+      try {
+        await api.getSavedSnapshot({ name }, { signal: operationSignal });
+        exists = true;
+      } catch (error) {
+        if (mapBoatError(error)?.code !== "NotFound") throw error;
+      }
+      if (exists)
+        throw new SandboxError(
+          "Conflict",
+          "Boat snapshot name already exists; use a new name to capture fresh disk",
+          { provider: "boat", retryable: false }
         );
-    } catch (e) {
-      if (mapBoatError(e)?.code !== "NotFound") throw e;
-    }
+      await api.saveSavedSnapshot(
+        { savedSnapshotSaveRequest: { sandboxId, name } },
+        { signal: operationSignal }
+      );
+      return (
+        await wait(
+          (pollSignal) =>
+            api.getSavedSnapshot({ name }, { signal: pollSignal }),
+          (r) => {
+            if (r.snapshot.sourceSandboxId !== sandboxId)
+              throw failure(
+                "Boat snapshot source changed; save completion unconfirmed"
+              );
+            if (r.snapshot.status === "failed")
+              throw failure(r.snapshot.error ?? "Boat snapshot failed");
+            return r.snapshot.status === "ready" && !!r.snapshot.snapshotId;
+          },
+          operationSignal
+        )
+      ).snapshot;
+    });
   };
+  const deleteVm = (api: BoatApi, id: string, signal?: AbortSignal) =>
+    deadline(signal, async (operationSignal) => {
+      let response;
+      try {
+        response = await api.deleteSandbox(
+          { sandboxId: id, xAsciiConfirmDelete: id },
+          { signal: operationSignal }
+        );
+      } catch (error) {
+        // Only the DELETE's 404 establishes an already-absent target.
+        if (mapBoatError(error)?.code === "NotFound") return;
+        throw error;
+      }
+      if (response.operation.status === "completed") return;
+      await wait(
+        async (pollSignal) => {
+          try {
+            return await api.getDeletionOperation(
+              { operationId: response.operation.id },
+              { signal: pollSignal }
+            );
+          } catch (error) {
+            if (mapBoatError(error)?.code === "NotFound")
+              throw failure(
+                "Boat deletion completion unconfirmed: deletion operation not found"
+              );
+            throw error;
+          }
+        },
+        (value) => value.operation.status === "completed",
+        operationSignal
+      );
+    });
   const makeHandle = (
     api: BoatApi,
     sandbox: BoatSandbox,
@@ -542,41 +698,53 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
           );
         if (exited) return;
         const processId = Number(await pid);
-        await api.stopCommand({ sandboxId: id, processId });
+        await deadline(undefined, (signal) =>
+          api.stopCommand({ sandboxId: id, processId }, { signal })
+        );
+      };
+      let terminal = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        o.signal?.removeEventListener("abort", abort);
+        controller.abort();
+      };
+      const fail = (error: unknown) => {
+        if (terminal) return;
+        terminal = true;
+        q.fail(error);
+        cleanup();
+        // oxlint-disable-next-line promise/no-promise-in-callback -- cancellation reports immediately; owned-process cleanup runs independently
+        if (!existingPid) void kill().catch(() => undefined);
       };
       const abort = () => {
-        q.fail(
+        fail(
           new SandboxError("Timeout", "Boat command aborted", {
             provider: "boat",
             aborted: true,
           })
         );
-        void kill()
-          .finally(() => controller.abort())
-          .catch(() => undefined);
       };
       const timer =
         o.timeoutMs === undefined
           ? undefined
           : setTimeout(() => {
-              q.fail(
+              fail(
                 new SandboxError("Timeout", "Boat command timed out", {
                   provider: "boat",
                 })
               );
-              void kill()
-                .finally(() => controller.abort())
-                .catch(() => undefined);
             }, o.timeoutMs);
       o.signal?.addEventListener("abort", abort, { once: true });
       if (o.signal?.aborted) abort();
       void (async () => {
         try {
           const processId = Number(await pid);
+          controller.signal.throwIfAborted();
           const m = await load();
           for await (const frame of m.followCommand(api, id, processId, {
             signal: controller.signal,
           })) {
+            controller.signal.throwIfAborted();
             if (frame.type === "stdout" || frame.type === "stderr")
               q.push({ type: frame.type, data: frame.data ?? "" });
             else if (frame.type === "exit") {
@@ -594,26 +762,29 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
               );
           }
           if (!exited) throw failure("Boat command stream ended without exit");
-          q.close();
+          if (!terminal) {
+            terminal = true;
+            q.close();
+          }
         } catch (e) {
-          q.fail(mapBoatError(e) ?? e);
-          void kill().catch(() => undefined);
+          fail(mapBoatError(e) ?? e);
         } finally {
-          clearTimeout(timer);
-          o.signal?.removeEventListener("abort", abort);
-          controller.abort();
+          cleanup();
         }
       })();
       pid.catch(() => undefined);
       return { pid, kill, [Symbol.asyncIterator]: () => q.iterator() };
     };
-    const stop = async () => {
-      await api.stop({ sandboxId: id });
-      await wait(
-        (signal) => api.get({ sandboxId: id }, { signal }),
-        (r) => r.sandbox.state === "archived" || r.sandbox.state === "cancelled"
-      );
-    };
+    const stop = (ctx: CallContext) =>
+      deadline(ctx.signal, async (signal) => {
+        await api.stop({ sandboxId: id }, { signal });
+        await wait(
+          (pollSignal) => api.get({ sandboxId: id }, { signal: pollSignal }),
+          (r) =>
+            r.sandbox.state === "archived" || r.sandbox.state === "cancelled",
+          signal
+        );
+      });
     const download = async (
       path: string,
       ctx: CallContext
@@ -656,7 +827,7 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       name: sandbox.name,
       raw: { api, sandboxId: id },
       getInfo: async () => info((await api.get({ sandboxId: id })).sandbox),
-      destroy: () => deleteVm(api, id),
+      destroy: (ctx) => deleteVm(api, id, ctx.signal),
       exec: (cmd, o) => start(cmd, o),
       async connectProcess(processId) {
         if (!/^\d+$/.test(processId) || Number(processId) <= 0)
@@ -724,7 +895,7 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       },
       // mkdir is left to the core's shell fallback: the API does not expose recursive semantics.
       async exposePort(port, o) {
-        const privatePort = o.private || visibility === "private";
+        const privatePort = o.private ?? visibility !== "public";
         const r = await api.hostPort({
           sandboxId: id,
           hostPortRequest: { port, _public: !privatePort },
@@ -766,16 +937,40 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
           throw failure("Boat host hide failed");
       },
       async setEgressPolicy(policy, ctx) {
-        const response = await api.setNetworkPolicy(
-          { sandboxId: id, networkPolicyRequest: boatNetwork(policy) },
-          { signal: ctx.signal }
-        );
-        if (response.network.status === "pending")
-          await wait(
-            (signal) => api.getNetworkPolicy({ sandboxId: id }, { signal }),
-            (r) => r.network.status !== "pending",
-            ctx.signal
+        const requested = boatNetwork(policy);
+        const matches = (network: SandboxNetwork) =>
+          network.mode === requested.mode &&
+          (requested.mode !== "allow" ||
+            (network.allow.length === new Set(requested.allow).size &&
+              network.allow.every((entry) =>
+                requested.allow?.includes(entry)
+              )));
+        const enforced = (network: SandboxNetwork) =>
+          matches(network) &&
+          (network.status === "enforced" ||
+            (requested.mode === "open" && network.status === "none"));
+        await deadline(ctx.signal, async (signal) => {
+          const response = await api.setNetworkPolicy(
+            { sandboxId: id, networkPolicyRequest: requested },
+            { signal }
           );
+          if (enforced(response.network)) return;
+          if (
+            matches(response.network) &&
+            response.network.status === "pending"
+          ) {
+            const state =
+              response.sandbox?.state ??
+              (await api.get({ sandboxId: id }, { signal })).sandbox.state;
+            if (state === "archived") return;
+          }
+          await wait(
+            (pollSignal) =>
+              api.getNetworkPolicy({ sandboxId: id }, { signal: pollSignal }),
+            (r) => enforced(r.network),
+            signal
+          );
+        });
       },
       async setTimeout(ms) {
         await api.update({
@@ -809,6 +1004,8 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
         await api.deleteSavedSnapshot({ name });
       },
       async fork(count, ctx) {
+        if (!Number.isSafeInteger(count) || count <= 0)
+          throw bad("Boat fork count must be a positive finite integer");
         // A native fork uses a stale background snapshot. Save fresh disk first.
         const snapshotName = `sbox-fork-${crypto.randomUUID()}`;
         const children: DriverHandle<BoatRaw>[] = [];
@@ -827,42 +1024,45 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
               "Boat did not return inbound allow rules; refusing to relax fork access"
             );
           for (let i = 0; i < count; i++) {
-            const r = await api.create(
+            const r = await createOwned(
+              api,
               {
-                createSandboxRequest: {
-                  from: snap.name,
-                  labels: source.labels,
-                  type: source.type,
-                  ttlSeconds: source.ttlSeconds,
-                  noEnv: opts.noEnv ?? true,
-                  ...(knownEnv ? { env: knownEnv } : {}),
-                  ...(source.environment
-                    ? { environment: source.environment }
-                    : {}),
-                  network: {
-                    mode: policy.mode,
-                    allow: policy.allow,
-                    inbound: policy.inbound,
-                    inboundAllow: policy.inboundAllow,
-                  },
+                from: snap.name,
+                labels: source.labels,
+                type: source.type,
+                ttlSeconds: source.ttlSeconds,
+                noEnv: opts.noEnv ?? true,
+                ...(knownEnv ? { env: knownEnv } : {}),
+                ...(source.environment
+                  ? { environment: source.environment }
+                  : {}),
+                network: {
+                  mode: policy.mode,
+                  allow: policy.allow,
+                  inbound: policy.inbound,
+                  inboundAllow: policy.inboundAllow,
                 },
               },
-              { signal: ctx.signal }
+              ctx.signal
             );
             children.push(makeHandle(api, r.sandbox, visibility, knownEnv));
             await ready(api, r.sandbox.id, ctx.signal);
           }
-          await api.deleteSavedSnapshot({ name: snapshotName });
+          await deadline(ctx.signal, (signal) =>
+            api.deleteSavedSnapshot({ name: snapshotName }, { signal })
+          );
           removed = true;
           return children;
         } catch (e) {
-          await Promise.allSettled(children.map((c) => c.destroy(ctx)));
+          await Promise.allSettled(
+            children.map((c) => c.destroy({ ...ctx, signal: undefined }))
+          );
           throw e;
         } finally {
           if (!removed)
-            await api
-              .deleteSavedSnapshot({ name: snapshotName })
-              .catch(() => undefined);
+            await deadline(undefined, (signal) =>
+              api.deleteSavedSnapshot({ name: snapshotName }, { signal })
+            ).catch(() => undefined);
         }
       },
       async createSsh() {
@@ -922,10 +1122,7 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       );
       const api = await apiFor(ctx);
       bopts.onEvent({ type: "status", status: "building" });
-      const r = await api.create(
-        { createSandboxRequest: config },
-        { signal: bopts.signal }
-      );
+      const r = await createOwned(api, config, bopts.signal);
       try {
         await ready(api, r.sandbox.id, bopts.signal);
         const s = await save(
