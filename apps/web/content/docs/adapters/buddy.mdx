@@ -79,8 +79,11 @@ metadata and setup state, then applies metadata, state and limit filters. The
 current list endpoint has no cursor or page parameters.
 
 Named creates and `getOrCreate()` reuse the identifier. A create idempotency key
-derives a stable identifier, and a conflicting concurrent create reconnects to
-the winner. Buddy does not expose a native idempotency header.
+derives a stable identifier (`sbox-<hash>`), and a conflicting concurrent create
+reconnects to the winner. Buddy does not expose a native idempotency header, so
+`idempotency` is `exact` by way of the unique identifier: a retried create looks
+the identifier up first, and a racing create gets a conflict instead of a second
+VM. A reused VM is started if it is stopped and awaited until it is running.
 
 ## Commands and files
 
@@ -152,24 +155,85 @@ resources at sandbox creation instead. Snapshots survive deletion
 of their source VM. Clone uses Buddy's native clone API; snapshot memory capture
 and in-place restore are unsupported.
 
-## Spec mapping and limits
+## Capabilities
 
-- `template` strings select Ubuntu 22.04/24.04 or a built snapshot template id/alias.
-  `fromSnapshot` accepts any snapshot ID; a Buddy `TemplateRef` selects a built snapshot.
-- Metadata round-trips through encoded tags. Env becomes variables; inline secret
-  values become encrypted variables. Named vault references and egress secrets
-  are rejected, so `secretsVault` remains unsupported.
-- CPU and memory round up to the smallest paired size from 1 vCPU / 2 GiB to
-  12 vCPU / 24 GiB. Disk is fixed at 50 GiB. Other disk sizes, shm and GPUs fail.
-- Idle timeout maps to Buddy's timeout seconds, rounding up. Stop preserves disk,
-  not RAM. Endpoint traffic always wakes a stopped VM; commands do not.
-- Hard `maxAgeMs`, `ttlMs`, `setTimeout`, idle pause/destroy, and
-  `autoResume: false` are rejected. Stop/start is supported; memory pause is not.
-- Port declarations create HTTP endpoints with the requested preview visibility.
-  A sandbox created with private visibility keeps future adapter previews private,
-  including after reconnect.
-- Volumes, egress restrictions/injection, metrics, file watching and programmatic
-  SSH credentials are unsupported. Buddy's UI and CLI still provide SSH access.
+| Capability                      |    Level    | Notes                                                                 |
+| ------------------------------- | :---------: | --------------------------------------------------------------------- |
+| `background` / `killProcess`    |   native    | tracked executions; kill uses Buddy's cancellation API                |
+| `streaming`                     |  emulated   | an in-VM Node wrapper frames stdout and stderr, so they stay separate |
+| `filesUpload`                   |   native    | multipart upload                                                      |
+| `list`                          |   native    | the complete project collection, hydrated per sandbox                 |
+| `stop`                          |   native    | the disk persists (`preservesDiskOnStop`), RAM does not               |
+| `snapshot` / `fork`             |   native    | disk only; fork uses Buddy's clone API                                |
+| `exposePort` / `privatePreview` |   native    | HTTP endpoints; private ones use Basic auth from `previewAuth`        |
+| `region`                        |   native    | selects the API account (`US`, `EU`, `AS`); `spec.region` must match  |
+| `templateBuild`                 |  emulated   | builds a disk snapshot from a snapshot source                         |
+| `codeInterpreter`               |  emulated   | fresh Python, JavaScript or TypeScript process per call               |
+| `pause` / `setTimeout`          | unsupported | memory pause and hard-age limits don't exist; use `stop()`            |
+| `stdin` / `pty`                 | unsupported | `stdin` on `run()` is finite only                                     |
+| `egressControl` / `volumes`     | unsupported |                                                                       |
+| `filesWatch` / `proxiedFetch`   | unsupported |                                                                       |
+| `ssh` / `metrics`               | unsupported | Buddy's UI and CLI still provide SSH                                  |
+| `gpu` / `secretsVault`          | unsupported | inline encrypted secrets work; named vault references are rejected    |
+| `statefulKernel`                | unsupported |                                                                       |
+
+`perCommandEnvCwd` and `exitCodeNative` are `true`. `previewModel` is `tunnel`
+and `previewBrowserAuth` is `false`.
+
+### How the spec maps
+
+| sbox                           | Buddy                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| `template`                     | `os` (`ubuntu:22.04` / `ubuntu:24.04`), or a built snapshot template id or alias |
+| `fromSnapshot` / `templateRef` | create from snapshot                                                             |
+| `name` / `idempotencyKey`      | `name` and `identifier` (`sbox-<hash>` when unnamed; a retried create reuses it) |
+| `env`, env-mode `secrets`      | `variables` (secrets are `encrypted`)                                            |
+| `metadata`                     | encoded `tags`                                                                   |
+| `resources.vcpus` / `memoryMB` | `resources` tier, rounded up to the smallest paired size                         |
+| `region`                       | must match the provider's `region`                                               |
+| `lifecycle.idleTimeoutMs`      | `timeout`, in whole seconds rounded up                                           |
+| `ports`                        | HTTP `endpoints`, public or Basic-auth by `previewVisibility`                    |
+
+`template` strings select Ubuntu 22.04/24.04 or a built snapshot template.
+`fromSnapshot` accepts any snapshot ID. Env values and inline secrets must be
+valid variable keys, and a secret may not reuse an env key. A sandbox created with
+private visibility keeps future adapter previews private, including after
+reconnect.
+
+The create contract for this adapter:
+
+| Field                          | Level         | Behavior                                                                        |
+| ------------------------------ | ------------- | ------------------------------------------------------------------------------- |
+| `idempotency`                  | `exact`       | unique identifier derived from the key; a racing retry reconnects to the winner |
+| `resources.vcpus` / `memoryMB` | `approximate` | rounded up to Buddy's paired tier, from 1 vCPU / 2 GiB to 12 vCPU / 24 GiB      |
+| `resources.diskMB`             | `rejected`    | Buddy's disk is a fixed 50 GiB; only `51200` is accepted                        |
+| `resources.shmMB`, `gpu`       | `rejected`    | throws `Validation`                                                             |
+| `lifecycle.idleTimeoutMs`      | `approximate` | rounded up to whole seconds (`idleTimeoutStepMs: 1000`)                         |
+| `lifecycle.maxAgeMs` / `ttlMs` | `rejected`    | Buddy has no hard-age limit                                                     |
+
+`onIdle` other than `stop`, `autoResume: false`, volumes, egress policies and
+named vault secrets also throw `Validation`. Stop preserves disk, not RAM, and
+endpoint traffic always wakes a stopped VM; commands do not.
+
+No `maxPorts` or label limits are declared: the adapter enforces none, and Buddy
+documents none. Metadata entries share the sandbox's tag list with one adapter
+tag, `sbox-private-preview`.
+
+### Size presets
+
+Buddy sells fixed paired tiers (`1x2` through `12x24`: N vCPU and 2N GiB) on a
+fixed 50 GiB disk, so `spec.size` lands on a real tier:
+
+| Preset   | Tier   | Resources                        |
+| -------- | ------ | -------------------------------- |
+| `small`  | `1x2`  | 1 vCPU, 2 GB memory, 50 GB disk  |
+| `medium` | `2x4`  | 2 vCPU, 4 GB memory, 50 GB disk  |
+| `large`  | `4x8`  | 4 vCPU, 8 GB memory, 50 GB disk  |
+| `xlarge` | `8x16` | 8 vCPU, 16 GB memory, 50 GB disk |
+
+Fields in `resources` override the preset, so `size: "large"` with
+`resources: { diskMB: 100_000 }` is rejected. Use `resources.vcpus` and
+`memoryMB` for the other tiers.
 
 ## Verification limits
 

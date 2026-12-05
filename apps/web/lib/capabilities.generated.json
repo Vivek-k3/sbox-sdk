@@ -654,8 +654,43 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "exact",
+      "limits": {
+        "idleTimeoutStepMs": 1000
+      },
       "previewBrowserAuth": false,
       "previewModel": "tunnel",
+      "sizes": {
+        "large": {
+          "diskMB": 51200,
+          "memoryMB": 8192,
+          "vcpus": 4
+        },
+        "medium": {
+          "diskMB": 51200,
+          "memoryMB": 4096,
+          "vcpus": 2
+        },
+        "small": {
+          "diskMB": 51200,
+          "memoryMB": 2048,
+          "vcpus": 1
+        },
+        "xlarge": {
+          "diskMB": 51200,
+          "memoryMB": 16384,
+          "vcpus": 8
+        }
+      },
+      "specSupport": {
+        "diskMB": "rejected",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "rejected",
+        "memoryMB": "approximate",
+        "shmMB": "rejected",
+        "vcpus": "approximate"
+      },
       "templateSources": ["snapshot"]
     },
     "name": "buddy"

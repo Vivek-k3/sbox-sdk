@@ -20,7 +20,7 @@ import type {
 import { runConformance } from "../conformance/index.js";
 import { createSandboxClient } from "../index.js";
 import { memory } from "../memory/index.js";
-import { COMMAND_PROGRAM, commandRequest } from "./command.js";
+import { COMMAND_PROGRAM, commandRequest, userCommand } from "./command.js";
 import type { CommandInput } from "./command.js";
 import {
   buddy,
@@ -695,6 +695,75 @@ describe.skipIf(!sdkSupported)(
       const c = await p.getOrCreate!({ name: "named" }, ctx),
         d = await p.getOrCreate!({ name: "named" }, ctx);
       expect(c.id).toBe(d.id);
+    });
+    it("starts a stopped box found by a retried idempotency key", async () => {
+      const p = provider();
+      const first = await p.create({}, { ...ctx, idempotencyKey: "stopped" });
+      const record = boxes.get(first.id)!;
+      record.data = { ...record.data, status: "STOPPED" };
+      const retry = await p.create({}, { ...ctx, idempotencyKey: "stopped" });
+      expect(retry.id).toBe(first.id);
+      expect((await retry.getInfo(ctx)).state).toBe("running");
+      expect(boxes.size).toBe(1);
+    });
+    it("lands size presets on native tiers and keeps the fixed disk valid", async () => {
+      const client = createSandboxClient({
+        provider: provider(),
+        telemetry: false,
+      });
+      for (const [size, tier] of [
+        ["small", "1x2"],
+        ["medium", "2x4"],
+        ["large", "4x8"],
+        ["xlarge", "8x16"],
+      ] as const) {
+        requests.length = 0;
+        const sandbox = await client.create({ size });
+        expect(requests.find((r) => r.method === "POST")?.body).toMatchObject({
+          resources: tier,
+        });
+        await sandbox.destroy();
+      }
+      await expect(
+        client.create({ size: "large", resources: { diskMB: 100_000 } })
+      ).rejects.toThrow("fixed 50 GiB");
+    });
+    it("declares the create contract it enforces", () => {
+      const flags = provider().flags!;
+      expect(flags.idempotency).toBe("exact");
+      expect(flags.specSupport).toMatchObject({
+        diskMB: "rejected",
+        maxAgeMs: "rejected",
+        shmMB: "rejected",
+        gpu: "rejected",
+        vcpus: "approximate",
+        memoryMB: "approximate",
+        idleTimeoutMs: "approximate",
+      });
+      expect(flags.limits).toEqual({ idleTimeoutStepMs: 1000 });
+    });
+    it("skips sandboxes deleted between list and hydration", async () => {
+      const { Sandbox } = await import("@buddy-works/sandbox-sdk");
+      const handle = await provider().create({}, ctx);
+      const rows = vi
+        .spyOn(Sandbox, "list")
+        .mockResolvedValue([{ id: "ghost" }, { id: handle.id }]);
+      try {
+        const ids: string[] = [];
+        for await (const entry of provider().list!(undefined, ctx))
+          ids.push(entry.id);
+        expect(ids).toEqual([handle.id]);
+      } finally {
+        rows.mockRestore();
+      }
+    });
+    it("lists the caller's command, not the framing wrapper", async () => {
+      const framed = await commandRequest("echo 'quoted' && sleep 5", {
+        env: { A: "b" },
+      });
+      expect(userCommand(framed)).toBe("echo 'quoted' && sleep 5");
+      expect(userCommand("plain command")).toBe("plain command");
+      expect(userCommand(undefined)).toBe("");
     });
     it("models previews as public or Basic header auth and preserves unrelated endpoints", async () => {
       const handle = await provider().create({}, ctx),

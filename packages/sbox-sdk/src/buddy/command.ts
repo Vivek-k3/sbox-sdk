@@ -67,3 +67,29 @@ export async function commandRequest(
   };
   return `node -e ${shellQuote(COMMAND_PROGRAM)} ${shellQuote(Buffer.from(JSON.stringify(input)).toString("base64"))}`;
 }
+
+/**
+ * The caller's command inside a framed Buddy command line, so process listings
+ * show it instead of the wrapper. Anything unrecognized comes back unchanged.
+ */
+export function userCommand(raw: string | undefined = ""): string {
+  const encoded = /^node -e '(?:[^']|'\\'')*' '([A-Za-z0-9+/=]+)'$/.exec(
+    raw
+  )?.[1];
+  if (!encoded) return raw;
+  try {
+    const input: unknown = JSON.parse(
+      Buffer.from(encoded, "base64").toString()
+    );
+    if (
+      typeof input === "object" &&
+      input !== null &&
+      "command" in input &&
+      typeof input.command === "string"
+    )
+      return input.command;
+  } catch {
+    /* Not one of ours. */
+  }
+  return raw;
+}

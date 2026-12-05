@@ -18,6 +18,7 @@ import {
   assertEnvKeys,
 } from "../adapter/index.js";
 import type {
+  CapabilityFlags,
   CapabilityMap,
   SandboxProvider,
   DriverHandle,
@@ -32,7 +33,7 @@ import type {
   TemplateRef,
   CallContext,
 } from "../adapter/index.js";
-import { bytes, commandRequest } from "./command.js";
+import { bytes, commandRequest, userCommand } from "./command.js";
 
 type Mod = typeof import("@buddy-works/sandbox-sdk");
 let mod: Promise<Mod> | undefined;
@@ -77,6 +78,49 @@ export const BUDDY_CAPS = {
   volumes: "unsupported",
 } as const satisfies CapabilityMap;
 export type BuddyCaps = typeof BUDDY_CAPS;
+
+/** Buddy's fixed local disk; `toBuddyConfig` accepts only this `diskMB`. */
+const DISK_MB = 51_200;
+
+const BUDDY_FLAGS: CapabilityFlags = {
+  exitCodeNative: true,
+  perCommandEnvCwd: true,
+  preservesDiskOnStop: true,
+  preservesMemoryOnPause: false,
+  previewModel: "tunnel",
+  previewBrowserAuth: false,
+  resumeChangesId: false,
+  templateSources: ["snapshot"],
+  // `create()` derives a unique Buddy identifier from the key (or uses
+  // `spec.name`) and looks it up first; a racing create gets a 409 and
+  // reconnects to the winner instead of making a twin.
+  idempotency: "exact",
+  limits: {
+    // `timeout` is sent as whole seconds, rounded up (`seconds()`).
+    idleTimeoutStepMs: 1000,
+  },
+  // Buddy sells paired vCPU x 2 GiB tiers (1x2 ... 12x24) on a fixed 50 GiB
+  // disk. The presets land on four of them.
+  sizes: {
+    large: { diskMB: DISK_MB, memoryMB: 8192, vcpus: 4 },
+    medium: { diskMB: DISK_MB, memoryMB: 4096, vcpus: 2 },
+    small: { diskMB: DISK_MB, memoryMB: 2048, vcpus: 1 },
+    xlarge: { diskMB: DISK_MB, memoryMB: 16_384, vcpus: 8 },
+  },
+  specSupport: {
+    // Only the fixed 50 GiB is accepted; any other value throws.
+    diskMB: "rejected",
+    gpu: "rejected",
+    // Whole seconds, rounded up.
+    idleTimeoutMs: "approximate",
+    // Hard age limits (maxAgeMs / ttlMs) throw.
+    maxAgeMs: "rejected",
+    // CPU and memory snap up to the smallest paired tier.
+    memoryMB: "approximate",
+    shmMB: "rejected",
+    vcpus: "approximate",
+  },
+};
 export type BuddyRaw = BuddySandbox;
 
 const validation = (message: string) =>
@@ -284,7 +328,7 @@ export function toBuddyConfig(
     r?.gpuCount !== undefined
   )
     throw validation("Buddy cannot configure shmMB or GPUs");
-  if (r?.diskMB !== undefined && r.diskMB !== 51_200)
+  if (r?.diskMB !== undefined && r.diskMB !== DISK_MB)
     throw validation("Buddy has a fixed 50 GiB disk");
   for (const value of [r?.vcpus, r?.memoryMB])
     if (value !== undefined && (!Number.isFinite(value) || value <= 0))
@@ -744,7 +788,7 @@ export function buddy(
       async listProcesses() {
         return (await box.listCommands())
           .filter((c) => c.data.status === "INPROGRESS")
-          .map((c) => ({ id: c.id, cmd: c.data.command ?? "" }));
+          .map((c) => ({ id: c.id, cmd: userCommand(c.data.command) }));
       },
       async readFile(path) {
         if (
@@ -960,13 +1004,26 @@ export function buddy(
       const identifier = `sbox-${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
       config = { ...config, name: identifier, identifier };
     }
+    // A box found by identifier may still be booting (a racing attempt) or
+    // stopped (idle timeout), so bring it to RUNNING before handing it out.
+    const reuse = async (): Promise<DriverHandle<BuddyRaw>> => {
+      const existing = await Sandbox.getByIdentifier(config.identifier!, {
+        connection: conn,
+      });
+      ctx.signal?.throwIfAborted();
+      await existing.refresh();
+      const { status } = existing.data;
+      if (status === "STOPPING") await existing.waitUntilStopped();
+      if (status === "STOPPING" || status === "STOPPED") await existing.start();
+      else {
+        await existing.waitUntilReady();
+        await existing.waitUntilRunning();
+      }
+      return make(existing);
+    };
     if (key || spec.name) {
       try {
-        return make(
-          await Sandbox.getByIdentifier(config.identifier!, {
-            connection: conn,
-          })
-        );
+        return await reuse();
       } catch (error) {
         if (mapBuddyError(error)?.code !== "NotFound") throw error;
       }
@@ -990,19 +1047,18 @@ export function buddy(
         try {
           await box.destroy();
         } catch (cleanup) {
-          throw failure(
-            `Buddy readiness failed and cleanup of ${box.initializedId} failed: ${String(cleanup)}`
+          // The VM still exists: a retry must not pile another one on top.
+          throw new SandboxError(
+            "Provider",
+            `Buddy readiness failed and cleanup of ${box.initializedId} failed: ${String(cleanup)}`,
+            { provider: PROVIDER, retryable: false }
           );
         }
         throw error;
       }
     } catch (error) {
       if ((key || spec.name) && mapBuddyError(error)?.code === "Conflict")
-        return make(
-          await Sandbox.getByIdentifier(config.identifier!, {
-            connection: conn,
-          })
-        );
+        return await reuse();
       throw error;
     }
   };
@@ -1010,16 +1066,7 @@ export function buddy(
     name: PROVIDER,
     capabilities: BUDDY_CAPS,
     mapError: mapBuddyError,
-    flags: {
-      exitCodeNative: true,
-      perCommandEnvCwd: true,
-      preservesDiskOnStop: true,
-      preservesMemoryOnPause: false,
-      previewModel: "tunnel",
-      previewBrowserAuth: false,
-      resumeChangesId: false,
-      templateSources: ["snapshot"],
-    },
+    flags: BUDDY_FLAGS,
     create,
     getOrCreate: create,
     async connect(id) {
@@ -1033,7 +1080,14 @@ export function buddy(
       let count = 0;
       for (const row of await Sandbox.list(config)) {
         if (!row.id) throw failure("Buddy list returned a row without an id");
-        const box = await Sandbox.getById(row.id, config);
+        let box: BuddySandbox;
+        try {
+          box = await Sandbox.getById(row.id, config);
+        } catch (error) {
+          // Deleted between the list and the hydrating read.
+          if (mapBuddyError(error)?.code === "NotFound") continue;
+          throw error;
+        }
         const entry = info(box.data);
         if (filter?.state && filter.state !== entry.state) continue;
         if (
