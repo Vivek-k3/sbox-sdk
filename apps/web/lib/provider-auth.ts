@@ -26,6 +26,12 @@ export interface ProviderAuth {
 }
 
 export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
+  agentos: {
+    notes:
+      "No account, key or Docker daemon: the adapter boots an agentOS VM inside your Node process. Install the optional peer dependency @rivet-dev/agentos-core; agentOS needs Node >= 22 on macOS or Linux (glibc), x64 or arm64.",
+    summary: "No credentials: runs in-process.",
+    vars: [],
+  },
   "aws-lambda": {
     notes:
       "Credentials and region resolve through the standard AWS SDK chain (environment variables, shared config, or an instance/task role) when the `credentials` / `region` options are omitted.",

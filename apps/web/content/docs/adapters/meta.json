@@ -4,6 +4,7 @@
   "pages": [
     "memory",
     "docker",
+    "agentos",
     "e2b",
     "daytona",
     "vercel",

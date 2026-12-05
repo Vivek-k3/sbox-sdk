@@ -9,6 +9,15 @@ export interface ProviderLink {
 }
 
 export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
+  agentos: [
+    { href: "https://rivet.dev/agentos", label: "Website" },
+    { href: "https://rivet.dev/agentos/docs/embedded", label: "Docs" },
+    { href: "https://github.com/rivet-dev/agentos", label: "GitHub" },
+    {
+      href: "https://www.npmjs.com/package/@rivet-dev/agentos-core",
+      label: "npm",
+    },
+  ],
   "aws-lambda": [
     {
       href: "https://aws.amazon.com/lambda/lambda-microvms/",

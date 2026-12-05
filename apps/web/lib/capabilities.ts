@@ -168,6 +168,11 @@ const META: [id: string, name: string, note: string][] = [
     "Docker",
     "Local containers via the Engine API: OrbStack, Docker Desktop, Colima, Podman.",
   ],
+  [
+    "agentos",
+    "Rivet agentOS",
+    "In-process WebAssembly + V8 VM: no credentials, no Docker, boots in ~1s.",
+  ],
   ["e2b", "E2B", "Firecracker microVMs, code interpreter, Template builds."],
   [
     "daytona",
@@ -284,6 +289,7 @@ export const LEVEL_LABEL: Record<Level, string> = {
  * the page's `icon` frontmatter).
  */
 export const BETA_PROVIDERS: ReadonlySet<string> = new Set([
+  "agentos",
   "railway",
   "together",
 ]);

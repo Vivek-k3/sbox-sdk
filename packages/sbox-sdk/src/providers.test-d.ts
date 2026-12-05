@@ -6,6 +6,7 @@
  */
 import { expectTypeOf } from "vitest";
 
+import type { AgentOsCaps } from "./agentos/index.js";
 import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
 import type { BLAXEL_CAPS } from "./blaxel/index.js";
@@ -114,6 +115,17 @@ export function _providerTypeChecks(): void {
   expectTypeOf<
     Client<typeof UPSTASH_BOX_CAPS>["templates"]
   >().toEqualTypeOf<undefined>();
+
+  // agentOS (embedded): in-process VM with PTY, code interpreter and
+  // filesystem snapshots; no ports, egress control, SSH or templates.
+  expectTypeOf<SB<AgentOsCaps>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<SB<AgentOsCaps>["code"]>().toEqualTypeOf<CodeAPI>();
+  expectTypeOf<SB<AgentOsCaps>["snapshots"]>().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<AgentOsCaps>["ports"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<AgentOsCaps>["network"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<AgentOsCaps>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<Client<AgentOsCaps>["templates"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<Client<AgentOsCaps>["volumes"]>().toEqualTypeOf<undefined>();
 
   // The in-memory reference implements everything except the code interpreter.
   expectTypeOf<SB<MemoryCaps>["code"]>().toEqualTypeOf<undefined>();

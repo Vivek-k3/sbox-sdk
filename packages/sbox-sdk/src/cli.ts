@@ -132,6 +132,11 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   beam: { caps: "BEAM_CAPS", factory: "beam", pkg: "@beamcloud/beam-js" },
   railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
   docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
+  agentos: {
+    caps: "AGENTOS_CAPS",
+    factory: "agentos",
+    pkg: "@rivet-dev/agentos-core",
+  },
   superserve: {
     caps: "SUPERSERVE_CAPS",
     factory: "superserve",
@@ -200,7 +205,7 @@ function printHelp(): void {
       "",
       "Credentials are read from the environment (e.g. E2B_API_KEY, DAYTONA_API_KEY,",
       "MODAL_TOKEN_ID/MODAL_TOKEN_SECRET; see each provider's docs). caps and doctor",
-      "run fully offline; docker needs no credentials.",
+      "run fully offline; docker and agentos need no credentials.",
     ].join("\n")
   );
 }

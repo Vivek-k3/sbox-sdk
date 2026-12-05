@@ -4,6 +4,7 @@
   "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
+    "agentos",
     "ai",
     "cloudflare-sandbox",
     "code-interpreter",
@@ -14,6 +15,7 @@
     "fly-sprites",
     "freestyle",
     "microvm",
+    "rivet",
     "sandbox",
     "superserve",
     "tensorlake",
@@ -186,6 +188,10 @@
     "./docker": {
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
+    },
+    "./agentos": {
+      "types": "./dist/agentos/index.d.ts",
+      "import": "./dist/agentos/index.js"
     }
   },
   "scripts": {
@@ -214,6 +220,7 @@
     "@mastra/core": "^1.46.0",
     "@northflank/js-client": "^0.13.0",
     "@openai/agents": "^0.12.0",
+    "@rivet-dev/agentos-core": "0.4.9",
     "@runloop/api-client": "*",
     "@sbox-sdk/config": "workspace:*",
     "@superserve/sdk": "^0.13.0",
@@ -247,6 +254,7 @@
     "@mastra/core": "^1.0.0",
     "@northflank/js-client": ">=0.13.0",
     "@openai/agents": ">=0.12.0",
+    "@rivet-dev/agentos-core": "^0.4.9",
     "@runloop/api-client": ">=1.24.0",
     "@superserve/sdk": ">=0.13.0",
     "@upstash/box": ">=0.8.0",
@@ -298,6 +306,9 @@
       "optional": true
     },
     "@openai/agents": {
+      "optional": true
+    },
+    "@rivet-dev/agentos-core": {
       "optional": true
     },
     "@runloop/api-client": {

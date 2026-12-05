@@ -4,9 +4,9 @@
 `Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
 and the rest of your code stays the same.
 
-> Status: **alpha** (`0.x`). 20 provider adapters plus a built-in in-memory
+> Status: **alpha** (`0.x`). 22 provider adapters plus a built-in in-memory
 > provider. Every adapter passes the shared conformance suite offline against a
-> fake of its real SDK. `docker` also passes it live; the cloud adapters need
+> fake of its real SDK. `docker` and `agentos` also pass it live; the cloud adapters need
 > live verification with real accounts (see `pnpm test:live`).
 
 📚 **Docs:** [sbox-sdk.vercel.app](https://sbox-sdk.vercel.app)
@@ -103,6 +103,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Provider       | Import                 | Peer SDK                          | Templates  | Browser-safe private previews |
 | -------------- | ---------------------- | --------------------------------- | ---------- | ----------------------------- |
 | Docker (local) | `sbox-sdk/docker`      | _none (Engine API)_               | ✅         | n/a (localhost)               |
+| Rivet agentOS  | `sbox-sdk/agentos`     | `@rivet-dev/agentos-core`         | ❌         | n/a (no ports)                |
 | E2B            | `sbox-sdk/e2b`         | `@e2b/code-interpreter`           | ✅         | ❌ (header token)             |
 | Daytona        | `sbox-sdk/daytona`     | `@daytona/sdk`                    | ✅         | ✅                            |
 | Vercel         | `sbox-sdk/vercel`      | `@vercel/sandbox`                 | ❌         | ❌ (public only)              |

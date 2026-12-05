@@ -4,7 +4,7 @@ description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
   Together, Upstash Box, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
-  Docker, and a built-in in-memory provider). Covers installing the SDK plus an
+  Docker, Rivet agentOS, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
   files, executing code, building templates from a Dockerfile, exposing ports
   (incl. browser-safe private previews), PTY terminals, pause/resume, and giving an AI agent
@@ -41,7 +41,9 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Blaxel →
-   `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
+   `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`, Rivet agentOS →
+   `@rivet-dev/agentos-core` (`sbox-sdk/agentos`: an in-process WebAssembly + V8 VM
+   with no credentials, Docker or cloud account; Node >= 22 on macOS/Linux). **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
    **in-memory** provider (`sbox-sdk/memory`), which is the zero-config default
