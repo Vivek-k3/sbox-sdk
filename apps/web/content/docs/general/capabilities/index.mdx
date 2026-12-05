@@ -74,6 +74,7 @@ Some differences aren't present/absent — they change semantics. These are `cap
 | `preservesDiskOnStop`    | Disk survives a stop                                                                    |
 | `perCommandEnvCwd`       | If `false`, the core wraps exec in `sh -c 'cd … && KEY=v …'`                            |
 | `exitCodeNative`         | If `false`, the core synthesizes the exit code via a `$?` echo                          |
+| `stdinNative`            | If `true`, buffered `stdin` goes to the provider as is, not piped in via `base64 -d`    |
 | `previewModel`           | How exposed-port URLs are formed (`subdomain`, `declaredPorts`, `wildcardDNS`, `ip`, …) |
 | `idempotency`            | How safely `create()` can be retried with the same key (see below)                      |
 | `specSupport`            | How each sizing and lifecycle field is applied (see below)                              |
@@ -129,7 +130,7 @@ await client.create({ size: "large", resources: { diskMB: 100_000 } });
 | `large`  | 4 vCPU, 8 GB memory, 40 GB disk  |
 | `xlarge` | 8 vCPU, 16 GB memory, 80 GB disk |
 
-Providers with fixed tiers declare their own `sizes`, so a preset lands on a real tier rather than being rounded up. [Upstash Box](/adapters/upstash-box) maps to its `small`/`medium`/`large` boxes and has no `xlarge`. [Freestyle](/adapters/freestyle) maps to its Ubuntu base snapshots (`ubuntu-sm` to `ubuntu-xl`). A preset the provider doesn't offer throws a `Validation` error. Through a `router()`, each route expands the preset with its own sizes, and a route without it fails over to the next.
+Providers with fixed tiers declare their own `sizes`, so a preset lands on a real tier rather than being rounded up. [Upstash Box](/adapters/upstash-box) maps to its `small`/`medium`/`large` boxes and has no `xlarge`. [Freestyle](/adapters/freestyle) maps to its Ubuntu base snapshots (`ubuntu-sm` to `ubuntu-xl`). [Boat](/adapters/boat) maps to its `small`, `default`, `large` and `xlarge` machine types. A preset the provider doesn't offer throws a `Validation` error. Through a `router()`, each route expands the preset with its own sizes, and a route without it fails over to the next.
 
 ### `limits`
 
@@ -145,4 +146,4 @@ An omitted limit means none is known. The client checks ports and labels before 
 
 ## Per-provider matrix
 
-For the full `native` / `emulated` / `unsupported` breakdown across every adapter, see the interactive [capability graph](/general/capabilities/graph) — or each adapter's **Capabilities** section: [memory](/adapters/memory), [E2B](/adapters/e2b), [Vercel](/adapters/vercel), [Cloudflare](/adapters/cloudflare), [Daytona](/adapters/daytona), [Modal](/adapters/modal), [Fly](/adapters/fly), [AWS Lambda](/adapters/aws-lambda), [Northflank](/adapters/northflank), [Runloop](/adapters/runloop), [CodeSandbox](/adapters/codesandbox), [Morph](/adapters/morph), [Blaxel](/adapters/blaxel), [Beam](/adapters/beam), [Railway](/adapters/railway).
+For the full `native` / `emulated` / `unsupported` breakdown across every adapter, see the interactive [capability graph](/general/capabilities/graph) — or each adapter's **Capabilities** section: [memory](/adapters/memory), [E2B](/adapters/e2b), [Vercel](/adapters/vercel), [Cloudflare](/adapters/cloudflare), [Daytona](/adapters/daytona), [Modal](/adapters/modal), [Fly](/adapters/fly), [AWS Lambda](/adapters/aws-lambda), [Northflank](/adapters/northflank), [Runloop](/adapters/runloop), [CodeSandbox](/adapters/codesandbox), [Morph](/adapters/morph), [Blaxel](/adapters/blaxel), [Beam](/adapters/beam), [Railway](/adapters/railway), [Instabox](/adapters/instabox).

@@ -9,8 +9,11 @@
 import type { ComponentType, SVGProps } from "react";
 
 import { AwsLambdaIcon } from "./aws-lambda";
+import { BasetenIcon } from "./baseten";
 import { BeamIcon } from "./beam";
 import { BlaxelIcon } from "./blaxel";
+import { BoatIcon } from "./boat";
+import { BuddyIcon } from "./buddy";
 import { CloudflareIcon } from "./cloudflare";
 import { CodesandboxIcon } from "./codesandbox";
 import { DaytonaIcon } from "./daytona";
@@ -19,7 +22,9 @@ import { E2bIcon } from "./e2b";
 import { FlyIcon } from "./fly";
 import { FreestyleIcon } from "./freestyle";
 import { LuxorIcon } from "./luxor";
+import { InstaboxIcon } from "./instabox";
 import { MemoryIcon } from "./memory";
+import { MicrosandboxIcon } from "./microsandbox";
 import { ModalIcon } from "./modal";
 import { MorphIcon } from "./morph";
 import { NorthflankIcon } from "./northflank";
@@ -33,17 +38,22 @@ import { UpstashBoxIcon } from "./upstash-box";
 import { VercelIcon } from "./vercel";
 
 export {
+  BuddyIcon,
+  BasetenIcon,
   AwsLambdaIcon,
   BeamIcon,
+  BoatIcon,
   BlaxelIcon,
   CloudflareIcon,
   CodesandboxIcon,
   DaytonaIcon,
   E2bIcon,
   FlyIcon,
+  InstaboxIcon,
   MemoryIcon,
   LuxorIcon,
   ModalIcon,
+  MicrosandboxIcon,
   MorphIcon,
   NorthflankIcon,
   RailwayIcon,
@@ -62,8 +72,11 @@ export type ProviderIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   "aws-lambda": AwsLambdaIcon,
+  baseten: BasetenIcon,
   beam: BeamIcon,
   blaxel: BlaxelIcon,
+  boat: BoatIcon,
+  buddy: BuddyIcon,
   cloudflare: CloudflareIcon,
   codesandbox: CodesandboxIcon,
   daytona: DaytonaIcon,
@@ -72,7 +85,10 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   fly: FlyIcon,
   freestyle: FreestyleIcon,
   luxor: LuxorIcon,
+  instabox: InstaboxIcon,
   memory: MemoryIcon,
+  microsandbox: MicrosandboxIcon,
+  "microsandbox-cloud": MicrosandboxIcon,
   modal: ModalIcon,
   morph: MorphIcon,
   northflank: NorthflankIcon,
