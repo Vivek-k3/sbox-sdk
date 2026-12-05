@@ -441,7 +441,8 @@ export async function cloud<const Req extends CapabilityName = never>(
 
   const provider: CloudProvider<Req> = {
     capabilities: caps as RouterCaps<Req>,
-    flags: session.flags,
+    // ExecRequest carries no stdin, so the core must always pipe it in.
+    flags: { ...session.flags, stdinNative: false },
     name: NAME,
     routes: session.routes,
 

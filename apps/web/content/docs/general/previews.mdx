@@ -49,5 +49,6 @@ client.capabilities.flags.previewBrowserAuth; // true → private previews work 
 
 ## Visibility
 
-- `visibility: "public"` (default): anyone with the URL.
+- `visibility: "public"`: anyone with the URL.
 - `visibility: "private"`: requires the `privatePreview` capability; otherwise it throws `NotSupportedError`.
+- Omitted: the provider's default. That is public on most providers, but a sandbox created with `previewVisibility: "private"`, or a private-by-default provider such as [Boat](/adapters/boat), returns a private preview. Check `preview.auth`, or pass `visibility` explicitly. An explicit value always wins (and the deprecated `private` flag is ignored when `visibility` is set).

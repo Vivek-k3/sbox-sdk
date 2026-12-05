@@ -8,7 +8,7 @@ import type { ConformanceOptions } from "../conformance/index.js";
 import type { SandboxProvider } from "../internal/types.js";
 
 export interface LiveConfig {
-  /** Must match the provider's `name`. */
+  /** Selection id, usually the provider name; variants may add a suffix. */
   name: string;
   /** Env vars that must ALL be set for this provider to run. */
   env: string[];

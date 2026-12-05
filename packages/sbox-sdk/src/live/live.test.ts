@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
 import { runConformance } from "../conformance/index.js";
 import type { LiveConfig } from "./types.js";
 
-const modules = import.meta.glob<{ live: LiveConfig }>("../*/live.ts", {
+const modules = import.meta.glob<{
+  live: LiveConfig;
+  liveVariants?: LiveConfig[];
+}>("../*/live.ts", {
   eager: true,
 });
 const only = process.env.SBOX_LIVE?.split(",")
@@ -17,7 +20,7 @@ const only = process.env.SBOX_LIVE?.split(",")
   .filter(Boolean);
 
 const configs = Object.values(modules)
-  .map((m) => m.live)
+  .flatMap((m) => [m.live, ...(m.liveVariants ?? [])])
   .filter((c) => !only || only.includes(c.name));
 
 describe("live conformance", () => {

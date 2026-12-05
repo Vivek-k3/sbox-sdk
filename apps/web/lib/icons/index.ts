@@ -1,15 +1,19 @@
 /**
- * Adapter logos as `currentColor` SVG components. Brand marks are sourced from
- * simple-icons (Vercel, Cloudflare, AWS, Fly, Modal) and daytona.io (Daytona);
- * E2B and the in-memory provider use authored glyphs (no public brand SVG).
+ * Adapter logos as SVG components, each from the company's official mark (see
+ * the source comment in each file). Single-colour marks are recoloured to
+ * `currentColor`; multi-colour marks and tiles are embedded from
+ * `/public/providers`. Only the in-memory provider uses an authored glyph.
  *
  * `PROVIDER_ICONS` is keyed by the same provider ids as `@/lib/capabilities`.
  */
 import type { ComponentType, SVGProps } from "react";
 
 import { AwsLambdaIcon } from "./aws-lambda";
+import { BasetenIcon } from "./baseten";
 import { BeamIcon } from "./beam";
 import { BlaxelIcon } from "./blaxel";
+import { BoatIcon } from "./boat";
+import { BuddyIcon } from "./buddy";
 import { CloudflareIcon } from "./cloudflare";
 import { CodesandboxIcon } from "./codesandbox";
 import { DaytonaIcon } from "./daytona";
@@ -17,7 +21,9 @@ import { DockerIcon } from "./docker";
 import { E2bIcon } from "./e2b";
 import { FlyIcon } from "./fly";
 import { FreestyleIcon } from "./freestyle";
+import { InstaboxIcon } from "./instabox";
 import { MemoryIcon } from "./memory";
+import { MicrosandboxIcon } from "./microsandbox";
 import { ModalIcon } from "./modal";
 import { MorphIcon } from "./morph";
 import { NorthflankIcon } from "./northflank";
@@ -32,16 +38,21 @@ import { UpstashBoxIcon } from "./upstash-box";
 import { VercelIcon } from "./vercel";
 
 export {
+  BuddyIcon,
+  BasetenIcon,
   AwsLambdaIcon,
   BeamIcon,
+  BoatIcon,
   BlaxelIcon,
   CloudflareIcon,
   CodesandboxIcon,
   DaytonaIcon,
   E2bIcon,
   FlyIcon,
+  InstaboxIcon,
   MemoryIcon,
   ModalIcon,
+  MicrosandboxIcon,
   MorphIcon,
   NorthflankIcon,
   RailwayIcon,
@@ -61,8 +72,11 @@ export type ProviderIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   "aws-lambda": AwsLambdaIcon,
+  baseten: BasetenIcon,
   beam: BeamIcon,
   blaxel: BlaxelIcon,
+  boat: BoatIcon,
+  buddy: BuddyIcon,
   cloudflare: CloudflareIcon,
   codesandbox: CodesandboxIcon,
   daytona: DaytonaIcon,
@@ -70,7 +84,10 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   e2b: E2bIcon,
   fly: FlyIcon,
   freestyle: FreestyleIcon,
+  instabox: InstaboxIcon,
   memory: MemoryIcon,
+  microsandbox: MicrosandboxIcon,
+  "microsandbox-cloud": MicrosandboxIcon,
   modal: ModalIcon,
   morph: MorphIcon,
   northflank: NorthflankIcon,

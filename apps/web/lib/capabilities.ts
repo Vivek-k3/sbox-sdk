@@ -159,6 +159,11 @@ const GEN = generated as unknown as Record<string, GeneratedEntry>;
 
 const META: [id: string, name: string, note: string][] = [
   [
+    "buddy",
+    "Buddy Sandboxes",
+    "Persistent Ubuntu VMs with idle stop, HTTP tunnels and disk snapshots.",
+  ],
+  [
     "memory",
     "In-Memory",
     "Zero-config, in-process: the reference adapter, for tests.",
@@ -167,6 +172,16 @@ const META: [id: string, name: string, note: string][] = [
     "docker",
     "Docker",
     "Local containers via the Engine API: OrbStack, Docker Desktop, Colima, Podman.",
+  ],
+  [
+    "microsandbox",
+    "Microsandbox",
+    "Local libkrun microVMs with retained jobs, snapshots and forks. Beta; Node 22+.",
+  ],
+  [
+    "microsandbox-cloud",
+    "Microsandbox Cloud",
+    "Managed microVMs with streamed exec, PTY, files and stopped disk snapshots. Beta.",
   ],
   ["e2b", "E2B", "Firecracker microVMs, code interpreter, Template builds."],
   [
@@ -206,6 +221,11 @@ const META: [id: string, name: string, note: string][] = [
     "CodeSandbox successor: Dockerfile snapshots, hibernate/resume.",
   ],
   [
+    "instabox",
+    "Instabox",
+    "Persistent Firecracker machines with memory-preserving pause, disk snapshots and browser-authenticated previews.",
+  ],
+  [
     "upstash-box",
     "Upstash Box",
     "Persistent containers that pause when idle; previews and snapshots.",
@@ -216,9 +236,19 @@ const META: [id: string, name: string, note: string][] = [
     "MicroVMs from warm pools: pause with memory, fork, snapshots, volumes, live egress rules.",
   ],
   [
+    "baseten",
+    "Baseten",
+    "Hosted microVMs with streamed commands, private previews, images and volumes.",
+  ],
+  [
     "blaxel",
     "Blaxel",
     "Standby sandboxes with snapshots, fork and preview tokens.",
+  ],
+  [
+    "boat",
+    "Boat",
+    "Persistent Ubuntu VMs, disk snapshots, SSH and protected previews.",
   ],
   ["beam", "Beam", "Serverless sandboxes with GPUs, images and snapshots."],
   [
@@ -289,6 +319,8 @@ export const LEVEL_LABEL: Record<Level, string> = {
  * the page's `icon` frontmatter).
  */
 export const BETA_PROVIDERS: ReadonlySet<string> = new Set([
+  "microsandbox",
+  "microsandbox-cloud",
   "railway",
   "together",
 ]);

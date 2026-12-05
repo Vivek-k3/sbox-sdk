@@ -270,6 +270,7 @@ function mergeFlags(providers: SandboxProvider[]): CapabilityFlags {
     ),
     exitCodeNative: all("exitCodeNative"),
     perCommandEnvCwd: all("perCommandEnvCwd"),
+    stdinNative: all("stdinNative"),
     preservesDiskOnStop: all("preservesDiskOnStop"),
     preservesMemoryOnPause: all("preservesMemoryOnPause"),
     previewBrowserAuth: all("previewBrowserAuth"),
