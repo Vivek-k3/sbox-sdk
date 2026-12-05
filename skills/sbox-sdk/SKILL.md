@@ -41,6 +41,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
 
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Buddy → `@buddy-works/sandbox-sdk@0.3.0`, Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Baseten → `@basetenlabs/sandbox@0.5.0` (Node 22+), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Microsandbox → `microsandbox` (Node 22+, matching native runtime), Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Boat → `@boatdev/sdk`, Blaxel →
@@ -186,6 +187,28 @@ The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdow
 
 When you need exact signatures or provider capability tables, fetch the relevant
 `/llms.mdx/...` page rather than guessing.
+
+## Buddy Sandboxes
+
+Import `buddy` from `sbox-sdk/buddy`. Install the exact optional peer
+`@buddy-works/sandbox-sdk@0.3.0`; it needs Node ^20.19.0 or >=22.12.0.
+Set BUDDY_TOKEN, BUDDY_WORKSPACE and BUDDY_PROJECT, optionally BUDDY_REGION
+(US, EU, AS) or BUDDY_API_URL. Enable the API in workspace settings and grant
+SANDBOX_READ / SANDBOX_WRITE / SANDBOX_MANAGE as needed. `verify()` only lists.
+
+Use ubuntu:22.04 / ubuntu:24.04 as template strings, `fromSnapshot` for existing
+snapshot IDs, or snapshot-only `client.templates.build()` results. Builds use a
+temporary VM and cost money. No Dockerfile or image builds. The fixed local disk
+persists across `stop()` / `resume()`; RAM does not. Map lifecycle.idleTimeoutMs
+to idle stop only. Hard maxAgeMs, setTimeout, pause and disabling traffic wake-up
+are unsupported. Never substitute stop for destroy when cleaning up.
+
+Tracked commands use Node framing to split Buddy's merged logs into stdout and
+stderr, with real exit codes, cwd/env, timeouts and finite ExecOptions.stdin.
+Interactive stdin, PTY, programmatic SSH credentials, volumes, egress control,
+metrics, GPUs, file watching and named vault references are unsupported.
+Private previews need explicit stable `previewAuth: { username, password }` and
+return Basic Authorization headers; they cannot authenticate browser WebSockets.
 
 ### Microsandbox
 

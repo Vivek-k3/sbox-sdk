@@ -159,6 +159,11 @@ const GEN = generated as unknown as Record<string, GeneratedEntry>;
 
 const META: [id: string, name: string, note: string][] = [
   [
+    "buddy",
+    "Buddy Sandboxes",
+    "Persistent Ubuntu VMs with idle stop, HTTP tunnels and disk snapshots.",
+  ],
+  [
     "memory",
     "In-Memory",
     "Zero-config, in-process: the reference adapter, for tests.",

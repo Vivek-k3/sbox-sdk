@@ -1,12 +1,13 @@
 {
   "name": "sbox-sdk",
   "version": "0.2.2",
-  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Docker and more) — swap the adapter import, keep your code.",
+  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
     "ai",
     "baseten",
     "boat",
+    "buddy",
     "cloudflare-sandbox",
     "code-interpreter",
     "daytona",
@@ -190,6 +191,10 @@
       "types": "./dist/docker/index.d.ts",
       "import": "./dist/docker/index.js"
     },
+    "./buddy": {
+      "types": "./dist/buddy/index.d.ts",
+      "import": "./dist/buddy/index.js"
+    },
     "./baseten": {
       "types": "./dist/baseten/index.d.ts",
       "import": "./dist/baseten/index.js"
@@ -230,6 +235,7 @@
     "@beamcloud/beam-js": "^1.1.6",
     "@blaxel/core": "^0.3.40",
     "@boatdev/sdk": "^1.14.1",
+    "@buddy-works/sandbox-sdk": "0.3.0",
     "@cloudflare/sandbox": "^0.12.14",
     "@codesandbox/sdk": "*",
     "@daytona/sdk": "^2.1.0",
@@ -269,6 +275,7 @@
     "@beamcloud/beam-js": ">=1.1.0",
     "@blaxel/core": ">=0.3.0",
     "@boatdev/sdk": "^1.14.1",
+    "@buddy-works/sandbox-sdk": "0.3.0",
     "@cloudflare/sandbox": "~0.12.14",
     "@codesandbox/sdk": "^2.4.0",
     "@daytona/sdk": ">=2.0.0",
@@ -370,6 +377,9 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "@buddy-works/sandbox-sdk": {
       "optional": true
     },
     "@basetenlabs/sandbox": {

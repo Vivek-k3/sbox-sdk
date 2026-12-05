@@ -13,6 +13,7 @@ import { BasetenIcon } from "./baseten";
 import { BeamIcon } from "./beam";
 import { BlaxelIcon } from "./blaxel";
 import { BoatIcon } from "./boat";
+import { BuddyIcon } from "./buddy";
 import { CloudflareIcon } from "./cloudflare";
 import { CodesandboxIcon } from "./codesandbox";
 import { DaytonaIcon } from "./daytona";
@@ -36,6 +37,7 @@ import { UpstashBoxIcon } from "./upstash-box";
 import { VercelIcon } from "./vercel";
 
 export {
+  BuddyIcon,
   BasetenIcon,
   AwsLambdaIcon,
   BeamIcon,
@@ -72,6 +74,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   beam: BeamIcon,
   blaxel: BlaxelIcon,
   boat: BoatIcon,
+  buddy: BuddyIcon,
   cloudflare: CloudflareIcon,
   codesandbox: CodesandboxIcon,
   daytona: DaytonaIcon,

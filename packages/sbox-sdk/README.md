@@ -118,6 +118,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Microsandbox       | `sbox-sdk/microsandbox`       | `microsandbox` (Node 22+, native runtime) | ❌                           | n/a (localhost)               |
 | Microsandbox Cloud | `sbox-sdk/microsandbox-cloud` | `microsandbox` (Node 22+)                 | ❌                           | ❌ (Services not mapped)      |
 | Baseten            | `sbox-sdk/baseten`            | `@basetenlabs/sandbox@0.5.0`              | ✅                           | ⚠️ query; WS unverified       |
+| Buddy Sandboxes    | `sbox-sdk/buddy`              | `@buddy-works/sandbox-sdk@0.3.0`          | ❌                           | ❌ (Basic header)             |
 | Blaxel             | `sbox-sdk/blaxel`             | `@blaxel/core`                            | ✅                           | ✅                            |
 | Beam               | `sbox-sdk/beam`               | `@beamcloud/beam-js`                      | ✅                           | n/a                           |
 | Railway            | `sbox-sdk/railway`            | `railway`                                 | ❌                           | n/a                           |
