@@ -64,6 +64,31 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  baseten: {
+    notes:
+      "Node 22+. Install the pinned experimental @basetenlabs/sandbox@0.5.0 SDK. An injected fetch bypasses the optional undici loader.",
+    summary: "Baseten API key; multi-team accounts also need a team ID.",
+    vars: [
+      {
+        description: "Baseten API key.",
+        env: "BASETEN_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Required when your account belongs to several teams.",
+        env: "BASETEN_TEAM_ID",
+        option: "teamId",
+        required: false,
+      },
+      {
+        description: "Default sandbox and volume region.",
+        env: "BASETEN_REGION",
+        option: "region",
+        required: false,
+      },
+    ],
+  },
   beam: {
     notes:
       "Token and workspace fall back to the standard Beam environment when the options are omitted.",
@@ -147,6 +172,19 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         description: "Self-hosted API URL, including /api where required.",
         env: "BUDDY_API_URL",
         option: "apiUrl",
+  boat: {
+    summary: "A Boat API key.",
+    vars: [
+      {
+        description: "Boat API key (boat_...).",
+        env: "BOAT_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "API base URL. Defaults to https://boat.dev/api/v1.",
+        env: "BOAT_API_BASE",
+        option: "baseUrl",
         required: false,
       },
     ],
@@ -318,6 +356,52 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
   memory: {
     summary: "No credentials — runs in-process.",
     vars: [],
+  },
+  microsandbox: {
+    notes:
+      "Node 22+. The local factory uses a retained LocalContext and ignores MSB_BACKEND. Linux needs KVM, macOS needs Apple Silicon, Windows needs WHP.",
+    summary:
+      "No account or API key. Requires the local native runtime and hardware virtualization.",
+    vars: [
+      {
+        description: "Default OCI image. alpine:3.22 when omitted.",
+        env: "MSB_IMAGE",
+        option: "image",
+        required: false,
+      },
+    ],
+  },
+  "microsandbox-cloud": {
+    notes:
+      "The SDK reads MSB_API_KEY/MSB_API_URL when options are omitted. profile is explicit in TypeScript and mapped from MSB_PROFILE by the CLI. Cloud has a smaller capability map.",
+    summary: "An organization API key or stored Microsandbox remote profile.",
+    vars: [
+      {
+        description: "Cloud key, required unless a stored profile supplies it.",
+        env: "MSB_API_KEY",
+        option: "apiKey",
+        required: false,
+      },
+      {
+        description: "API endpoint. Defaults to https://api.microsandbox.dev.",
+        env: "MSB_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+      {
+        description:
+          "Stored remote profile. Pass profile explicitly; cannot combine with explicit key/URL/timeout.",
+        env: "MSB_PROFILE",
+        option: "profile",
+        required: false,
+      },
+      {
+        description: "Default OCI image.",
+        env: "MSB_IMAGE",
+        option: "image",
+        required: false,
+      },
+    ],
   },
   modal: {
     notes:

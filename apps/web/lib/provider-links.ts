@@ -19,6 +19,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
       label: "Docs",
     },
   ],
+  baseten: [
+    { href: "https://www.baseten.co", label: "Website" },
+    { href: "https://docs.baseten.co/sandboxes/overview", label: "Docs" },
+    { href: "https://github.com/basetenlabs/baseten-js", label: "GitHub" },
+  ],
   beam: [
     { href: "https://www.beam.cloud", label: "Website" },
     { href: "https://docs.beam.cloud/v2/sandbox/overview", label: "Docs" },
@@ -34,6 +39,10 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     { href: "https://buddy.works/docs/sandboxes/sdk", label: "SDK docs" },
     { href: "https://buddy.works/docs/api/sandboxes", label: "API reference" },
     { href: "https://github.com/buddy/sandbox-sdk", label: "GitHub" },
+  boat: [
+    { href: "https://boat.dev", label: "Website" },
+    { href: "https://docs.boat.dev", label: "Docs" },
+    { href: "https://www.npmjs.com/package/@boatdev/sdk", label: "SDK" },
   ],
   cloudflare: [
     { href: "https://www.cloudflare.com", label: "Website" },
@@ -77,6 +86,28 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
     {
       href: "https://www.npmjs.com/package/@insforge/instabox-sdk",
       label: "SDK",
+    },
+  ],
+  microsandbox: [
+    { href: "https://microsandbox.dev", label: "Website" },
+    {
+      href: "https://docs.microsandbox.dev/sdk/typescript/sandbox",
+      label: "Docs",
+    },
+    {
+      href: "https://github.com/superradcompany/microsandbox",
+      label: "GitHub",
+    },
+  ],
+  "microsandbox-cloud": [
+    { href: "https://microsandbox.dev", label: "Website" },
+    {
+      href: "https://docs.microsandbox.dev/cloud/limitations",
+      label: "Cloud limitations",
+    },
+    {
+      href: "https://github.com/superradcompany/microsandbox",
+      label: "GitHub",
     },
   ],
   modal: [

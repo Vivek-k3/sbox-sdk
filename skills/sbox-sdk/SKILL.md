@@ -3,6 +3,7 @@ name: sbox-sdk
 description: >-
   Set up and use sbox-sdk, the unified TypeScript SDK for agent sandboxes (E2B,
   Daytona, Vercel, Modal, Tensorlake, Superserve, Fly Sprites, Freestyle,
+  Together, Upstash Box, Baseten, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
   Together, Upstash Box, Instabox, Blaxel, Beam, Railway, Northflank, Fly, AWS Lambda MicroVMs, local
   Docker, and a built-in in-memory provider). Covers installing the SDK plus an
   adapter, creating a sandbox client, running shell commands, reading/writing
@@ -41,12 +42,22 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
    Other adapters and their peers: Daytona → `@daytona/sdk`, Vercel →
    `@vercel/sandbox`, Modal → `modal`, Superserve → `@superserve/sdk`, Fly Sprites →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Buddy → `@buddy-works/sandbox-sdk@0.3.0`, Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Baseten → `@basetenlabs/sandbox@0.5.0` (Node 22+), Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Microsandbox → `microsandbox` (Node 22+, matching native runtime), Blaxel →
+   `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Boat → `@boatdev/sdk`, Blaxel →
    `@fly/sprites`, Freestyle → `freestyle`, Together → `together-sandbox`, Upstash Box → `@upstash/box`, Instabox → `@insforge/instabox-sdk` 0.11.x, Blaxel →
    `@blaxel/core`, Beam → `@beamcloud/beam-js`, Railway → `railway`. **No peer
    needed:** `sbox-sdk/docker` (local Docker/OrbStack/Podman), `sbox-sdk/tensorlake`
    (REST; `tensorlake` only for template builds), `sbox-sdk/fly`, and the
    **in-memory** provider (`sbox-sdk/memory`), which is the zero-config default
    for tests. Deprecated: `cloudflare`, `codesandbox` (use `together`), `runloop`.
+
+   Boat uses `import { boat } from "sbox-sdk/boat"` with `BOAT_API_KEY`.
+   It defaults to `noEnv: true`, has disk-only saved snapshots and private
+   previews with `_token` query auth. Region selection, PTY, metrics, volumes
+   and Dockerfile builds are unsupported. TTL is elapsed time, not idle time.
+   Snapshot-template builds and fresh-disk forks use saved-snapshot resources;
+   delete saved snapshots explicitly when finished.
 
 2. Create a client and a sandbox. Each adapter is a subpath import:
 
@@ -63,6 +74,14 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
      lifecycle: { maxAgeMs: 60_000 },
    });
    ```
+
+Baseten uses `import { baseten } from "sbox-sdk/baseten"` with
+`{ apiKey: process.env.BASETEN_API_KEY!, teamId: process.env.BASETEN_TEAM_ID }`.
+Its pinned experimental SDK requires Node 22+. It supports native streamed exec,
+stdin, binary files, query-token previews, image builds, volumes and metrics.
+It has automatic standby, but no explicit pause/resume, PTY, snapshots or
+strict egress enforcement. Expiration only deletes. Private browser WebSocket
+auth remains unverified; consult the Baseten adapter docs before relying on it.
 
 ## Core API
 
@@ -190,6 +209,23 @@ Interactive stdin, PTY, programmatic SSH credentials, volumes, egress control,
 metrics, GPUs, file watching and named vault references are unsupported.
 Private previews need explicit stable `previewAuth: { username, password }` and
 return Basic Authorization headers; they cannot authenticate browser WebSockets.
+### Microsandbox
+
+- Import `microsandbox` or `microsandboxCloud` from `sbox-sdk/microsandbox`.
+  The cloud factory also has a `sbox-sdk/microsandbox-cloud` discovery alias.
+- Both factories capture their destination without changing `process.env`.
+  Cloud options are `apiKey`, `apiUrl`, or an explicit stored `profile`.
+- `template` is an OCI image, default `alpine:3.22`. No Dockerfile/Sandboxfile
+  build API maps to `templates.build()`.
+- Local supports retained jobs, PTY, pause, disk/full snapshots, fork, metrics,
+  named volumes and public loopback HTTP previews. Cloud has no retained jobs,
+  pause, fork, metrics or mapped Services; its disk snapshots require `stop()`.
+- Network allow/deny rules and whole-second lifecycle limits are creation-only.
+  Inline env secret values are supported; vault refs, egress SecretRef and
+  header injection are rejected. Placeholder substitution is not header insertion.
+- SDK 0.8.3's full npm package omits platform binary dependencies. Follow the
+  adapter install guide for a matching binary or lean provider registration.
+  Offline fake conformance works on Node 20.10; real SDK tests require Node 22.
 
 ### Instabox
 

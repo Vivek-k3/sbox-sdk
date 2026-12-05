@@ -170,15 +170,18 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1075.0
         version: 3.1075.0
+      '@basetenlabs/sandbox':
+        specifier: 0.5.0
+        version: 0.5.0
       '@beamcloud/beam-js':
         specifier: ^1.1.6
         version: 1.1.6(bufferutil@4.1.0)(typescript@5.9.2)(utf-8-validate@6.0.6)
       '@blaxel/core':
         specifier: ^0.3.40
         version: 0.3.40(@cfworker/json-schema@4.1.1)(@hey-api/openapi-ts@0.99.0(typescript@5.9.2))(bufferutil@4.1.0)(utf-8-validate@6.0.6)
-      '@buddy-works/sandbox-sdk':
-        specifier: 0.3.0
-        version: 0.3.0
+      '@boatdev/sdk':
+        specifier: ^1.14.1
+        version: 1.14.1
       '@cloudflare/sandbox':
         specifier: ^0.12.14
         version: 0.12.14(@openai/agents@0.12.0(@aws-sdk/credential-provider-node@3.972.98)(@cfworker/json-schema@4.1.1)(@smithy/signature-v4@5.7.5)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.4.3))(@xterm/xterm@5.5.0)
@@ -203,6 +206,9 @@ importers:
       '@mastra/core':
         specifier: ^1.46.0
         version: 1.46.0(@bufbuild/protobuf@2.17.0)(@cfworker/json-schema@4.1.1)(@grpc/grpc-js@1.14.7)(ai@5.0.206(zod@4.4.3))(bufferutil@4.1.0)(express@5.2.1)(utf-8-validate@6.0.6)(zod@4.4.3)
+      '@microsandbox/remote':
+        specifier: 0.8.3
+        version: 0.8.3
       '@northflank/js-client':
         specifier: ^0.13.0
         version: 0.13.0
@@ -239,6 +245,9 @@ importers:
       freestyle:
         specifier: ^0.2.23
         version: 0.2.23(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+      microsandbox:
+        specifier: 0.8.3
+        version: 0.8.3
       modal:
         specifier: ^0.11.2
         version: 0.11.2
@@ -257,6 +266,9 @@ importers:
       typescript:
         specifier: 5.9.2
         version: 5.9.2
+      undici:
+        specifier: 8.11.2
+        version: 8.11.2
       vitest:
         specifier: ^3.2.4
         version: 3.2.6(@types/debug@4.1.13)(@types/node@25.9.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.4)(yaml@2.9.0)
@@ -548,6 +560,14 @@ packages:
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
 
+  '@basetenlabs/client@0.5.0':
+    resolution: {integrity: sha512-5Ubj1fWD8GxCXfymSjF50tBQ9sZj/G+0r2JVpMZk148+oW+hlnWGHPnaRAIWVvvBh4vhFaNQeYOMpmuUT3xQmw==}
+    engines: {node: '>=22'}
+
+  '@basetenlabs/sandbox@0.5.0':
+    resolution: {integrity: sha512-GOtEBCcj/a3dEOd8GKN6cPebvLB5N2UTjTUYnWjKToz6qPcaMLvgva1o2d2jNZX8yZlsRkd1aRUWBVI52gtUTg==}
+    engines: {node: '>=22'}
+
   '@beamcloud/beam-js@1.1.6':
     resolution: {integrity: sha512-Cy+0hd9hztfH647yDYD/5f0rA3TdVe0DHRZhniMYn3K+THZkzhESz8HCY6CW2HsMuZH3DMce/JGVv7uhs5yOmQ==}
     peerDependencies:
@@ -557,9 +577,8 @@ packages:
     resolution: {integrity: sha512-JJtyijO0HNTrZK9Dud/kA9PfoFWxQrf7aZMm9/BPzwJDObx6x04zCEICVw3H9C8GNoYGV48rRWyX0WoRANcRxA==}
     engines: {node: '>=18'}
 
-  '@buddy-works/sandbox-sdk@0.3.0':
-    resolution: {integrity: sha512-Cf+Mw2AeSAGihBK0wmUmxaF5+caz6Q6mOkAGKNXDRugN/qURejXBfTQILdJn+Jbvxq8hGIeJLJY/MRgT4FL7Xw==}
-    engines: {node: ^20.19.0 || >=22.12.0}
+  '@boatdev/sdk@1.14.1':
+    resolution: {integrity: sha512-R2ntj3exjWcmlRH5lNcDyl0PTSFtV0rAarydEABh4/4fJQBeXby3offwjAkpdikBAyuSODWDhY5hGYtsQW12lg==}
 
   '@bufbuild/protobuf@2.17.0':
     resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
@@ -1298,6 +1317,47 @@ packages:
 
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
+
+  '@microsandbox/core@0.8.3':
+    resolution: {integrity: sha512-Q5Cm0tGE1xR2DQIFLTC86wVCVRvghV4R3kXMS2hay1xQWuSEhPHzcJV1fbZsN0nDtHZc/yaqDZVrFpqp7X+u+A==}
+    engines: {node: '>= 22'}
+
+  '@microsandbox/remote-darwin-arm64@0.8.3':
+    resolution: {integrity: sha512-872Hn/au5RW/C0A8VXhXbrDpGHeZRP+rEEAI/XIL+Y/bJmN/AgvgMbmOJsvXlxeNRgTR7uOQKotg/JBv+KiQCA==}
+    engines: {node: '>= 22'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@microsandbox/remote-linux-arm64-gnu@0.8.3':
+    resolution: {integrity: sha512-gLDSbjKxOHJwpTwSd9AH/NXFogAPAiYf8y3ZI1HuhrImW+ZUWrCsrl1cOC/FMpurGhr9zSd4kV/LUj7b+dHWXQ==}
+    engines: {node: '>= 22'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@microsandbox/remote-linux-x64-gnu@0.8.3':
+    resolution: {integrity: sha512-z498q7kQrU+zvd+OobmkoWIfbFXNxE5xfyKxeu6fxfyyma0T8lF79U3U9l6IyGkJa453VEJ0bBmN/it120jdaQ==}
+    engines: {node: '>= 22'}
+    cpu: [x64]
+    os: [linux]
+
+  '@microsandbox/remote-win32-arm64-msvc@0.8.3':
+    resolution: {integrity: sha512-5FaTyYDxnRcB+XEbKMleGzqe0FTwFHp7VDU2zNfrwCfe8zV5bbg2B3zhZj+zCHf59fBU9902DVgd59g+xhQEFg==}
+    engines: {node: '>= 22'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@microsandbox/remote-win32-x64-msvc@0.8.3':
+    resolution: {integrity: sha512-cvfHho+vF0uKQTg1UrMbC/w0Afqy7wyBAaNbiBH4Kvpqeoi+76nopdoA3M0z98175BfjbEJMYCA+pl6HJJue/Q==}
+    engines: {node: '>= 22'}
+    cpu: [x64]
+    os: [win32]
+
+  '@microsandbox/remote@0.8.3':
+    resolution: {integrity: sha512-HRxbfHqswqLbF1M8hjs+tglEMFDiksAFVzp9R3zFqgDze0QSyQUMFWwOZbTWy86eHfluaETRKwEcaFHnvqCF7A==}
+    engines: {node: '>= 22'}
+
+  '@microsandbox/types@0.8.3':
+    resolution: {integrity: sha512-7CPRpDFvUvaCelDWWFFoxjrNBrBrlXWvaM80jutAzGf84lPmoBgXA8xou83ACcuVlWoRav7G3bUREHyjOTbXQg==}
 
   '@modelcontextprotocol/sdk@1.29.0':
     resolution: {integrity: sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==}
@@ -5291,6 +5351,11 @@ packages:
   micromark@4.0.2:
     resolution: {integrity: sha512-zpe98Q6kvavpCr1NPVSCMebCKfD7CA2NqZ+rykeNhONIJBpc1tFKt9hucLGwha3jNTNI8lHpctWJWoimVF4PfA==}
 
+  microsandbox@0.8.3:
+    resolution: {integrity: sha512-v2i8LKeRRMtQ6A95P1ulEoGKK2THUM/n0TF6MBUka+tuWBXVnpftxI6Gl8OfQVYto4EnAkM4A9YI+R/umBdxkA==}
+    engines: {node: '>= 22'}
+    hasBin: true
+
   mime-db@1.52.0:
     resolution: {integrity: sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg==}
     engines: {node: '>= 0.6'}
@@ -6458,6 +6523,10 @@ packages:
     resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
     engines: {node: '>=20.18.1'}
 
+  undici@8.11.2:
+    resolution: {integrity: sha512-u4UB2/IrKdU6lFxumHmmo1a3fCQO5tzQllRorfoRS63txhrB7xTpSn1PftwC4qEHkOaqP95fCWW4lJzwErwzhQ==}
+    engines: {node: '>=22.19.0'}
+
   undici@8.13.1:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
     engines: {node: '>=22.19.0'}
@@ -6804,9 +6873,6 @@ packages:
 
   zod@4.1.11:
     resolution: {integrity: sha512-WPsqwxITS2tzx1bzhIKsEs19ABD5vmCVa4xBo2tq/SrV4RNZtfws1EnCWQXM6yh8bD08a1idvkB5MZSBiZsjwg==}
-
-  zod@4.3.5:
-    resolution: {integrity: sha512-k7Nwx6vuWx1IJ9Bjuf4Zt1PEllcwe7cls3VNzm4CQ1/hgtFUK2bRNG3rvnpPUhFjmqJKAKtjV576KnUkHocg/g==}
 
   zod@4.4.3:
     resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
@@ -7336,6 +7402,12 @@ snapshots:
 
   '@balena/dockerignore@1.0.2': {}
 
+  '@basetenlabs/client@0.5.0': {}
+
+  '@basetenlabs/sandbox@0.5.0':
+    dependencies:
+      '@basetenlabs/client': 0.5.0
+
   '@beamcloud/beam-js@1.1.6(bufferutil@4.1.0)(typescript@5.9.2)(utf-8-validate@6.0.6)':
     dependencies:
       axios: 1.18.1
@@ -7376,10 +7448,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@buddy-works/sandbox-sdk@0.3.0':
-    dependencies:
-      p-retry: 7.1.1
-      zod: 4.3.5
+  '@boatdev/sdk@1.14.1': {}
 
   '@bufbuild/protobuf@2.17.0': {}
 
@@ -8079,6 +8148,37 @@ snapshots:
       vfile: 6.0.3
     transitivePeerDependencies:
       - supports-color
+
+  '@microsandbox/core@0.8.3':
+    dependencies:
+      '@microsandbox/types': 0.8.3
+
+  '@microsandbox/remote-darwin-arm64@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-linux-arm64-gnu@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-linux-x64-gnu@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-win32-arm64-msvc@0.8.3':
+    optional: true
+
+  '@microsandbox/remote-win32-x64-msvc@0.8.3':
+    optional: true
+
+  '@microsandbox/remote@0.8.3':
+    dependencies:
+      '@microsandbox/core': 0.8.3
+    optionalDependencies:
+      '@microsandbox/remote-darwin-arm64': 0.8.3
+      '@microsandbox/remote-linux-arm64-gnu': 0.8.3
+      '@microsandbox/remote-linux-x64-gnu': 0.8.3
+      '@microsandbox/remote-win32-arm64-msvc': 0.8.3
+      '@microsandbox/remote-win32-x64-msvc': 0.8.3
+
+  '@microsandbox/types@0.8.3': {}
 
   '@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.4.3)':
     dependencies:
@@ -12564,6 +12664,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  microsandbox@0.8.3:
+    dependencies:
+      '@microsandbox/core': 0.8.3
+
   mime-db@1.52.0: {}
 
   mime-db@1.54.0: {}
@@ -13933,6 +14037,8 @@ snapshots:
 
   undici@7.30.2: {}
 
+  undici@8.11.2: {}
+
   undici@8.13.1: {}
 
   unicorn-magic@0.3.0: {}
@@ -14296,8 +14402,6 @@ snapshots:
   zod@3.25.76: {}
 
   zod@4.1.11: {}
-
-  zod@4.3.5: {}
 
   zod@4.4.3: {}
 

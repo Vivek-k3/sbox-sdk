@@ -4,6 +4,8 @@
   "pages": [
     "memory",
     "docker",
+    "microsandbox",
+    "microsandbox-cloud",
     "e2b",
     "daytona",
     "vercel",
@@ -15,6 +17,8 @@
     "together",
     "upstash-box",
     "buddy",
+    "baseten",
+    "boat",
     "instabox",
     "blaxel",
     "beam",

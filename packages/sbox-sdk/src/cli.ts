@@ -33,6 +33,13 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     imageIdentifier: "AWS_LAMBDA_MICROVM_IMAGE_ARN",
     region: "AWS_REGION",
   },
+  baseten: {
+    apiKey: "BASETEN_API_KEY",
+    teamId: "BASETEN_TEAM_ID",
+    region: "BASETEN_REGION",
+    image: "BASETEN_IMAGE",
+    baseUrl: "BASETEN_BASE_URL",
+  },
   beam: { token: "BEAM_TOKEN", workspaceId: "BEAM_WORKSPACE_ID" },
   blaxel: { apiKey: "BL_API_KEY", workspace: "BL_WORKSPACE" },
   buddy: {
@@ -45,6 +52,13 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   codesandbox: { apiKey: "CSB_API_KEY" },
   daytona: { apiKey: "DAYTONA_API_KEY", target: "DAYTONA_TARGET" },
   docker: { socketPath: "DOCKER_HOST" },
+  microsandbox: { image: "MSB_IMAGE" },
+  "microsandbox-cloud": {
+    apiKey: "MSB_API_KEY",
+    apiUrl: "MSB_API_URL",
+    profile: "MSB_PROFILE",
+    image: "MSB_IMAGE",
+  },
   e2b: { apiKey: "E2B_API_KEY", domain: "E2B_DOMAIN" },
   fly: {
     apiToken: "FLY_API_TOKEN",
@@ -72,6 +86,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     apiKey: "TENSORLAKE_API_KEY",
     projectId: "TENSORLAKE_PROJECT_ID",
   },
+  boat: { apiKey: "BOAT_API_KEY", baseUrl: "BOAT_API_BASE" },
   together: { apiKey: "TOGETHER_API_KEY", baseUrl: "TOGETHER_BASE_URL" },
   "upstash-box": {
     apiKey: "UPSTASH_BOX_API_KEY",
@@ -110,6 +125,12 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     factory: "buddy",
     pkg: "@buddy-works/sandbox-sdk",
   },
+  baseten: {
+    caps: "BASETEN_CAPS",
+    factory: "baseten",
+    pkg: "@basetenlabs/sandbox",
+  },
+
   instabox: {
     caps: "INSTABOX_CAPS",
     factory: "instabox",
@@ -149,7 +170,18 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   blaxel: { caps: "BLAXEL_CAPS", factory: "blaxel", pkg: "@blaxel/core" },
   beam: { caps: "BEAM_CAPS", factory: "beam", pkg: "@beamcloud/beam-js" },
   railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
+  boat: { caps: "BOAT_CAPS", factory: "boat", pkg: "@boatdev/sdk" },
   docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
+  microsandbox: {
+    caps: "MICROSANDBOX_CAPS",
+    factory: "microsandbox",
+    pkg: "microsandbox",
+  },
+  "microsandbox-cloud": {
+    caps: "MICROSANDBOX_CLOUD_CAPS",
+    factory: "microsandboxCloud",
+    pkg: "microsandbox",
+  },
   superserve: {
     caps: "SUPERSERVE_CAPS",
     factory: "superserve",
