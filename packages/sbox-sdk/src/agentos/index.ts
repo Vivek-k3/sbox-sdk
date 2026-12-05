@@ -140,6 +140,21 @@ const AGENTOS_FLAGS: CapabilityFlags = {
   previewModel: "none",
   resumeChangesId: false,
   templateSources: [],
+  // The VM lives in this process: a retry finds the earlier VM by key, but
+  // the key is recorded only after boot, so a racing retry can boot a twin.
+  idempotency: "best-effort",
+  // Guest servers stay VM-local; create() rejects spec.ports.
+  limits: { maxPorts: 0 },
+  specSupport: {
+    // Becomes the runtime's maxFilesystemBytes cap, not a provisioned disk.
+    diskMB: "approximate",
+    gpu: "rejected",
+    idleTimeoutMs: "rejected",
+    maxAgeMs: "rejected",
+    memoryMB: "rejected",
+    shmMB: "rejected",
+    vcpus: "rejected",
+  },
 };
 
 /** `sandbox.raw()` is the agentOS VM. */

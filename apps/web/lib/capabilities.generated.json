@@ -126,8 +126,22 @@
     },
     "deprecated": false,
     "flags": {
+      "idempotency": "best-effort",
+      "limits": {
+        "maxPorts": 0
+      },
       "previewBrowserAuth": false,
       "previewModel": "none",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "approximate",
+        "gpu": "rejected",
+        "idleTimeoutMs": "rejected",
+        "maxAgeMs": "rejected",
+        "memoryMB": "rejected",
+        "shmMB": "rejected",
+        "vcpus": "rejected"
+      },
       "templateSources": []
     },
     "name": "agentos"
