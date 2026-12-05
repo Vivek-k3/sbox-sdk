@@ -512,6 +512,7 @@ describe.skipIf(!sdkSupported)(
         });
         const sandbox = await client.create();
         expect(await sandbox.commands.run("true")).toEqual({
+          durationMs: expect.any(Number),
           stdout: "你好",
           stderr: "err",
           exitCode: 0,

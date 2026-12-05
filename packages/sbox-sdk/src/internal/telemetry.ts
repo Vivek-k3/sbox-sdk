@@ -9,9 +9,16 @@ import pkg from "../../package.json" with { type: "json" };
  */
 import { SandboxError } from "./errors.js";
 import { detectRuntime } from "./runtime.js";
-import type { TelemetryOptions } from "./types.js";
+import type {
+  ResolvedSandboxSpec,
+  SandboxSpec,
+  TelemetryOptions,
+} from "./types.js";
 
-type TelemetryValue = string | number | boolean | null | undefined;
+export type TelemetryValue = string | number | boolean | null | undefined;
+
+/** Non-secret create-time dimensions, inherited by later events on the sandbox. */
+export type TelemetryContext = Readonly<Record<string, TelemetryValue>>;
 
 export type TelemetryEventName =
   | "client_initialized"
@@ -308,6 +315,61 @@ export function createTelemetryReporter(
     return new NoopTelemetryReporter();
   }
   return new PostHogTelemetryReporter(options.fetch, telemetry);
+}
+
+/** Coarse bucket plus raw milliseconds for an elapsed duration. */
+export function timing(ms: number): {
+  duration_bucket: string;
+  duration_ms: number;
+} {
+  const duration = Math.max(0, Math.round(ms));
+  return { duration_bucket: durationBucket(duration), duration_ms: duration };
+}
+
+const templateKind = (spec: SandboxSpec): string | undefined => {
+  if (spec.fromSnapshot !== undefined) {
+    return "snapshot";
+  }
+  if (spec.template === undefined) {
+    return undefined;
+  }
+  if (typeof spec.template === "string") {
+    return "id";
+  }
+  return "id" in spec.template ? "ref" : "inline";
+};
+
+/**
+ * The non-secret shape of a create request, for comparing provider performance
+ * by sandbox size and configuration. Never includes names, metadata, template
+ * or snapshot ids, env or secret keys and values, or GPU model strings.
+ */
+export function telemetryContextFromSpec(
+  spec: SandboxSpec,
+  resolved?: ResolvedSandboxSpec
+): TelemetryContext {
+  const resources = resolved?.resources ?? spec.resources;
+  const lifecycle = resolved?.lifecycle ?? spec.lifecycle;
+  const out: Record<string, TelemetryValue> = {
+    disk_mb: resources?.diskMB,
+    has_env: spec.env !== undefined && Object.keys(spec.env).length > 0,
+    has_gpu: resources?.gpu !== undefined,
+    has_network_policy: spec.network !== undefined,
+    has_secrets: (spec.secrets?.length ?? 0) > 0,
+    has_volumes: (spec.volumes?.length ?? 0) > 0,
+    idle_timeout_ms: lifecycle?.idleTimeoutMs,
+    max_age_ms: lifecycle?.maxAgeMs ?? spec.ttlMs,
+    memory_mb: resources?.memoryMB,
+    on_idle: lifecycle?.onIdle ?? spec.onIdle,
+    port_count: spec.ports?.length,
+    region: spec.region,
+    size: spec.size,
+    template_kind: templateKind(spec),
+    vcpus: resources?.vcpus,
+  };
+  return Object.fromEntries(
+    Object.entries(out).filter(([, value]) => value !== undefined)
+  );
 }
 
 export function durationBucket(ms: number): string {
