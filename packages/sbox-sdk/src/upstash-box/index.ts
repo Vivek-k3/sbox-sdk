@@ -20,6 +20,9 @@ import type {
   BoxData,
   BoxSize,
   Box,
+  EphemeralBox,
+  EphemeralBoxConfig,
+  EphemeralBoxData,
   ExecSessionHandle,
   NetworkPolicy,
   Runtime,
@@ -61,6 +64,8 @@ import type {
 } from "../adapter/index.js";
 
 export interface UpstashBoxOptions {
+  /** Use TTL-bound EphemeralBox instances with reduced capabilities. */
+  ephemeral?: boolean;
   /** Box API key (`UPSTASH_BOX_API_KEY`). */
   apiKey: string;
   /** API base URL. Defaults to `https://us-east-1.box.upstash.com`. */
@@ -124,6 +129,22 @@ export const UPSTASH_BOX_SSH_CAPS = {
 
 export type UpstashBoxSshCaps = typeof UPSTASH_BOX_SSH_CAPS;
 
+/** Ephemeral boxes have no previews, manual pause, PTY, SSH or policy updates. */
+export const UPSTASH_EPHEMERAL_BOX_CAPS = {
+  ...UPSTASH_BOX_CAPS,
+  egressControl: "unsupported",
+  exposePort: "unsupported",
+  fork: "unsupported",
+  pause: "unsupported",
+  privatePreview: "unsupported",
+  pty: "unsupported",
+} as const satisfies CapabilityMap;
+
+export type UpstashEphemeralBoxCaps = typeof UPSTASH_EPHEMERAL_BOX_CAPS;
+export type UpstashEphemeralBoxRaw = EphemeralBox;
+type AnyCaps = UpstashBoxCaps | UpstashBoxSshCaps | UpstashEphemeralBoxCaps;
+type AnyBox = Box | EphemeralBox;
+
 const UPSTASH_BOX_FLAGS: CapabilityFlags = {
   exitCodeNative: true,
   perCommandEnvCwd: true,
@@ -152,6 +173,29 @@ const UPSTASH_BOX_FLAGS: CapabilityFlags = {
     memoryMB: "approximate",
     shmMB: "ignored",
     vcpus: "approximate",
+  },
+};
+
+/**
+ * Ephemeral boxes: `lifecycle.maxAgeMs` is the box's TTL. It travels in whole
+ * seconds (so it is rounded up to 1000 ms steps, with a 1 s floor) and Box
+ * caps it at three days. `create()` still passes the unique name derived from
+ * the idempotency key to `EphemeralBox.create`, so "exact" holds here too.
+ */
+const UPSTASH_EPHEMERAL_BOX_FLAGS: CapabilityFlags = {
+  ...UPSTASH_BOX_FLAGS,
+  limits: {
+    ...UPSTASH_BOX_FLAGS.limits,
+    maxAgeStepMs: 1000,
+    minMaxAgeMs: 1000,
+  },
+  preservesDiskOnStop: false,
+  previewModel: "none",
+  specSupport: {
+    ...UPSTASH_BOX_FLAGS.specSupport,
+    maxAgeMs: "approximate",
+    // Unlike ordinary boxes, toEphemeralBoxConfig throws on shmMB.
+    shmMB: "rejected",
   },
 };
 
@@ -575,6 +619,77 @@ export function toBoxConfig(
   };
 }
 
+/** TTL in seconds, rounded up and capped at the provider's three-day maximum. */
+export function toEphemeralBoxConfig(
+  spec: ResolvedSandboxSpec,
+  opts: Pick<
+    UpstashBoxOptions,
+    "runtime" | "size" | "keepAlive" | "experimentalSsh"
+  >
+): EphemeralBoxConfig {
+  if (spec.resources?.shmMB !== undefined) {
+    throw validation("Upstash Box cannot configure shared memory (shmMB)");
+  }
+  if (opts.keepAlive || opts.experimentalSsh) {
+    throw validation(
+      "ephemeral boxes do not support keepAlive or experimentalSsh"
+    );
+  }
+  if (spec.ports?.length || spec.previewVisibility !== undefined) {
+    throw validation("ephemeral boxes do not support ports or previews");
+  }
+  const maxAge = spec.lifecycle?.maxAgeMs ?? spec.ttlMs;
+  if (maxAge !== undefined && (!Number.isFinite(maxAge) || maxAge <= 0)) {
+    throw validation("ephemeral maxAgeMs must be finite and greater than zero");
+  }
+  // Box deletes an ephemeral box when its TTL expires, and `onIdle` also says
+  // what happens at max age: "pause"/"stop" would silently destroy the box.
+  // "destroy" is exactly what the TTL does, but only with a max age: without
+  // one, idle boxes pause instead (toBoxConfig rejects that "destroy").
+  const onIdle = spec.lifecycle?.onIdle ?? spec.onIdle;
+  if (maxAge !== undefined && (onIdle === "pause" || onIdle === "stop")) {
+    throw validation(
+      `ephemeral boxes are deleted when maxAgeMs expires; onIdle "${onIdle}" cannot be applied (use "destroy" or omit it)`
+    );
+  }
+  // Reuse common validation and mapping without ordinary Box's max-age
+  // rejection, and without `onIdle` once a max age makes "destroy" valid.
+  const { ttlMs: _ttl, onIdle: _specOnIdle, lifecycle, ...rest } = spec;
+  const {
+    maxAgeMs: _maxAge,
+    onIdle: _lifecycleOnIdle,
+    ...idleLifecycle
+  } = lifecycle ?? {};
+  const config = toBoxConfig(
+    {
+      ...rest,
+      lifecycle: {
+        ...idleLifecycle,
+        ...(maxAge === undefined && onIdle !== undefined ? { onIdle } : {}),
+      },
+    },
+    opts
+  );
+  const { keepAlive: _keepAlive, ...common } = config;
+  return {
+    ...common,
+    ...(maxAge === undefined
+      ? {}
+      : { ttl: Math.min(259_200, Math.ceil(maxAge / 1000)) }),
+  };
+}
+
+/** GET/list include these fields although BoxData itself omits them in 0.8.1. */
+function isEphemeralData(data: BoxData): data is EphemeralBoxData {
+  return (
+    "ephemeral" in data &&
+    data.ephemeral === true &&
+    "expires_at" in data &&
+    typeof data.expires_at === "number" &&
+    Number.isFinite(data.expires_at)
+  );
+}
+
 /** Language hint → Box `exec.code` language. */
 export function toCodeLanguage(
   language: string | undefined
@@ -727,7 +842,7 @@ export function fromDataPolicy(
 
 /** Bridge a Box live session into the core's DriverExec event stream. */
 function bridgeSession(
-  box: Box,
+  box: AnyBox,
   start: SessionStart,
   id: string,
   onDone?: () => void
@@ -856,19 +971,27 @@ function handleInit(spec: ResolvedSandboxSpec): HandleInit {
 /**
  * Upstash Box provider. Pass `experimentalSsh: true` to enable SSH (and get
  * `sandbox.ssh` in the types); see that option before you do.
+ * Pass `ephemeral: true` for TTL-bound boxes with reduced capabilities.
  */
 export function upstashBox(
-  opts: UpstashBoxOptions & { experimentalSsh: true }
+  opts: UpstashBoxOptions & {
+    ephemeral: true;
+    experimentalSsh?: false;
+    keepAlive?: false;
+  }
+): SandboxProvider<UpstashEphemeralBoxCaps, UpstashEphemeralBoxRaw>;
+export function upstashBox(
+  opts: UpstashBoxOptions & { ephemeral?: false; experimentalSsh: true }
 ): SandboxProvider<UpstashBoxSshCaps, UpstashBoxRaw>;
 export function upstashBox(
-  opts: UpstashBoxOptions & { experimentalSsh?: false }
+  opts: UpstashBoxOptions & { ephemeral?: false; experimentalSsh?: false }
 ): SandboxProvider<UpstashBoxCaps, UpstashBoxRaw>;
 export function upstashBox(
   opts: UpstashBoxOptions
-): SandboxProvider<UpstashBoxCaps | UpstashBoxSshCaps, UpstashBoxRaw>;
+): SandboxProvider<AnyCaps, AnyBox>;
 export function upstashBox(
   opts: UpstashBoxOptions
-): SandboxProvider<UpstashBoxCaps | UpstashBoxSshCaps, UpstashBoxRaw> {
+): SandboxProvider<AnyCaps, AnyBox> {
   {
     const conn: BoxConnectionOptions & { timeout?: number } = {
       apiKey: opts.apiKey,
@@ -878,12 +1001,26 @@ export function upstashBox(
         : { enableTelemetry: opts.enableTelemetry }),
       ...(opts.timeoutMs ? { timeout: opts.timeoutMs } : {}),
     };
+    if (opts.ephemeral && (opts.keepAlive || opts.experimentalSsh)) {
+      throw validation(
+        "ephemeral boxes do not support keepAlive or experimentalSsh"
+      );
+    }
+    const mapConfig = (spec: ResolvedSandboxSpec) =>
+      opts.ephemeral
+        ? toEphemeralBoxConfig(spec, opts)
+        : toBoxConfig(spec, opts);
+    const readData = async (box: AnyBox): Promise<BoxData> => {
+      if ("_request" in box) return fetchData(box);
+      const { Box: BoxCtor } = await loadBox();
+      return fetchData(await BoxCtor.get(box.id, conn));
+    };
     const sshHost = new URL(opts.baseUrl ?? DEFAULT_BASE_URL).hostname;
 
     const makeHandle = (
-      box: Box,
+      box: AnyBox,
       init: HandleInit = {}
-    ): DriverHandle<UpstashBoxRaw> => {
+    ): DriverHandle<AnyBox> => {
       const { name, metadata: knownMetadata, previewVisibility } = init;
       let counter = 0;
       const procs = new Map<string, { exec: DriverExec; cmd: string }>();
@@ -935,6 +1072,7 @@ export function upstashBox(
       };
 
       const bootFromSnapshot = async (
+        source: Box,
         snapshotId: string,
         networkPolicy: NetworkPolicy
       ): Promise<Box> => {
@@ -942,13 +1080,13 @@ export function upstashBox(
         return BoxCtor.fromSnapshot(snapshotId, {
           ...conn,
           networkPolicy,
-          size: box.size,
-          ...(box.keepAlive ? { keepAlive: true } : {}),
+          size: source.size,
+          ...(source.keepAlive ? { keepAlive: true } : {}),
         });
       };
 
       const assertPausable = (): void => {
-        if (box.keepAlive) {
+        if ("keepAlive" in box && box.keepAlive) {
           throw validation(
             "keep-alive boxes cannot be paused or resumed on Upstash Box"
           );
@@ -962,74 +1100,7 @@ export function upstashBox(
             `sbox-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
         });
 
-      const handle: DriverHandle<UpstashBoxRaw> = {
-        async createPty(popts: PtyOptions): Promise<DriverPty> {
-          if (popts.user) {
-            throw validation(
-              "Upstash Box runs terminals as the box user; per-PTY user is not supported"
-            );
-          }
-          const ptyId = `pty-${++counter}`;
-          const out = new AsyncQueue<Uint8Array>();
-          const env = envList(popts.env);
-          const session = await box.exec.session({
-            cmd: popts.cmd ?? "bash -l",
-            tty: true,
-            ...(popts.cwd ? { cwd: popts.cwd } : {}),
-            ...(env ? { env } : {}),
-            ...(popts.cols ? { cols: popts.cols } : {}),
-            ...(popts.rows ? { rows: popts.rows } : {}),
-            onStdout: (chunk) => out.push(new Uint8Array(chunk)),
-          });
-          let killed = false;
-          const exited = session.wait().then((code) => {
-            if (code >= 0) {
-              out.close();
-              return code;
-            }
-            if (killed) {
-              out.close();
-              return 137;
-            }
-            const error = new SandboxError(
-              "Provider",
-              "Upstash Box terminal disconnected without an exit code",
-              { provider: PROVIDER, retryable: true }
-            );
-            out.fail(error);
-            throw error;
-          });
-          exited.catch(() => {
-            /* surfaced through output and wait() */
-          });
-          return {
-            id: ptyId,
-            async kill() {
-              killed = true;
-              session.kill("KILL");
-              session.close();
-            },
-            output: { [Symbol.asyncIterator]: () => out.iterator() },
-            async resize(cols: number, rows: number) {
-              session.resize(rows, cols);
-            },
-            wait: () => exited,
-            async write(data: Uint8Array) {
-              session.write(data);
-            },
-          };
-        },
-        async createSsh(): Promise<SshCredentials> {
-          return {
-            command: `ssh ${box.id}@${sshHost}`,
-            host: sshHost,
-            // Box SSH authenticates with the account's Box API key.
-            password: opts.apiKey,
-            port: 22,
-            privateKey: "",
-            user: box.id,
-          };
-        },
+      const handle: DriverHandle<AnyBox> = {
         async deleteSnapshot(ref: string) {
           await box.deleteSnapshot(ref);
         },
@@ -1048,89 +1119,8 @@ export function upstashBox(
         },
         exec: (cmd: string, execOpts: ExecOptions): DriverExec =>
           startCommand(cmd, execOpts, `exec-${++counter}`, false),
-        async exposePort(
-          port: number,
-          eopts: { private?: boolean }
-        ): Promise<Preview> {
-          // A sandbox created private stays private: the core can't tell an
-          // omitted visibility from an explicit "public".
-          const isPrivate = eopts.private || previewVisibility === "private";
-          if (isPrivate) {
-            const cached = privatePreviews.get(port);
-            if (cached) {
-              return cached;
-            }
-            // Re-requesting a token rotates it and breaks whoever holds the
-            // old one, so never do that implicitly.
-            const { publicURLs } = await box.listPublicURLs();
-            if (
-              publicURLs.some(
-                (p) => p.port === port && (p.bearer_token || p.basic_auth)
-              )
-            ) {
-              throw new SandboxError(
-                "Conflict",
-                `port ${port} already has a protected URL whose token this handle doesn't hold; unexpose it first to issue a new one`,
-                { provider: PROVIDER }
-              );
-            }
-          }
-          const pub = await box.getPublicURL(port, {
-            ...(isPrivate ? { bearerToken: true } : {}),
-          });
-          if (isPrivate && !pub.token) {
-            throw new SandboxError(
-              "Provider",
-              `Upstash Box returned no bearer token for private port ${port}`,
-              { provider: PROVIDER }
-            );
-          }
-          if (isPrivate && pub.token) {
-            const preview: Preview = {
-              auth: {
-                headers: { Authorization: `Bearer ${pub.token}` },
-                type: "header",
-              },
-              port: pub.port,
-              url: pub.url,
-            };
-            privatePreviews.set(port, preview);
-            return preview;
-          }
-          return { auth: { type: "public" }, port: pub.port, url: pub.url };
-        },
-        async fork(count: number): Promise<DriverHandle<UpstashBoxRaw>[]> {
-          // Snapshots don't carry the network policy: read it fresh and fail
-          // the fork rather than boot children with open egress.
-          const networkPolicy = fromDataPolicy(
-            (await fetchData(box)).network_policy
-          );
-          const snap = await takeSnapshot();
-          const settled = await Promise.allSettled(
-            Array.from({ length: count }, () =>
-              bootFromSnapshot(snap.id, networkPolicy)
-            )
-          );
-          // The snapshot was only a vehicle for the fork.
-          await box.deleteSnapshot(snap.id).catch(() => undefined);
-          const failed = settled.find((r) => r.status === "rejected");
-          if (failed) {
-            // Don't leak children the caller will never get handles for.
-            await Promise.allSettled(
-              settled.map((r) =>
-                r.status === "fulfilled" ? r.value.delete() : undefined
-              )
-            );
-            throw wrap(failed.reason);
-          }
-          return settled.map((r) =>
-            makeHandle((r as PromiseFulfilledResult<Box>).value, {
-              ...(previewVisibility ? { previewVisibility } : {}),
-            })
-          );
-        },
         async getInfo() {
-          return toInfo(await fetchData(box), box, knownMetadata);
+          return toInfo(await readData(box), box, knownMetadata);
         },
         id: box.id,
         async killProcess(processId: string, signal: string | undefined) {
@@ -1152,23 +1142,6 @@ export function upstashBox(
             type: e.is_dir ? "dir" : "file",
           }));
         },
-        async listPorts(): Promise<Preview[]> {
-          const { publicURLs } = await box.listPublicURLs();
-          // Box returns a bearer token only when a URL is created, so list a
-          // protected URL only when this handle created it (and holds it).
-          const out: Preview[] = [];
-          for (const p of publicURLs) {
-            if (!p.bearer_token && !p.basic_auth) {
-              out.push({ auth: { type: "public" }, port: p.port, url: p.url });
-            } else {
-              const mine = privatePreviews.get(p.port);
-              if (mine) {
-                out.push(mine);
-              }
-            }
-          }
-          return out;
-        },
         async listProcesses(): Promise<ProcessInfo[]> {
           return [...procs.entries()].map(([id, p]) => ({ cmd: p.cmd, id }));
         },
@@ -1182,10 +1155,6 @@ export function upstashBox(
           await box.files.mkdir(path, { parents: recursive });
         },
         ...(name ? { name } : {}),
-        async pause() {
-          assertPausable();
-          await box.pause();
-        },
         raw: box,
         async readFile(path: string): Promise<Uint8Array> {
           return base64ToBytes(
@@ -1203,10 +1172,6 @@ export function upstashBox(
         },
         async rename(from: string, to: string) {
           await box.files.rename(from, to);
-        },
-        async resume() {
-          assertPausable();
-          await box.resume();
         },
         async runCode(code, ropts): Promise<CodeExecution> {
           const run = await box.exec.code({
@@ -1241,14 +1206,6 @@ export function upstashBox(
               : {}),
           };
         },
-        async setEgressPolicy(policy: EgressPolicy) {
-          if (policy.inject?.length) {
-            throw validation(
-              "Upstash Box sets injected headers at creation only; pass network.inject to create()"
-            );
-          }
-          await box.updateNetworkPolicy(toNetworkPolicy(policy));
-        },
         async snapshot(sopts: SnapshotOptions): Promise<SnapshotRef> {
           if (sopts.mode === "memory") {
             throw validation(
@@ -1273,16 +1230,6 @@ export function upstashBox(
                   : "file",
           };
         },
-        async unexposePort(port: number) {
-          privatePreviews.delete(port);
-          try {
-            await box.deletePublicURL(port);
-          } catch (error) {
-            if (wrap(error).code !== "NotFound") {
-              throw error;
-            }
-          }
-        },
         async upload(path: string, data: FileBody) {
           await box.files.write({
             content: bytesToBase64(await toBytes(data)),
@@ -1298,6 +1245,205 @@ export function upstashBox(
           });
         },
       };
+      if ("keepAlive" in box) {
+        Object.assign(handle, {
+          async createPty(popts: PtyOptions): Promise<DriverPty> {
+            if (popts.user) {
+              throw validation(
+                "Upstash Box runs terminals as the box user; per-PTY user is not supported"
+              );
+            }
+            const ptyId = `pty-${++counter}`;
+            const out = new AsyncQueue<Uint8Array>();
+            const env = envList(popts.env);
+            const session = await box.exec.session({
+              cmd: popts.cmd ?? "bash -l",
+              tty: true,
+              ...(popts.cwd ? { cwd: popts.cwd } : {}),
+              ...(env ? { env } : {}),
+              ...(popts.cols ? { cols: popts.cols } : {}),
+              ...(popts.rows ? { rows: popts.rows } : {}),
+              onStdout: (chunk) => out.push(new Uint8Array(chunk)),
+            });
+            let killed = false;
+            const exited = session.wait().then((code) => {
+              if (code >= 0) {
+                out.close();
+                return code;
+              }
+              if (killed) {
+                out.close();
+                return 137;
+              }
+              const error = new SandboxError(
+                "Provider",
+                "Upstash Box terminal disconnected without an exit code",
+                { provider: PROVIDER, retryable: true }
+              );
+              out.fail(error);
+              throw error;
+            });
+            exited.catch(() => {
+              /* surfaced through output and wait() */
+            });
+            return {
+              id: ptyId,
+              async kill() {
+                killed = true;
+                session.kill("KILL");
+                session.close();
+              },
+              output: { [Symbol.asyncIterator]: () => out.iterator() },
+              async resize(cols: number, rows: number) {
+                session.resize(rows, cols);
+              },
+              wait: () => exited,
+              async write(data: Uint8Array) {
+                session.write(data);
+              },
+            };
+          },
+          async createSsh(): Promise<SshCredentials> {
+            return {
+              command: `ssh ${box.id}@${sshHost}`,
+              host: sshHost,
+              // Box SSH authenticates with the account's Box API key.
+              password: opts.apiKey,
+              port: 22,
+              privateKey: "",
+              user: box.id,
+            };
+          },
+          async exposePort(
+            port: number,
+            eopts: { private?: boolean }
+          ): Promise<Preview> {
+            // A sandbox created private stays private: the core can't tell an
+            // omitted visibility from an explicit "public".
+            const isPrivate = eopts.private || previewVisibility === "private";
+            if (isPrivate) {
+              const cached = privatePreviews.get(port);
+              if (cached) {
+                return cached;
+              }
+              // Re-requesting a token rotates it and breaks whoever holds the
+              // old one, so never do that implicitly.
+              const { publicURLs } = await box.listPublicURLs();
+              if (
+                publicURLs.some(
+                  (p) => p.port === port && (p.bearer_token || p.basic_auth)
+                )
+              ) {
+                throw new SandboxError(
+                  "Conflict",
+                  `port ${port} already has a protected URL whose token this handle doesn't hold; unexpose it first to issue a new one`,
+                  { provider: PROVIDER }
+                );
+              }
+            }
+            const pub = await box.getPublicURL(port, {
+              ...(isPrivate ? { bearerToken: true } : {}),
+            });
+            if (isPrivate && !pub.token) {
+              throw new SandboxError(
+                "Provider",
+                `Upstash Box returned no bearer token for private port ${port}`,
+                { provider: PROVIDER }
+              );
+            }
+            if (isPrivate && pub.token) {
+              const preview: Preview = {
+                auth: {
+                  headers: { Authorization: `Bearer ${pub.token}` },
+                  type: "header",
+                },
+                port: pub.port,
+                url: pub.url,
+              };
+              privatePreviews.set(port, preview);
+              return preview;
+            }
+            return { auth: { type: "public" }, port: pub.port, url: pub.url };
+          },
+          async fork(count: number): Promise<DriverHandle<AnyBox>[]> {
+            // Snapshots don't carry the network policy: read it fresh and fail
+            // the fork rather than boot children with open egress.
+            const networkPolicy = fromDataPolicy(
+              (await fetchData(box)).network_policy
+            );
+            const snap = await takeSnapshot();
+            const settled = await Promise.allSettled(
+              Array.from({ length: count }, () =>
+                bootFromSnapshot(box, snap.id, networkPolicy)
+              )
+            );
+            // The snapshot was only a vehicle for the fork.
+            await box.deleteSnapshot(snap.id).catch(() => undefined);
+            const failed = settled.find((r) => r.status === "rejected");
+            if (failed) {
+              // Don't leak children the caller will never get handles for.
+              await Promise.allSettled(
+                settled.map((r) =>
+                  r.status === "fulfilled" ? r.value.delete() : undefined
+                )
+              );
+              throw wrap(failed.reason);
+            }
+            return settled.map((r) =>
+              makeHandle((r as PromiseFulfilledResult<Box>).value, {
+                ...(previewVisibility ? { previewVisibility } : {}),
+              })
+            );
+          },
+          async listPorts(): Promise<Preview[]> {
+            const { publicURLs } = await box.listPublicURLs();
+            // Box returns a bearer token only when a URL is created, so list a
+            // protected URL only when this handle created it (and holds it).
+            const out: Preview[] = [];
+            for (const p of publicURLs) {
+              if (!p.bearer_token && !p.basic_auth) {
+                out.push({
+                  auth: { type: "public" },
+                  port: p.port,
+                  url: p.url,
+                });
+              } else {
+                const mine = privatePreviews.get(p.port);
+                if (mine) {
+                  out.push(mine);
+                }
+              }
+            }
+            return out;
+          },
+          async pause() {
+            assertPausable();
+            await box.pause();
+          },
+          async resume() {
+            assertPausable();
+            await box.resume();
+          },
+          async setEgressPolicy(policy: EgressPolicy) {
+            if (policy.inject?.length) {
+              throw validation(
+                "Upstash Box sets injected headers at creation only; pass network.inject to create()"
+              );
+            }
+            await box.updateNetworkPolicy(toNetworkPolicy(policy));
+          },
+          async unexposePort(port: number) {
+            privatePreviews.delete(port);
+            try {
+              await box.deletePublicURL(port);
+            } catch (error) {
+              if (wrap(error).code !== "NotFound") {
+                throw error;
+              }
+            }
+          },
+        } satisfies Partial<DriverHandle<AnyBox>>);
+      }
       if (!opts.experimentalSsh) {
         // Presence must match the `ssh` capability.
         delete handle.createSsh;
@@ -1305,13 +1451,26 @@ export function upstashBox(
       return handle;
     };
 
-    const getBox = async (idOrName: string): Promise<Box> => {
-      const { Box: BoxCtor } = await loadBox();
-      return BoxCtor.get(idOrName, conn);
+    const getBox = async (idOrName: string): Promise<AnyBox> => {
+      const { Box: BoxCtor, EphemeralBox: EphemeralCtor } = await loadBox();
+      const box = await BoxCtor.get(idOrName, conn);
+      const data = await fetchData(box);
+      const ephemeral = "ephemeral" in data && data.ephemeral === true;
+      if (ephemeral !== Boolean(opts.ephemeral)) {
+        throw new SandboxError(
+          "Conflict",
+          "box belongs to the other Upstash Box mode",
+          { provider: PROVIDER }
+        );
+      }
+      if (!ephemeral) return box;
+      if (!isEphemeralData(data))
+        throw validation("ephemeral box has no valid expires_at");
+      return new EphemeralCtor(box, data.expires_at);
     };
 
     /** Look a box up by id or name; undefined when it does not exist. */
-    const findBox = async (idOrName: string): Promise<Box | undefined> => {
+    const findBox = async (idOrName: string): Promise<AnyBox | undefined> => {
       try {
         return await getBox(idOrName);
       } catch (error) {
@@ -1330,7 +1489,7 @@ export function upstashBox(
     const findOrCreate = async (
       spec: ResolvedSandboxSpec,
       name: string
-    ): Promise<Box> => {
+    ): Promise<AnyBox> => {
       const existing = await findBox(name);
       if (existing) {
         return existing;
@@ -1351,30 +1510,34 @@ export function upstashBox(
     const createBox = async (
       spec: ResolvedSandboxSpec,
       name: string | undefined
-    ): Promise<Box> => {
-      const { Box: BoxCtor } = await loadBox();
-      const config: BoxConfig = {
-        ...toBoxConfig({ ...spec, ...(name ? { name } : {}) }, opts),
+    ): Promise<AnyBox> => {
+      const { Box: BoxCtor, EphemeralBox: EphemeralCtor } = await loadBox();
+      const config = {
+        ...mapConfig({ ...spec, ...(name ? { name } : {}) }),
         ...conn,
       };
+      if (opts.ephemeral) {
+        return spec.fromSnapshot
+          ? EphemeralCtor.fromSnapshot(spec.fromSnapshot, config)
+          : EphemeralCtor.create(config);
+      }
       return spec.fromSnapshot
         ? BoxCtor.fromSnapshot(spec.fromSnapshot, config)
         : BoxCtor.create(config);
     };
 
-    const provider: SandboxProvider<
-      UpstashBoxCaps | UpstashBoxSshCaps,
-      UpstashBoxRaw
-    > = {
-      capabilities: opts.experimentalSsh
-        ? UPSTASH_BOX_SSH_CAPS
-        : UPSTASH_BOX_CAPS,
+    const provider: SandboxProvider<AnyCaps, AnyBox> = {
+      capabilities: opts.ephemeral
+        ? UPSTASH_EPHEMERAL_BOX_CAPS
+        : opts.experimentalSsh
+          ? UPSTASH_BOX_SSH_CAPS
+          : UPSTASH_BOX_CAPS,
       async connect(id: string, _ctx: CallContext) {
         return makeHandle(await getBox(id));
       },
       async create(spec: ResolvedSandboxSpec, ctx: CallContext) {
         // Validate before any network call so bad specs fail fast.
-        toBoxConfig(spec, opts);
+        mapConfig(spec);
         const init = handleInit(spec);
         if (spec.name || !ctx.idempotencyKey) {
           const box = await createBox(spec, spec.name);
@@ -1387,9 +1550,9 @@ export function upstashBox(
         const derived = await nameFromKey(ctx.idempotencyKey);
         return makeHandle(await findOrCreate(spec, derived), init);
       },
-      flags: UPSTASH_BOX_FLAGS,
+      flags: opts.ephemeral ? UPSTASH_EPHEMERAL_BOX_FLAGS : UPSTASH_BOX_FLAGS,
       async getOrCreate(spec, _ctx) {
-        toBoxConfig(spec, opts);
+        mapConfig(spec);
         return makeHandle(await findOrCreate(spec, spec.name), {
           ...handleInit(spec),
           name: spec.name,
@@ -1408,6 +1571,8 @@ export function upstashBox(
         });
         let n = 0;
         for (const d of boxes) {
+          const ephemeral = "ephemeral" in d && d.ephemeral === true;
+          if (ephemeral !== Boolean(opts.ephemeral)) continue;
           if (filter?.metadata && !matchesMetadata(d.labels, filter.metadata)) {
             continue;
           }

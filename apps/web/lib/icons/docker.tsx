@@ -1,25 +1,17 @@
 import type { SVGProps } from "react";
 
-// Authored glyph (not a brand mark) for local container engine (Docker / OrbStack / Podman): stacked containers. `currentColor`, matching the
-// other provider icons.
+// Source: simple-icons 16.39.0 (Docker). Monochrome — inherits `currentColor`.
+// The adapter also drives OrbStack and Podman through the Docker Engine API.
 export const DockerIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     aria-hidden="true"
-    fill="none"
+    fill="currentColor"
     height="1em"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    strokeWidth="1.7"
     viewBox="0 0 24 24"
     width="1em"
     xmlns="http://www.w3.org/2000/svg"
     {...props}
   >
-    <rect height="4" rx="0.5" width="4" x="4" y="10" />
-    <rect height="4" rx="0.5" width="4" x="9" y="10" />
-    <rect height="4" rx="0.5" width="4" x="14" y="10" />
-    <rect height="4" rx="0.5" width="4" x="9" y="5" />
-    <path d="M2 15c1 4 4.5 6 9 6 6 0 9.5-3.5 11-9" />
+    <path d="M20.5 5A2.5 2.5 0 0 0 18 7.5 2.5 2.5 0 0 0 15.5 5H12v2a3 3 0 0 0 3 3h1.5v1.5H15A4.5 4.5 0 0 1 10.5 7V5H4a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h11a4 4 0 0 0 4-4v-5h2a3 3 0 0 0 3-3V5Z" />
   </svg>
 );
