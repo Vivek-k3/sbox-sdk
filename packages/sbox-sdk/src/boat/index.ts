@@ -656,7 +656,7 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       const controller = new AbortController();
       // Keep the start response readable after caller cancellation: it contains
       // the process id needed to terminate a command that already reached Boat.
-      const pid = existingPid
+      const nativePid = existingPid
         ? Promise.resolve(existingPid)
         : api
             .command(
@@ -684,6 +684,13 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
                 );
               return String(r.processId);
             });
+      // Public spawn must reject on cancellation while the native response
+      // remains readable for terminating a process that starts later.
+      let rejectPid: (error: unknown) => void = () => undefined;
+      const pid = new Promise<string>((resolve, reject) => {
+        rejectPid = reject;
+        void nativePid.then(resolve, reject);
+      });
       let exited = false;
       const kill = async (signal?: string) => {
         if (
@@ -697,7 +704,7 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
             "Boat stopCommand supports process-tree termination only, without custom signals"
           );
         if (exited) return;
-        const processId = Number(await pid);
+        const processId = Number(await nativePid);
         await deadline(undefined, (signal) =>
           api.stopCommand({ sandboxId: id, processId }, { signal })
         );
@@ -711,6 +718,7 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       const fail = (error: unknown) => {
         if (terminal) return;
         terminal = true;
+        rejectPid(error);
         q.fail(error);
         cleanup();
         // oxlint-disable-next-line promise/no-promise-in-callback -- cancellation reports immediately; owned-process cleanup runs independently
@@ -738,7 +746,7 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
       if (o.signal?.aborted) abort();
       void (async () => {
         try {
-          const processId = Number(await pid);
+          const processId = Number(await nativePid);
           controller.signal.throwIfAborted();
           const m = await load();
           for await (const frame of m.followCommand(api, id, processId, {

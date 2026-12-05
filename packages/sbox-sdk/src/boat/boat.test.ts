@@ -489,6 +489,57 @@ beforeEach(() => {
 });
 
 describe("Boat adapter", () => {
+  it("rejects a cancelled pending public spawn promptly and kills its late native process", async () => {
+    const client = createSandboxClient({
+      provider: provider(),
+      telemetry: false,
+    });
+    const sandbox = await client.create();
+    const api = sandbox.raw().api;
+    const original = api.command;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const submit = vi
+      .spyOn(api, "command")
+      .mockImplementation(async (...args) => {
+        await gate;
+        return original(...args);
+      });
+    const controller = new AbortController();
+    const result = sandbox.commands
+      .spawn("sleep 30", { signal: controller.signal })
+      .then(
+        () => ({ state: "resolved" }),
+        (error: unknown) => ({ state: "rejected", error })
+      );
+    try {
+      await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce(), {
+        interval: 1,
+      });
+      controller.abort();
+      await expect(
+        Promise.race([
+          result,
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ state: "pending" }), 40)
+          ),
+        ])
+      ).resolves.toMatchObject({
+        state: "rejected",
+        error: { code: "Timeout", aborted: true },
+      });
+    } finally {
+      release();
+      await result;
+      await vi.waitFor(
+        () => expect(calls.some((c) => c.method === "stopCommand")).toBe(true),
+        { interval: 1 }
+      );
+      await sandbox.destroy();
+    }
+  });
   it("recovers lost fork create responses with per-child keys and cleans up recovered children on failure", async () => {
     const h = await provider().create({}, ctx());
     const api = h.raw.api;
