@@ -9,6 +9,7 @@ import {
   DASHBOARD,
   Guards,
   How,
+  Outage,
   Routing,
   Spec,
 } from "../_matrix/cloud";
@@ -60,6 +61,7 @@ const LD = {
 const LINKS = [
   ["How it works", "#how"],
   ["Routing", "#routing"],
+  ["Outages", "#outages"],
   ["Security", "#security"],
   ["SDK", "/"],
 ] as const;
@@ -78,6 +80,7 @@ const Cloud = () => (
       <DotStrip />
       <How />
       <Routing />
+      <Outage />
       <DotStrip />
       <Guards />
       <Spec />
