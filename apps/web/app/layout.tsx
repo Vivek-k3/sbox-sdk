@@ -1,5 +1,5 @@
 import { RootProvider } from "fumadocs-ui/provider/next";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import {
   Bricolage_Grotesque,
   Geist,
@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 
 import "./globals.css";
 import { PosthogPageTracker } from "@/components/posthog-page-tracker";
+import { KEYWORDS, REPO_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const geistSans = Geist({ subsets: ["latin"], variable: "--font-sans" });
@@ -31,15 +32,45 @@ const dataMono = Martian_Mono({
   weight: ["500", "600"],
 });
 
-const title =
-  "sbox SDK — one API for E2B, Vercel, Cloudflare & every agent sandbox";
 const description =
-  "A unified TypeScript SDK for agent sandbox providers. One namespaced API, capability gating, a single error taxonomy, and a typed escape hatch to the native client.";
+  "Sandbox SDK (sbox-sdk) is one TypeScript API for every code sandbox provider: E2B, Daytona, Vercel, Modal, Docker and 30+ more. Swap providers by changing one import.";
 
 export const metadata: Metadata = {
+  applicationName: SITE_NAME,
+  authors: [{ name: "sbox", url: REPO_URL }],
+  category: "developer tools",
   description,
-  metadataBase: new URL("https://sbox-sdk.vercel.app"),
-  title: { default: title, template: "%s · sbox SDK" },
+  keywords: KEYWORDS,
+  metadataBase: new URL(SITE_URL),
+  openGraph: {
+    description,
+    images: [
+      {
+        alt: "Sandbox SDK: one API, every sandbox",
+        height: 630,
+        url: "/og/home.png",
+        width: 1200,
+      },
+    ],
+    locale: "en_US",
+    siteName: SITE_NAME,
+    type: "website",
+  },
+  robots: { follow: true, index: true },
+  title: {
+    default: "Sandbox SDK: one TypeScript API for every sandbox provider",
+    template: `%s | ${SITE_NAME}`,
+  },
+  twitter: {
+    card: "summary_large_image",
+    description,
+    images: ["/og/home.png"],
+  },
+};
+
+export const viewport: Viewport = {
+  colorScheme: "dark light",
+  themeColor: "#0a0a0b",
 };
 
 const RootLayout = ({ children }: { children: ReactNode }) => (

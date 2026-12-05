@@ -11,6 +11,7 @@ import { PageActions } from "@/components/page-actions";
 import { BETA_PROVIDERS } from "@/lib/capabilities";
 import { getLLMText } from "@/lib/get-llm-text";
 import { PROVIDER_ICONS } from "@/lib/icons";
+import { SITE_NAME } from "@/lib/site";
 import { source } from "@/lib/source";
 import { getMDXComponents } from "@/mdx-components";
 
@@ -82,8 +83,29 @@ export const generateMetadata = async ({
     notFound();
   }
 
+  const title = `${page.data.title} | ${SITE_NAME} docs`;
   return {
+    alternates: { canonical: page.url },
     description: page.data.description,
-    title: page.data.title,
+    openGraph: {
+      description: page.data.description,
+      images: [
+        {
+          alt: "Sandbox SDK docs",
+          height: 630,
+          url: "/og/docs.png",
+          width: 1200,
+        },
+      ],
+      title,
+      type: "article",
+      url: page.url,
+    },
+    title: { absolute: title },
+    twitter: {
+      description: page.data.description,
+      images: ["/og/docs.png"],
+      title,
+    },
   };
 };
