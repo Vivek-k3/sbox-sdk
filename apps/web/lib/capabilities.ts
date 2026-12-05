@@ -216,6 +216,11 @@ const META: [id: string, name: string, note: string][] = [
     "CodeSandbox successor: Dockerfile snapshots, hibernate/resume.",
   ],
   [
+    "instabox",
+    "Instabox",
+    "Persistent Firecracker machines with memory-preserving pause, disk snapshots and browser-authenticated previews.",
+  ],
+  [
     "upstash-box",
     "Upstash Box",
     "Persistent containers that pause when idle; previews and snapshots.",
@@ -224,6 +229,11 @@ const META: [id: string, name: string, note: string][] = [
     "blaxel",
     "Blaxel",
     "Standby sandboxes with snapshots, fork and preview tokens.",
+  ],
+  [
+    "boat",
+    "Boat",
+    "Persistent Ubuntu VMs, disk snapshots, SSH and protected previews.",
   ],
   ["beam", "Beam", "Serverless sandboxes with GPUs, images and snapshots."],
   [

@@ -9,11 +9,13 @@ import { expectTypeOf } from "vitest";
 import type { AWS_LAMBDA_CAPS } from "./aws-lambda/index.js";
 import type { BEAM_CAPS } from "./beam/index.js";
 import type { BLAXEL_CAPS } from "./blaxel/index.js";
+import type { BOAT_CAPS } from "./boat/index.js";
 import type { CLOUDFLARE_CAPS } from "./cloudflare/index.js";
 import type { DAYTONA_CAPS } from "./daytona/index.js";
 import type { DOCKER_CAPS } from "./docker/index.js";
 import type { E2B_CAPS } from "./e2b/index.js";
 import type { FREESTYLE_CAPS } from "./freestyle/index.js";
+import type { INSTABOX_CAPS } from "./instabox/index.js";
 import type {
   CodeAPI,
   NetworkAPI,
@@ -51,6 +53,11 @@ type Client<C> = C extends import("./internal/capabilities.js").CapabilityMap
   : never;
 
 export function _providerTypeChecks(): void {
+  expectTypeOf<SB<typeof BOAT_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof BOAT_CAPS>["ssh"]>().toEqualTypeOf<SshAPI>();
+  expectTypeOf<
+    Client<typeof BOAT_CAPS>["templates"]
+  >().toEqualTypeOf<TemplatesAPI>();
   // Borat's targets: templates + PTY + previews
   expectTypeOf<
     Client<typeof DOCKER_CAPS>["templates"]
@@ -119,6 +126,14 @@ export function _providerTypeChecks(): void {
   >().toEqualTypeOf<VolumesAPI>();
   expectTypeOf<
     Client<typeof MICROSANDBOX_CAPS>["templates"]
+  expectTypeOf<SB<typeof INSTABOX_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<
+    SB<typeof INSTABOX_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<typeof INSTABOX_CAPS>["ssh"]>().toEqualTypeOf<SshAPI>();
+  expectTypeOf<SB<typeof INSTABOX_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof INSTABOX_CAPS>["templates"]
   >().toEqualTypeOf<undefined>();
 
   // New adapters

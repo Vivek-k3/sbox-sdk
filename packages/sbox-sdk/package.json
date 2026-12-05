@@ -1,10 +1,11 @@
 {
   "name": "sbox-sdk",
-  "version": "0.2.3",
-  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Docker and more) — swap the adapter import, keep your code.",
+  "version": "0.2.2",
+  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Docker and more) — swap the adapter import, keep your code.",
   "keywords": [
     "agent",
     "ai",
+    "boat",
     "cloudflare-sandbox",
     "code-interpreter",
     "daytona",
@@ -13,6 +14,7 @@
     "firecracker",
     "fly-sprites",
     "freestyle",
+    "instabox",
     "microvm",
     "sandbox",
     "superserve",
@@ -194,6 +196,14 @@
     "./microsandbox-cloud": {
       "types": "./dist/microsandbox-cloud/index.d.ts",
       "import": "./dist/microsandbox-cloud/index.js"
+    },
+    "./boat": {
+      "types": "./dist/boat/index.d.ts",
+      "import": "./dist/boat/index.js"
+    },
+    "./instabox": {
+      "types": "./dist/instabox/index.d.ts",
+      "import": "./dist/instabox/index.js"
     }
   },
   "scripts": {
@@ -213,11 +223,13 @@
     "@aws-sdk/client-s3": "^3.1075.0",
     "@beamcloud/beam-js": "^1.1.6",
     "@blaxel/core": "^0.3.40",
+    "@boatdev/sdk": "^1.14.1",
     "@cloudflare/sandbox": "^0.12.14",
     "@codesandbox/sdk": "*",
     "@daytona/sdk": "^2.1.0",
     "@e2b/code-interpreter": "^2.9.1",
     "@fly/sprites": "^0.2.5",
+    "@insforge/instabox-sdk": "0.11.0",
     "@langchain/core": "^0.3.0",
     "@mastra/core": "^1.46.0",
     "@microsandbox/remote": "0.8.3",
@@ -248,11 +260,13 @@
     "@aws-sdk/client-lambda-microvms": ">=3.1100.0",
     "@beamcloud/beam-js": ">=1.1.0",
     "@blaxel/core": ">=0.3.0",
+    "@boatdev/sdk": "^1.14.1",
     "@cloudflare/sandbox": "~0.12.14",
     "@codesandbox/sdk": "^2.4.0",
     "@daytona/sdk": ">=2.0.0",
     "@e2b/code-interpreter": ">=2.9.0",
     "@fly/sprites": ">=0.2.5",
+    "@insforge/instabox-sdk": ">=0.11.0 <0.12.0",
     "@langchain/core": ">=0.3.0",
     "@mastra/core": "^1.0.0",
     "@northflank/js-client": ">=0.13.0",
@@ -297,6 +311,9 @@
       "optional": true
     },
     "@fly/sprites": {
+      "optional": true
+    },
+    "@insforge/instabox-sdk": {
       "optional": true
     },
     "@langchain/core": {
@@ -348,6 +365,9 @@
       "optional": true
     },
     "microsandbox": {
+      "optional": true
+    },
+    "@boatdev/sdk": {
       "optional": true
     }
   },

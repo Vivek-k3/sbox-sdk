@@ -38,6 +38,8 @@ export const ADAPTERS = [
   "freestyle",
   "together",
   "upstash-box",
+  "boat",
+  "instabox",
   "blaxel",
   "beam",
   "railway",

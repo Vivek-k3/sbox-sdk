@@ -114,6 +114,23 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  boat: {
+    summary: "A Boat API key.",
+    vars: [
+      {
+        description: "Boat API key (boat_...).",
+        env: "BOAT_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "API base URL. Defaults to https://boat.dev/api/v1.",
+        env: "BOAT_API_BASE",
+        option: "baseUrl",
+        required: false,
+      },
+    ],
+  },
   cloudflare: {
     notes:
       "Cloudflare runs inside a Worker; authorization is the binding configured in wrangler.toml, not an environment variable.",
@@ -256,6 +273,25 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
         env: "FREESTYLE_API_KEY",
         option: "apiKey",
         required: true,
+      },
+    ],
+  },
+  instabox: {
+    notes:
+      "Uses X-API-Key. SDK falls back to INSTABOX_API_KEY and INSTABOX_API_URL. verify lists machines and requires machines:read. Vault delivery is enabled by the SDK unless vault:false is passed.",
+    summary: "An Instabox API key, scoped to the operations you use.",
+    vars: [
+      {
+        description: "Instabox scoped API key.",
+        env: "INSTABOX_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Defaults to https://api.instabox.sh.",
+        env: "INSTABOX_API_URL",
+        option: "apiUrl",
+        required: false,
       },
     ],
   },
