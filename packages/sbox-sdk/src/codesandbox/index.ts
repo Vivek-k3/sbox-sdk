@@ -3,7 +3,7 @@
  *
  * **Deprecated.** CodeSandbox's sandbox product moved to Together Sandbox; use
  * `sbox-sdk/together` instead. This adapter only receives crash/leak fixes and
- * will be removed in sbox-sdk 0.2.0.
+ * will be removed in a future minor release.
  *
  * A "sandbox" is a CodeSandbox microVM. The SDK has two halves: a control object
  * (`sdk.sandboxes.*`) and a per-sandbox `client` from `sandbox.connect()` for
@@ -203,7 +203,7 @@ function warnDeprecated(): void {
   if (!warned) {
     warned = true;
     console.warn(
-      "[sbox] sbox-sdk/codesandbox is deprecated: CodeSandbox sandboxes moved to Together Sandbox. Use sbox-sdk/together; this adapter will be removed in sbox-sdk 0.2.0."
+      "[sbox] sbox-sdk/codesandbox is deprecated: CodeSandbox sandboxes moved to Together Sandbox. Use sbox-sdk/together; this adapter will be removed in a future minor release."
     );
   }
 }
@@ -298,7 +298,7 @@ function toInfo(meta: CsbInfo, state: SandboxState, raw: unknown): SandboxInfo {
 /**
  * @deprecated CodeSandbox sandboxes moved to Together Sandbox: use
  * `together()` from `sbox-sdk/together`. This adapter will be removed in
- * sbox-sdk 0.2.0.
+ * a future minor release.
  */
 export const codesandbox = defineProvider<
   CodeSandboxCaps,
