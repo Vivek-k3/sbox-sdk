@@ -38,9 +38,9 @@ to fire from your machine (tests already disable it).
 - Keep PRs focused, and describe why as well as what.
 - Add or update tests. Behavior changes need a test; docs-only changes don't.
 - Run `pnpm types`, `pnpm test` and `pnpm check` before pushing.
-- **A merge to `main` that changes `packages/sbox-sdk/**`, `packages/config/**`,
-the root `package.json`or`pnpm-workspace.yaml` publishes a patch release to
-  npm.** Docs-only and `apps/web` changes don't (maintainers can run the release
+- **A merge to `main` that changes anything in `packages/sbox-sdk/`,
+  `packages/config/`, the root `package.json` or `pnpm-workspace.yaml` publishes
+  a patch release to npm.** Docs-only and `apps/web` changes don't (maintainers can run the release
   workflow manually). Maintainers merge. To bump minor or major, put `#minor` or
   `#major` in the commit message that lands on `main`: the PR title for a squash
   merge, or the last commit message for a rebase merge. A `[skip ci]` marker
