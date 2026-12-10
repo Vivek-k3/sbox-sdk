@@ -13,16 +13,14 @@ documentation on 2026-12-02.
 
 The SDK is experimental and requires Node 22+. Its published types supply all
 adapter call shapes; no replacement vendor interfaces or `as unknown as` casts
-are used. Unlike the issue's initial proposal, this release includes
-`process.execStream`, native stdin endpoints, binary file APIs and file watches.
-Metrics are available through the SDK's generated management client.
+are used. The adapter uses `process.execStream`, native stdin endpoints, binary
+file APIs and file watches. Metrics are available through the SDK's generated
+management client.
 
 The adapter always passes `CallContext.fetch` into the SDK. That preserves
 transport injection and bypasses the optional undici loader. Real-SDK probes
 exercise default Node fetch against a loopback HTTP server, and the recommended
-undici 8 path on Node 26. An exploratory undici 7.24.4 probe on Node 26 returned
-an empty Content-Type header rather than the third-party TypeError cited in
-issue #16; neither behavior affects the injected-fetch adapter path.
+undici 8 path on Node 26. The adapter's injected fetch bypasses both.
 
 ## Reproducible checks
 
@@ -38,10 +36,7 @@ node scripts/gen-capabilities.mjs --check
 ```
 
 From the repository root, run `pnpm types`, and scope `oxfmt --check` and
-`oxlint` to the changed files. If the local cache has an esbuild host/binary
-mismatch, set `ESBUILD_BINARY_PATH` to an isolated binary matching the host's
-reported version. This implementation used 0.27.7 on darwin-arm64; no dependency
-was changed to repair the cache.
+`oxlint` to the changed files.
 
 - `baseten.test.ts` replaces the vendor module with SDK-typed operations over
   the memory provider's MiniShell. It runs all 35 shared conformance checks with
@@ -73,5 +68,3 @@ rejected rather than silently ignored. Template resource defaults and startup
 hooks are rejected; Dockerfile builds preserve the complete source. Repository
 names persist a cache-hash suffix; the returned image ID and full cache key are
 the supported persistent lookup keys, not the original human alias.
-
-The package version changes only in source, from main's 0.2.2 to 0.2.3.

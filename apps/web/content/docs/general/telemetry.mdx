@@ -43,7 +43,7 @@ sbox SDK does not collect:
 
 ## First-run notice
 
-The first time the SDK sends usage data in a process, it prints a single line to stderr pointing here. It is skipped when telemetry is off, when the `CI` environment variable is set, and when `SBOX_TELEMETRY_QUIET=1`.
+The first time the SDK sends usage data in a process, it prints a single line to stderr pointing here. It is skipped when telemetry is off, when the `CI` environment variable is set to anything other than `false`, `0`, `no` or `off`, and when `SBOX_TELEMETRY_QUIET=1`. `SBOX_TELEMETRY_QUIET=1` suppresses it unconditionally. `CI` only hides the notice, it does not turn telemetry off.
 
 ## How to opt out
 

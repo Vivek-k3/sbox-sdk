@@ -211,7 +211,7 @@ createSandboxClient({ telemetry: false });
 ```bash
 DO_NOT_TRACK=1
 SBOX_TELEMETRY=0              # also: SBOX_TELEMETRY_DISABLED=1, SBOX_DISABLE_TELEMETRY=1
-SBOX_TELEMETRY_QUIET=1        # keep telemetry on, hide the first-send notice (also hidden when CI is set)
+SBOX_TELEMETRY_QUIET=1        # keep telemetry on, hide the first-send notice (the notice is also skipped when `CI` is set, unless it is `false`/`0`/`no`/`off`)
 ```
 
 Full details: [www.sbox-sdk.dev/general/telemetry](https://www.sbox-sdk.dev/general/telemetry).
@@ -259,9 +259,10 @@ pnpm --filter sbox-sdk build && pnpm --filter sbox-sdk gen:capabilities
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup, tests and how to add an adapter.
 
-Releases are automated: every merge to `main` publishes the next patch of
-`sbox-sdk` to npm. Put `#minor` or `#major` in the merge commit / PR title to
-bump those instead.
+Releases are automated: a merge to `main` that changes the package or its build
+config publishes the next patch of `sbox-sdk` to npm (docs-only changes don't).
+Put `#minor` or `#major` in the commit message that lands on `main` to bump
+those instead.
 
 ## License
 

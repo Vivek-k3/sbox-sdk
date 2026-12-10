@@ -211,7 +211,7 @@ createSandboxClient({ telemetry: false });
 ```bash
 DO_NOT_TRACK=1
 SBOX_TELEMETRY=0              # also: SBOX_TELEMETRY_DISABLED=1, SBOX_DISABLE_TELEMETRY=1
-SBOX_TELEMETRY_QUIET=1        # keep telemetry on, hide the first-send notice (also hidden when CI is set)
+SBOX_TELEMETRY_QUIET=1        # keep telemetry on, hide the first-send notice (the notice is also skipped when `CI` is set, unless it is `false`/`0`/`no`/`off`)
 ```
 
 Full details: [www.sbox-sdk.dev/general/telemetry](https://www.sbox-sdk.dev/general/telemetry).
