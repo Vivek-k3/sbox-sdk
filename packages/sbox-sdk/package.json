@@ -33,7 +33,7 @@
     "upstash-box",
     "vercel-sandbox"
   ],
-  "homepage": "https://sbox-sdk.vercel.app",
+  "homepage": "https://www.sbox-sdk.dev",
   "bugs": {
     "url": "https://github.com/Vivek-k3/sbox-sdk/issues"
   },
@@ -312,12 +312,12 @@
   "peerDependencies": {
     "@anthropic-ai/sdk": ">=0.40.0",
     "@aws-sdk/client-lambda-microvms": ">=3.1100.0",
-    "@basetenlabs/sandbox": "0.5.0",
+    "@basetenlabs/sandbox": "^0.5.0",
     "@beamcloud/beam-js": ">=1.1.0",
     "@blaxel/core": ">=0.3.0",
     "@boatdev/sdk": "^1.14.1",
     "@boxd-sh/sdk": "^0.3.7",
-    "@buddy-works/sandbox-sdk": "0.3.0",
+    "@buddy-works/sandbox-sdk": "^0.3.0",
     "@cloudflare/sandbox": "~0.12.14",
     "@codesandbox/sdk": "^2.4.0",
     "@daytona/sdk": ">=2.0.0",

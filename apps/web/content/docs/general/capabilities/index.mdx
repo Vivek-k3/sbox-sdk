@@ -8,7 +8,7 @@ The unified surface is the common shape every adapter implements, but providers 
 Each provider declares a static `CapabilityMap` — one of three levels per feature:
 
 - `native` — first-class support.
-- `emulated` — supported, but built from other primitives by the core or the adapter (e.g. exec-based filesystem ops, or [live streaming over a buffered exec](/docs/api/commands#streaming-on-providers-with-buffered-exec)). It behaves like the native feature, but may cost more requests.
+- `emulated` — supported, but built from other primitives by the core or the adapter (e.g. exec-based filesystem ops, or [live streaming over a buffered exec](/api/commands#streaming-on-providers-with-buffered-exec)). It behaves like the native feature, but may cost more requests.
 - `unsupported` — not available; the sub-API is typed `undefined` and throws before any network call.
 
 ## Three layers from one table

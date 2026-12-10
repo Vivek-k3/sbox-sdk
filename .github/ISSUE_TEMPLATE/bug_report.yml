@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in sbox-sdk or an adapter doesn't behave as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For security issues, don't use this form: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: sbox-sdk version
+      placeholder: 0.2.4
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: Provider adapter
+      description: The `sbox-sdk/<provider>` import involved, plus the provider SDK version if relevant.
+      placeholder: sbox-sdk/e2b with @e2b/code-interpreter 2.9.1
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime
+      description: Node version (or Bun, Deno, Workers) and OS.
+      placeholder: Node 22.12, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Code that reproduces it. Remove API keys. Reproducing against `sbox-sdk/memory` or `sbox-sdk/docker` is ideal.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output
+      description: Stack trace or `SandboxError` code and message. Redact secrets.
+      render: shell
