@@ -65,7 +65,7 @@ The root filesystem uses `rootfs.persist = "always"` (opt out with `persistRootf
 
 ## Exec and files
 
-- `/exec` is buffered and limited to **600 s per call**, but commands stream anyway (`streaming: "emulated"`): the adapter runs each one detached in the machine and tails its output files with short `/exec` calls. Streamed commands aren't bound by the 600 s limit, and `timeoutMs` is enforced by the SDK (`TERM`, then `KILL`). See [streaming on providers with buffered exec](/docs/api/commands#streaming-on-providers-with-buffered-exec) for how it works, what it costs, and the `streaming` option.
+- `/exec` is buffered and limited to **600 s per call**, but commands stream anyway (`streaming: "emulated"`): the adapter runs each one detached in the machine and tails its output files with short `/exec` calls. Streamed commands aren't bound by the 600 s limit, and `timeoutMs` is enforced by the SDK (`TERM`, then `KILL`). See [streaming on providers with buffered exec](/api/commands#streaming-on-providers-with-buffered-exec) for how it works, what it costs, and the `streaming` option.
 - `commands.spawn()` works through the same mechanism (`background: "emulated"`); its id goes to `commands.kill(id)`, which signals the process group. `commands.list()` is `/ps`, and `commands.kill(pid)` also signals any numeric pid or `/ps` match.
 - With `streaming: { mode: "off" }`, `stream: false`, or `stdin`, a command is one buffered `/exec`: `timeoutMs` is passed through (clamped), commands without one get `execTimeoutSec` (default 600), and `kill()` finds the command through `/ps` (every exec carries a unique `$0` marker) and SIGKILLs its process tree.
 - `files.list` / `stat` / `mkdir` / `rename` / `remove` are one `/exec` each.

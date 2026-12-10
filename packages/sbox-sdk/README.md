@@ -10,7 +10,7 @@ and the rest of your code stays the same.
 > `docker` and `agentos` also pass it live; the cloud adapters need live
 > verification with real accounts (see `pnpm test:live`).
 
-📚 **Docs:** [sbox-sdk.vercel.app](https://sbox-sdk.vercel.app)
+📚 **Docs:** [www.sbox-sdk.dev](https://www.sbox-sdk.dev)
 
 ## Install
 
@@ -138,8 +138,8 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | CodeSandbox ⛔     | `sbox-sdk/codesandbox`        | `@codesandbox/sdk`                        | ❌                           | ❌                            |
 | Runloop ⛔         | `sbox-sdk/runloop`            | `@runloop/api-client`                     | ❌                           | n/a                           |
 
-⚠️ maintenance-only (unmaintained upstream TS SDK) · ⛔ deprecated, removed in 0.2.
-Full capability matrix: [sbox-sdk.vercel.app/general/capabilities](https://sbox-sdk.vercel.app/general/capabilities).
+⚠️ maintenance-only (unmaintained upstream TS SDK) · ⛔ deprecated: still shipped, but they log a deprecation warning and will be removed in a future release.
+Full capability matrix: [www.sbox-sdk.dev/general/capabilities](https://www.sbox-sdk.dev/general/capabilities).
 
 ## AI agent tools
 
@@ -160,17 +160,52 @@ const sandbox = await client.create();
 ```
 
 Adapters ship for the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic, and
-LangChain. See the [AI docs](https://sbox-sdk.vercel.app/ai/overview).
+LangChain. See the [AI docs](https://www.sbox-sdk.dev/ai/overview).
 
 Microsandbox is beta. `microsandbox()` selects local microVMs and
 `microsandboxCloud()` selects a retained cloud context. Both factories are also
 exported from `sbox-sdk/microsandbox`. Install a matching native binding as
-explained in the [adapter guide](https://sbox-sdk.vercel.app/docs/adapters/microsandbox).
+explained in the [adapter guide](https://www.sbox-sdk.dev/adapters/microsandbox).
 Image references go directly in `template`; Sandboxfiles are not Dockerfiles and
 `templates.build()` is unsupported. Local previews are public loopback HTTP.
 Cloud Services are not mapped because SDK 0.8.3 cannot bind them to a context.
 Network policies and whole-second idle/max-age limits apply at creation; live
 policy/timeout changes and secrets-vault lookups are unsupported.
+
+## Routing and Sandbox Cloud
+
+- **`router()`** (`sbox-sdk/router`) is itself a provider: it picks among several
+  candidate providers on `create()` by capability, cost or your own strategy. See
+  the [source and options](https://github.com/Vivek-k3/sbox-sdk/blob/main/packages/sbox-sdk/src/router/index.ts).
+- **`cloud()`** (`sbox-sdk/cloud`) is a client for an sbox gateway: one API key,
+  provider keys and routing held server-side. The hosted gateway is not generally
+  available yet; see [www.sbox-sdk.dev/cloud](https://www.sbox-sdk.dev/cloud).
+
+## Telemetry
+
+The SDK sends **anonymous usage events to PostHog by default**: SDK version,
+runtime and platform, provider, operation type, success/failure, duration, exit
+code, and the shape of a create request (size, vCPUs, memory, disk, region,
+timeouts, and flags for GPU, env, secrets, volumes and network policy). It never
+sends API keys, command strings, file paths or contents, env or secret names or
+values, stdout/stderr, or sandbox, template or snapshot ids. Because events are a
+server-side request, PostHog can see the sender's IP address; the SDK disables
+GeoIP enrichment on every event. The first send in a process prints a one-line
+notice to stderr.
+
+Opt out with any of:
+
+```ts
+createSandboxClient({ telemetry: false });
+```
+
+```bash
+DO_NOT_TRACK=1
+SBOX_TELEMETRY=0              # also: SBOX_TELEMETRY_DISABLED=1, SBOX_DISABLE_TELEMETRY=1
+SBOX_TELEMETRY_QUIET=1        # keep telemetry on, hide the first-send notice (also hidden when CI is set)
+```
+
+Full details: [www.sbox-sdk.dev/general/telemetry](https://www.sbox-sdk.dev/general/telemetry).
 
 ## CLI
 

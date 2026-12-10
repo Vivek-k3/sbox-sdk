@@ -1,0 +1,42 @@
+name: Adapter request
+description: Ask for a new sandbox provider adapter.
+labels: [adapter]
+body:
+  - type: input
+    id: provider
+    attributes:
+      label: Provider
+      placeholder: Acme Sandboxes
+    validations:
+      required: true
+  - type: input
+    id: links
+    attributes:
+      label: Docs and SDK links
+      description: Product site, API docs, and the TypeScript SDK on npm if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: features
+    attributes:
+      label: Features the provider supports
+      description: Exec and streaming, files, snapshots/pause, previews/ports, templates or image builds, PTY, volumes, network policy.
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: Can you test it live?
+      description: Adapters are verified offline against a fake SDK; live verification needs a real account.
+      options:
+        - I can run live conformance
+        - I can help review
+        - No, request only
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to work on this (see CONTRIBUTING.md, "Adding an adapter")

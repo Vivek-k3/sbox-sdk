@@ -14,7 +14,7 @@ description: >-
   untrusted or model-generated code in isolation, or letting an LLM agent run
   commands/files/code safely.
 metadata:
-  homepage: https://sbox-sdk.vercel.app
+  homepage: https://www.sbox-sdk.dev
   repository: https://github.com/vivek-k3/sbox-sdk
 ---
 
@@ -181,11 +181,11 @@ await generateText({ model, prompt, tools: sandbox.tools });
 
 ## Reference documentation
 
-The docs are at <https://sbox-sdk.vercel.app> and are available as plain markdown for LLMs:
+The docs are at <https://www.sbox-sdk.dev> and are available as plain markdown for LLMs:
 
-- **Index for LLMs:** <https://sbox-sdk.vercel.app/llms.txt>
+- **Index for LLMs:** <https://www.sbox-sdk.dev/llms.txt>
 - **Any page as markdown:** append the path to `/llms.mdx`, e.g.
-  <https://sbox-sdk.vercel.app/llms.mdx/general/usage>
+  <https://www.sbox-sdk.dev/llms.mdx/general/usage>
 - Key pages: `/general/usage`, `/general/capabilities`, `/api/sandbox`,
   `/adapters/e2b`, `/ai/overview`.
 

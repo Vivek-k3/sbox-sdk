@@ -161,6 +161,7 @@ function safeProperties(
 ): Record<string, TelemetryValue> {
   return {
     $lib: SDK_NAME,
+    $geoip_disable: true,
     $lib_version: SDK_VERSION,
     $process_person_profile: false,
     platform: platform(),
@@ -169,6 +170,36 @@ function safeProperties(
     sdk_version: SDK_VERSION,
     ...properties,
   };
+}
+
+const TELEMETRY_NOTICE =
+  "[sbox-sdk] Sending anonymous usage data. Opt out: telemetry: false or DO_NOT_TRACK=1. Details: https://www.sbox-sdk.dev/general/telemetry";
+
+let noticeShown = false;
+
+/**
+ * One-line notice, once per process, on the first telemetry send. Skipped in
+ * CI and when `SBOX_TELEMETRY_QUIET` is set. Never throws.
+ */
+function showTelemetryNotice(): void {
+  if (noticeShown) {
+    return;
+  }
+  noticeShown = true;
+  const ci = env("CI");
+  if (isTruthy(env("SBOX_TELEMETRY_QUIET")) || (ci && !isFalsy(ci))) {
+    return;
+  }
+  try {
+    console.error(TELEMETRY_NOTICE);
+  } catch {
+    // Telemetry must never affect SDK behavior.
+  }
+}
+
+/** Test hook: re-arm the once-per-process notice. */
+export function resetTelemetryNoticeForTests(): void {
+  noticeShown = false;
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
@@ -269,6 +300,7 @@ class PostHogTelemetryReporter implements TelemetryReporter {
   }
 
   async #send(batch: QueuedEvent[]): Promise<void> {
+    showTelemetryNotice();
     const controller =
       this.#requestTimeoutMs > 0 ? new AbortController() : undefined;
     const timeout =

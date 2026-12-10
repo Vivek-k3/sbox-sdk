@@ -7,7 +7,7 @@ description: sbox SDK collects limited anonymous usage data to understand adopti
 
 sbox SDK collects limited anonymous usage data by default. We use it to understand adoption, see which parts of the SDK are used, prioritize improvements, and compare sandbox performance across providers.
 
-The data is intentionally coarse and can't be tied to a person or team:
+The payload is intentionally coarse: no names, ids, credentials or commands, and events carry a random per-process id rather than any account identifier. It is not a guarantee of anonymity at the network level, though. Events are sent as a server-side HTTP POST to PostHog, so PostHog sees the sender's IP address on the request unless the receiving project has "Discard client IP data" turned on. That is a project-level PostHog setting, not something the SDK can enforce per event. What the SDK does set is `$geoip_disable: true` on every event, so PostHog skips GeoIP enrichment (country, city and so on). The payload contains:
 
 - SDK version
 - runtime and platform
@@ -41,6 +41,10 @@ sbox SDK does not collect:
 - metadata values
 - provider-specific request payloads
 
+## First-run notice
+
+The first time the SDK sends usage data in a process, it prints a single line to stderr pointing here. It is skipped when telemetry is off, when the `CI` environment variable is set, and when `SBOX_TELEMETRY_QUIET=1`.
+
 ## How to opt out
 
 Set any of these environment variables:
@@ -51,6 +55,8 @@ SBOX_DISABLE_TELEMETRY=1
 SBOX_TELEMETRY=0
 DO_NOT_TRACK=1
 ```
+
+To keep telemetry on but silence the first-run notice, set `SBOX_TELEMETRY_QUIET=1`.
 
 Or disable usage data for one client:
 
