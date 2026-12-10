@@ -38,7 +38,7 @@ pnpm add -D tsx typescript
 <Callout type="warn">
   With npm, `npm i sbox-sdk` currently fails with `ERESOLVE` because of a
   conflict between two optional peer dependencies. Use pnpm, or `npm i sbox-sdk
-  --legacy-peer-deps`.
+  --legacy-peer-deps` until 0.2.6.
 </Callout>
 
 ## Step 1: see the failover rule work, offline
@@ -279,6 +279,6 @@ router({
 
 ## Related
 
-- [Per-customer spend caps](/guides/per-customer-spend-caps): track and cap sandbox spend for each of your customers. If you want per-customer caps and alerts without building them, that's what [Sandbox Cloud](/cloud) is for. It's invite-only and uses your own provider keys: [request access](https://platform.sbox-sdk.dev).
+- [Per-customer spend caps](/guides/per-customer-spend-caps): track and cap sandbox spend for each of your customers. If you want per-customer caps and alerts without building them, that's what [Sandbox Cloud](/cloud) is for. It's invite-only and uses your own provider keys: [request access](https://platform.sbox-sdk.dev/sign-in).
 - [Sandbox pricing compared](/compare/sandbox-pricing)
 - Adapter docs: [E2B](/adapters/e2b), [Daytona](/adapters/daytona), [In-Memory](/adapters/memory)

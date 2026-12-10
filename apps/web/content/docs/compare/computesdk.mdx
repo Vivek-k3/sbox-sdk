@@ -24,8 +24,8 @@ Sandbox Cloud attributes and limits spend per **end-customer**, meaning your own
 
 - Tag each client with your customer id: `cloud({ customerId: org.id })`. Every sandbox and usage event carries it.
 - See estimated spend per customer for the month.
-- Set a cap per customer, or a default for all customers, alongside caps per API key, project and workspace. A create past any cap is refused for that customer only. Other customers keep working.
-- Get alerts at 80% and 100% of each cap by email and as `budget.threshold` webhooks signed with HMAC-SHA256.
+- Set a cap per customer (Pro), or a default for all customers, alongside caps per API key, project and workspace. A create past any cap is refused for that customer only. Other customers keep working.
+- Get alerts at 80% and 100% of each cap by email and, on Pro, as `budget.threshold` webhooks signed with HMAC-SHA256.
 
 ComputeSDK's public docs and [OpenAPI spec](https://www.computesdk.com/openapi.json), checked 2026-12-11, document per-API-key spend limits, a free-text sandbox `label`, and org-wide cost reporting broken down by provider. They don't document per-end-customer spend attribution, per-customer budgets, spend alerts or outbound webhooks. Their dashboard may offer more than the docs describe; we haven't verified it.
 
@@ -45,9 +45,9 @@ Details: [per-customer spend caps](/guides/per-customer-spend-caps).
 | Start without provider accounts | Local providers ([Docker](/adapters/docker), [in-memory](/adapters/memory)) for development; hosted routing needs your provider keys | Managed compute with $5 starting credit                                     |
 | Hosted routing                  | Sandbox Cloud (invite-only), your provider keys                                                                                      | BYOK, managed accounts, or both; recommended, cheapest or custom order      |
 | Uncertain creates               | `failover: "safe"` by default: fail over only on errors that prove nothing was created, or with an idempotency key                   | Idempotency keys on create; fallback suppressed when the outcome is unknown |
-| Spend limits                    | Per workspace, project, API key and end-customer                                                                                     | Per API key                                                                 |
+| Spend limits                    | Per workspace, project, API key and end-customer (Pro)                                                                               | Per API key                                                                 |
 | Per-end-customer attribution    | Yes (`customerId`)                                                                                                                   | Not documented                                                              |
-| Spend alerts                    | Email and signed webhooks at 80% and 100%                                                                                            | Not documented                                                              |
+| Spend alerts                    | Email alerts at 80% and 100%; signed webhooks on Pro                                                                                 | No outbound spend webhooks documented                                       |
 | Benchmarks                      | None published                                                                                                                       | Public, recurring, with methodology                                         |
 | Pricing                         | SDK free. Cloud is invite-only; providers bill you directly                                                                          | BYOK free up to $25,000/month of usage, then 5%; 5% fee on managed credits  |
 
@@ -56,6 +56,6 @@ Details: [per-customer spend caps](/guides/per-customer-spend-caps).
 - **Choose ComputeSDK** if you want to start without provider accounts, want hosted routing with published benchmarks, or need MCP or GitHub Actions today.
 - **Choose Sandbox SDK** if you run sandboxes on your own provider accounts on behalf of paying customers and need to see and cap what each customer costs, with webhook alerts your code can act on. The SDK alone is also a good fit if you want routing and failover in-process, with no hosted dependency.
 
-Sandbox Cloud is invite-only: [request access](https://platform.sbox-sdk.dev). The SDK needs no account: start with the [overview](/general/overview).
+Sandbox Cloud is invite-only: [request access](https://platform.sbox-sdk.dev/sign-in). The SDK needs no account: start with the [overview](/general/overview).
 
 Corrections welcome: [open an issue](https://github.com/vivek-k3/sbox-sdk/issues/new?title=ComputeSDK%20comparison%20correction).

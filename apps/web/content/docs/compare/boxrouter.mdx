@@ -19,8 +19,8 @@ Last checked: 2026-12-11
 ## Where we differ: spend per end-customer
 
 - **Attribution per customer.** Tag a client with `cloud({ customerId: org.id })`, and every sandbox and usage event carries your customer id.
-- **Caps per customer**, plus per API key, project and workspace, on sandboxes that run on **your own** provider keys. A create past a cap is refused for that customer only.
-- **Alerts** at 80% and 100% of each cap, by email and as HMAC-signed `budget.threshold` webhooks.
+- **Caps per customer** (Pro), plus per API key, project and workspace, on sandboxes that run on **your own** provider keys. A create past a cap is refused for that customer only.
+- **Alerts** at 80% and 100% of each cap, by email and, on Pro, as HMAC-signed `budget.threshold` webhooks.
 
 BoxRouter's docs, checked 2026-12-11, describe one spend cap per workspace that covers BoxRouter-billed sandboxes only (sandboxes on your own provider keys don't count), and usage reports that don't group by customer or label. We didn't find per-end-customer budgets or spend webhooks in the pages we read.
 
@@ -35,7 +35,7 @@ Our caps check **estimated** spend at **create time**. Running sandboxes are nev
 | Routing                      | `priority`, `cheapest`, `fastest`, `round-robin`, or a custom function; capabilities via `requires`                          | Ranks routes by your preferences; rejects a request no route can serve           |
 | Failover                     | `safe` (default), `always`, `never`. Safe moves on only on errors that prove nothing was created, or with an idempotency key | Moves on after failures, including unclear ones, with cleanup; can be turned off |
 | Without provider accounts    | Local providers ([Docker](/adapters/docker), [in-memory](/adapters/memory)) for development                                  | Welcome credit, then credits at provider cost                                    |
-| Spend controls               | Caps per workspace, project, API key and end-customer, on your own keys; email and signed webhook alerts                     | One workspace cap on BoxRouter-billed sandboxes; low-balance email alerts        |
+| Spend controls               | Caps per workspace, project, API key and end-customer (Pro), on your own keys; email alerts, signed webhooks on Pro          | One workspace cap on BoxRouter-billed sandboxes; low-balance email alerts        |
 | Per-end-customer attribution | Yes (`customerId`)                                                                                                           | Not documented                                                                   |
 | Pricing                      | SDK free. Cloud is invite-only; providers bill you directly                                                                  | BYOK no fee; credits at provider cost plus 5% on purchases                       |
 
@@ -44,6 +44,6 @@ Our caps check **estimated** spend at **create time**. Running sandboxes are nev
 - **Choose BoxRouter** if you want a hosted router you can try without provider accounts, or you work in Python.
 - **Choose Sandbox SDK** if you run sandboxes on your own provider accounts for paying customers and need per-customer spend tracking, caps and alerts, or if you want routing and failover inside your own process with no hosted dependency.
 
-Sandbox Cloud is invite-only: [request access](https://platform.sbox-sdk.dev). The SDK needs no account: start with the [overview](/general/overview).
+Sandbox Cloud is invite-only: [request access](https://platform.sbox-sdk.dev/sign-in). The SDK needs no account: start with the [overview](/general/overview).
 
 Corrections welcome: [open an issue](https://github.com/vivek-k3/sbox-sdk/issues/new?title=BoxRouter%20comparison%20correction).

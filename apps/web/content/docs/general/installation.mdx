@@ -9,6 +9,10 @@ description: Install sbox-sdk and the optional peer dependency for the adapter y
 sbox-sdk
 ```
 
+<Callout type="info">
+  On npm, add `--legacy-peer-deps` until sbox-sdk 0.2.6; pnpm needs no flag.
+</Callout>
+
 The package ships its own TypeScript types and is published as ESM (`"type": "module"`), targeting modern runtimes — Node 20+, Bun, Deno, and edge/Workers. The core does no `node:` imports, so it runs unchanged across runtimes.
 
 ## Adapter peer dependencies

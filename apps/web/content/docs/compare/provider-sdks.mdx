@@ -26,12 +26,12 @@ Last checked: 2026-12-11 against `sbox-sdk` 0.2.5
 | Dependencies          | One SDK                                          | `sbox-sdk` plus the provider SDK as an optional peer dependency, loaded on first use ([installation](/general/installation))                               |
 | Telemetry             | Whatever the provider SDK does                   | Anonymous usage data on by default, with an opt-out ([telemetry](/general/telemetry))                                                                      |
 | Maturity              | Provider-supported                               | Pre-1.0 (0.x)                                                                                                                                              |
-| Spend controls        | Provider dashboards and account limits           | Optional [Sandbox Cloud](/cloud): caps per project, API key and end-customer ([guide](/guides/per-customer-spend-caps))                                    |
+| Spend controls        | Provider dashboards and account limits           | Optional [Sandbox Cloud](/cloud): caps per project, API key and end-customer (Pro) ([guide](/guides/per-customer-spend-caps))                              |
 
 ## Decision guide
 
 1. **One provider, no plan to change:** use the provider SDK.
 2. **One provider now, might change:** write against Sandbox SDK now. The cost is one extra dependency.
-3. **Several providers, failover, or per-customer budgets:** use Sandbox SDK, and add Sandbox Cloud only if you need shared keys, projects and per-customer caps. It's invite-only: [request access](https://platform.sbox-sdk.dev).
+3. **Several providers, failover, or per-customer budgets:** use Sandbox SDK, and add Sandbox Cloud only if you need shared keys, projects and per-customer caps. It's invite-only: [request access](https://platform.sbox-sdk.dev/sign-in).
 
 Each adapter page documents how that provider behaves behind the common interface, for example [E2B](/adapters/e2b), [Daytona](/adapters/daytona), [Modal](/adapters/modal) and [Vercel Sandbox](/adapters/vercel). Prices are in the [sandbox pricing comparison](/compare/sandbox-pricing).

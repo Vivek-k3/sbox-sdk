@@ -71,7 +71,7 @@ const sandbox = await client.create();
 
 `customerId` is sent as the `sbox-customer` header (up to 128 printable ASCII characters). Every sandbox and usage event the client creates carries it. Nothing else in your code changes: `sandbox.commands`, `sandbox.files` and the rest work as with a direct adapter.
 
-### Four caps, checked together on every create
+### Caps, checked together on every create
 
 Each cap is a monthly USD amount. Empty means no cap.
 
@@ -82,11 +82,13 @@ Each cap is a monthly USD amount. Empty means no cap.
 | API key   | API keys                                                 | A CI key, a partner integration                            |
 | Customer  | Customers (per customer), or a workspace default for all | Per-end-customer limits, with overrides for large accounts |
 
+Per-customer caps and signed webhooks need Pro ($29 a month per workspace). Free has workspace, project and API key caps with email alerts.
+
 A create past any cap fails with a `QuotaExceeded` error. The message names every cap that tripped, narrowest first (key, customer, project, then workspace), and says where to raise it. Other customers and keys keep working. Running sandboxes, and every call other than create, are not blocked or stopped. A $0 cap is a real cap: it blocks every create, and it sends no threshold alerts. Creates without a customer id have no customer cap.
 
 ### Alerts at 80% and 100%
 
-Alerts go to workspace owners and admins by email, and to your webhook as a `budget.threshold` event. Each threshold fires at most once per cap per calendar month (UTC). Alerts are noticed on create, and also by a job that runs every 15 minutes, which catches spend that grows with no new create to trigger a check.
+Alerts go to workspace owners and admins by email, and on Pro to your webhook as a `budget.threshold` event. Each threshold fires at most once per cap per calendar month (UTC). Alerts are noticed on create, and also by a job that runs periodically, which catches spend that grows with no new create to trigger a check.
 
 The webhook body:
 
@@ -94,7 +96,7 @@ The webhook body:
 {
   "id": "…",
   "type": "budget.threshold",
-  "created": "2027-01-14T09:12:03.000Z",
+  "created": "2026-12-14T09:12:03.000Z",
   "data": {
     "accountId": "…",
     "scope": "customer",
@@ -103,7 +105,7 @@ The webhook body:
     "threshold": 80,
     "capUsd": 50,
     "spentUsd": 40.12,
-    "month": "2027-01"
+    "month": "2026-12"
   }
 }
 ```
@@ -151,5 +153,5 @@ Read this before relying on caps.
 ## Try it
 
 - The SDK is MIT-licensed and works without any account: [github.com/vivek-k3/sbox-sdk](https://github.com/vivek-k3/sbox-sdk). Start with the [overview](/general/overview).
-- Sandbox Cloud is invite-only. [Request access](https://platform.sbox-sdk.dev), or read more on the [Sandbox Cloud page](/cloud).
+- Sandbox Cloud is invite-only. [Request access](https://platform.sbox-sdk.dev/sign-in), or read more on the [Sandbox Cloud page](/cloud).
 - Related: [failover between sandbox providers](/guides/sandbox-failover) and [sandbox pricing compared](/compare/sandbox-pricing).

@@ -1,11 +1,11 @@
 ---
-title: "Sandbox pricing compared: E2B, Daytona, Modal, Vercel and more"
+title: "Sandbox pricing compared: E2B, Daytona, Modal, Vercel"
 description: Per vCPU-hour and per GiB-hour list prices for AI agent sandbox providers, normalized to the same sizes, with sources and check dates. Includes what each provider bills on (provisioned vs active CPU), default sizes, free allowances and plan fees.
 ---
 
 Last checked: 2026-12-11
 
-We build an open-source TypeScript SDK that puts one API over these providers, and a hosted gateway that estimates sandbox spend. We don't sell compute and get nothing from any provider listed here. We keep this table because spend caps need a default hourly rate for every provider.
+We build an open-source TypeScript SDK that puts one API over these providers, and a hosted gateway that estimates sandbox spend. sbox doesn't resell compute; providers bill you directly. We keep this table because spend caps need a default hourly rate for every provider.
 
 **Short answer.** On list price, a 1 vCPU / 2 GiB sandbox running for a full hour costs between **$0.06 and $0.12** on most providers. E2B, Daytona, Superserve, Sprites and Blaxel are around $0.082. Freestyle, Beam and Together are a little lower. Modal and Cloudflare are higher, and Vercel and Railway are higher still if the CPU stays busy. Northflank's rates are the lowest in the table. **The billing model matters more than the rate:** Vercel, Cloudflare, Railway and Sprites charge for CPU only while it's busy, and agent sandboxes spend much of their time waiting on a model. At 10% CPU utilization, Vercel's price for the same box falls from $0.170 to $0.055 per hour.
 
