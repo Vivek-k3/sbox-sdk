@@ -20,6 +20,15 @@ npm install sbox-sdk
 npm install @e2b/code-interpreter
 ```
 
+> **`npm install` fails with `ERESOLVE` on sbox-sdk 0.1.0–0.2.5.** Those
+> versions declare optional peers that npm can't reconcile
+> (`@openai/agents >=0.12` vs. `@cloudflare/sandbox@0.12`'s own
+> `@openai/agents ^0.3.3`). Upgrade to 0.2.6 or later with `npm install sbox-sdk@latest`, or
+> stay on the old version with `npm install sbox-sdk@0.2.5 --legacy-peer-deps`.
+> pnpm and yarn are not affected. If you use the Cloudflare adapter, install
+> `@cloudflare/sandbox@0.12` (1.x is not supported yet); a bare
+> `npm install @cloudflare/sandbox` next to sbox-sdk picks 0.12 for you.
+
 ## Quickstart
 
 ```ts

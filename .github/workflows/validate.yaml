@@ -159,3 +159,45 @@ jobs:
 
       - name: Build web
         run: pnpm --filter web build
+
+  # Pack the package and install the tarball into fresh npm projects the way a
+  # user would (alone, with @openai/agents, with @cloudflare/sandbox). npm's
+  # strict peer resolution failed with ERESOLVE on 0.1.0–0.2.5 while pnpm was
+  # fine, so this runs plain npm, not pnpm.
+  npm-install:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        npm: ["10", "11"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pack SDK
+        working-directory: packages/sbox-sdk
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+
+      - name: Use npm ${{ matrix.npm }}
+        run: |
+          npm install -g "npm@${{ matrix.npm }}"
+          npm --version
+
+      - name: Install the tarball with npm
+        run: packages/sbox-sdk/scripts/npm-install-smoke.sh "$RUNNER_TEMP"/pack/sbox-sdk-*.tgz
