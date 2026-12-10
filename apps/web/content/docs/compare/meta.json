@@ -1,0 +1,12 @@
+{
+  "root": true,
+  "title": "Compare",
+  "pages": [
+    "sandbox-pricing",
+    "---Alternatives---",
+    "computesdk",
+    "sandboxrouter",
+    "boxrouter",
+    "provider-sdks"
+  ]
+}

@@ -1,0 +1,49 @@
+---
+title: Sandbox SDK and BoxRouter compared
+description: How Sandbox SDK (sbox-sdk and Sandbox Cloud) and BoxRouter, a hosted sandbox router, compare. Where BoxRouter is ahead, where we differ, and how to choose.
+---
+
+Last checked: 2026-12-11
+
+**Short answer.** BoxRouter is a hosted router with Python and TypeScript SDKs, a CLI and an HTTP API. A free welcome credit lets you start without any provider account, and BYOK adds no fee. Sandbox SDK is an MIT TypeScript SDK whose router runs in your process, plus an invite-only hosted layer, Sandbox Cloud, that **tracks and caps sandbox spend for each of your customers** on your own provider keys.
+
+## Where BoxRouter is ahead
+
+- **No-account start.** A free welcome credit gives you a first sandbox without any provider signup ([setup](https://boxrouter.ai/docs/setup.md)). Credits are charged at provider cost with a 5% processing fee on purchases, and BYOK adds no fee ([llms.txt](https://boxrouter.ai/llms.txt)).
+- **Python.** First-class sync and async Python clients and a CLI. Sandbox SDK is TypeScript only.
+- **Pre-flight rejection and documented fallback.** A request no route can serve fails with `422 no_eligible_route` before any provider is called, and requirements are never loosened. Fallback after an unclear failure is documented, including cleanup of a sandbox that appears later ([routing](https://boxrouter.ai/docs/routing.md)).
+- **Workspace spend cap and usage reports** for BoxRouter-billed sandboxes, plus sandbox labels and usage reports grouped by provider, day, key or sandbox ([spend limits](https://boxrouter.ai/docs/spend-limits.md), [cost](https://boxrouter.ai/docs/cost.md)).
+- **Published benchmarks**, labeled early results, with a [methodology](https://boxrouter.ai/benchmarks/methodology).
+- **GitHub Actions runners** ([llms.txt](https://boxrouter.ai/llms.txt)).
+
+## Where we differ: spend per end-customer
+
+- **Attribution per customer.** Tag a client with `cloud({ customerId: org.id })`, and every sandbox and usage event carries your customer id.
+- **Caps per customer**, plus per API key, project and workspace, on sandboxes that run on **your own** provider keys. A create past a cap is refused for that customer only.
+- **Alerts** at 80% and 100% of each cap, by email and as HMAC-signed `budget.threshold` webhooks.
+
+BoxRouter's docs, checked 2026-12-11, describe one spend cap per workspace that covers BoxRouter-billed sandboxes only (sandboxes on your own provider keys don't count), and usage reports that don't group by customer or label. We didn't find per-end-customer budgets or spend webhooks in the pages we read.
+
+Our caps check **estimated** spend at **create time**. Running sandboxes are never stopped and keep accruing, and estimates can lag by up to about 60 seconds. See [per-customer spend caps](/guides/per-customer-spend-caps).
+
+## Side by side
+
+|                              | Sandbox SDK                                                                                                                  | BoxRouter                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| What it is                   | MIT TypeScript SDK with an in-process router; optional hosted layer                                                          | Hosted router with SDKs, CLI and HTTP API                                        |
+| Languages                    | TypeScript                                                                                                                   | Python 3.11+ and TypeScript (Node.js 22.18+)                                     |
+| Routing                      | `priority`, `cheapest`, `fastest`, `round-robin`, or a custom function; capabilities via `requires`                          | Ranks routes by your preferences; rejects a request no route can serve           |
+| Failover                     | `safe` (default), `always`, `never`. Safe moves on only on errors that prove nothing was created, or with an idempotency key | Moves on after failures, including unclear ones, with cleanup; can be turned off |
+| Without provider accounts    | Local providers ([Docker](/adapters/docker), [in-memory](/adapters/memory)) for development                                  | Welcome credit, then credits at provider cost                                    |
+| Spend controls               | Caps per workspace, project, API key and end-customer, on your own keys; email and signed webhook alerts                     | One workspace cap on BoxRouter-billed sandboxes; low-balance email alerts        |
+| Per-end-customer attribution | Yes (`customerId`)                                                                                                           | Not documented                                                                   |
+| Pricing                      | SDK free. Cloud is invite-only; providers bill you directly                                                                  | BYOK no fee; credits at provider cost plus 5% on purchases                       |
+
+## How to choose
+
+- **Choose BoxRouter** if you want a hosted router you can try without provider accounts, or you work in Python.
+- **Choose Sandbox SDK** if you run sandboxes on your own provider accounts for paying customers and need per-customer spend tracking, caps and alerts, or if you want routing and failover inside your own process with no hosted dependency.
+
+Sandbox Cloud is invite-only: [request access](https://platform.sbox-sdk.dev). The SDK needs no account: start with the [overview](/general/overview).
+
+Corrections welcome: [open an issue](https://github.com/vivek-k3/sbox-sdk/issues/new?title=BoxRouter%20comparison%20correction).

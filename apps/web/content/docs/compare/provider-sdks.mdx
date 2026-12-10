@@ -1,0 +1,37 @@
+---
+title: Sandbox SDK vs using provider SDKs directly
+description: When to use E2B, Daytona, Modal or Vercel's own SDK directly, and when a common interface with routing, failover and per-customer spend caps is worth an extra dependency.
+---
+
+Last checked: 2026-12-11 against `sbox-sdk` 0.2.5
+
+**Short answer.** If you run on one provider and expect to stay, use that provider's SDK. It's smaller, it gets new features first, and nothing sits between you and the API. Sandbox SDK is for code that must run on more than one provider, switch between them, fail over between them, or track and cap spend per customer. You trade an abstraction layer, which can lag a provider's newest feature, for one interface across providers.
+
+## Where the provider SDKs are ahead
+
+- **Features and freshness.** Anything new, provider-specific or in beta is available on day one. In Sandbox SDK it's reachable through [`sandbox.raw()`](/general/escape-hatch) until an adapter models it.
+- **Simplicity.** One dependency and one error model, with no capability tables to read.
+- **Support.** The provider's docs and support team know their own SDK.
+- **No abstraction cost.** No adapter layer and no lowest-common-denominator constraint when you route.
+
+## Side by side
+
+|                       | Provider SDK directly                            | Sandbox SDK                                                                                                                                                |
+| --------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Surface               | Full, current, provider-shaped                   | Common surface (`commands`, `files`, `code`, `ports`, `snapshots`, lifecycle) plus [`sandbox.raw()`](/general/escape-hatch) for the native client          |
+| New provider features | Day one                                          | After an adapter update; earlier through `raw()`                                                                                                           |
+| Switching providers   | Rewrite call sites and relearn the failure model | Change the adapter import; capability gaps surface as type errors or a `NotSupportedError` before any network call ([capabilities](/general/capabilities)) |
+| Failover              | You build it, including the orphaned-VM problem  | `router()` with `safe`, `always` and `never` modes ([guide](/guides/sandbox-failover))                                                                     |
+| Errors                | Provider-specific                                | One `SandboxError` taxonomy with a `retryable` flag ([errors](/general/errors))                                                                            |
+| Dependencies          | One SDK                                          | `sbox-sdk` plus the provider SDK as an optional peer dependency, loaded on first use ([installation](/general/installation))                               |
+| Telemetry             | Whatever the provider SDK does                   | Anonymous usage data on by default, with an opt-out ([telemetry](/general/telemetry))                                                                      |
+| Maturity              | Provider-supported                               | Pre-1.0 (0.x)                                                                                                                                              |
+| Spend controls        | Provider dashboards and account limits           | Optional [Sandbox Cloud](/cloud): caps per project, API key and end-customer ([guide](/guides/per-customer-spend-caps))                                    |
+
+## Decision guide
+
+1. **One provider, no plan to change:** use the provider SDK.
+2. **One provider now, might change:** write against Sandbox SDK now. The cost is one extra dependency.
+3. **Several providers, failover, or per-customer budgets:** use Sandbox SDK, and add Sandbox Cloud only if you need shared keys, projects and per-customer caps. It's invite-only: [request access](https://platform.sbox-sdk.dev).
+
+Each adapter page documents how that provider behaves behind the common interface, for example [E2B](/adapters/e2b), [Daytona](/adapters/daytona), [Modal](/adapters/modal) and [Vercel Sandbox](/adapters/vercel). Prices are in the [sandbox pricing comparison](/compare/sandbox-pricing).

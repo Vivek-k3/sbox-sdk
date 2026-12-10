@@ -1,0 +1,51 @@
+---
+title: Sandbox SDK and sandboxRouter compared
+description: How Sandbox SDK (sbox-sdk and Sandbox Cloud) and sandboxRouter compare for routing AI agent sandboxes across providers. Where sandboxRouter is ahead, where we differ, and how to choose.
+---
+
+Last checked: 2026-12-11 (sandboxRouter v0.21.1)
+
+**Short answer.** sandboxRouter is a well-developed MIT router: routing by estimated cost, speed or capability backed by a public price index and benchmarks, documented cooldowns, a create-timeout fallback with cleanup, a self-hostable server and a Python client. Sandbox SDK is an MIT TypeScript SDK with a router, plus an invite-only hosted layer, Sandbox Cloud, that **tracks and caps sandbox spend for each of your customers.** Choose sandboxRouter if measured cost and speed data should drive routing. Choose Sandbox SDK if you need per-customer spend attribution and budgets, or want the failover rule spelled out per call.
+
+## Where sandboxRouter is ahead
+
+- **Measured data behind routing.** A public price index, a start-time table and a burst test with stated caveats are on their [home page](https://www.sandboxrouter.ai). We publish no benchmarks, and our `cheapest` strategy uses a price you supply.
+- **Failover for slow creates, with cleanup.** A create slower than `createTimeoutSeconds` (default 120) falls back, and a sandbox that turns up later is killed or recorded for `sandboxrouter gc` ([docs](https://www.sandboxrouter.ai/docs#fallback)). Our router doesn't fail over on an ambiguous failure without an idempotency key. That avoids orphans, but a plain timeout comes back as an error unless you pass a key or set `failover: "always"`. These are different trade-offs.
+- **Configurable cooldowns** for rate-limited and failing providers, and an inspect call ([docs](https://www.sandboxrouter.ai/docs#cooldowns)).
+- **Self-host server and Python client.** `npx @sandboxrouter/sdk serve` keeps provider keys on your server, and a dependency-free Python client lives in their repo ([docs](https://www.sandboxrouter.ai/docs)). Sandbox SDK is TypeScript only.
+- **Advisory MCP server** for provider recommendations ([docs](https://www.sandboxrouter.ai/docs)).
+- **Hosted option without provider accounts**, at hosted rates plus 5.5% ([home page](https://www.sandboxrouter.ai)). Sandbox Cloud only uses your own provider keys.
+
+## Where we differ: spend per end-customer
+
+- **Attribution per customer.** Tag a client with `cloud({ customerId: org.id })`, and every sandbox and usage event carries your customer id.
+- **Caps per customer**, plus per API key, project and workspace. A create past a cap is refused for that customer only.
+- **Alerts** at 80% and 100% of each cap, by email and as HMAC-signed `budget.threshold` webhooks.
+
+sandboxRouter's docs, checked 2026-12-11, document a per-request `maxHourlyUsd` price filter and, for hosted keys, a monthly key limit after which running sandboxes are stopped ([hosted API notes](https://api.sandboxrouter.ai/auth.md)). Its `externalUserId` maps a user to a persistent computer. We didn't find per-end-customer spend attribution, per-customer budgets or spend webhooks in the pages we read.
+
+Our caps work differently from a hard stop: they check **estimated** spend at **create time** and never stop running sandboxes, which keep accruing. Estimates can lag by up to about 60 seconds. See [per-customer spend caps](/guides/per-customer-spend-caps) for why we chose that.
+
+## Side by side
+
+|                     | Sandbox SDK                                                                                                                  | sandboxRouter                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| License             | SDK: MIT. Hosted layer: closed                                                                                               | MIT                                                                                                   |
+| Languages           | TypeScript                                                                                                                   | TypeScript, a Python client, any language over HTTP                                                   |
+| Routing             | `priority`, `cheapest` (your `costPerHour`), `fastest`, `round-robin`, or a custom function; capabilities via `requires`     | By estimated cost, speed or capability; per-request `maxHourlyUsd`                                    |
+| Failover            | `safe` (default), `always`, `never`. Safe moves on only on errors that prove nothing was created, or with an idempotency key | Moves on when a provider is out of credit, rate-limited or down; create timeout fallback with cleanup |
+| Unhealthy providers | 3 consecutive failures demote a route for 60 s (configurable)                                                                | Cooldowns for limits and failures (configurable)                                                      |
+| After create        | Sandbox stays on its provider                                                                                                | Sandbox stays on its provider; commands never fall back                                               |
+| Self-host           | `sbox-sdk/cloud/server` protocol handler in the MIT package                                                                  | `npx @sandboxrouter/sdk serve`                                                                        |
+| Spend controls      | Caps per workspace, project, API key and end-customer; email and signed webhook alerts                                       | Per-request price filter; monthly limit on hosted keys                                                |
+| Benchmarks          | None published                                                                                                               | Price index, start times, burst test                                                                  |
+| Hosted pricing      | Cloud is invite-only; providers bill you directly                                                                            | BYOK free; hosted rates plus 5.5%                                                                     |
+
+## How to choose
+
+- **Choose sandboxRouter** if you want routing driven by measured price and speed data, a self-hosted server, or a Python client.
+- **Choose Sandbox SDK** if you run sandboxes on your own provider accounts for paying customers and need per-customer spend tracking, caps and webhook alerts, or if you want typed capability gating and an explicit failover contract in your own process.
+
+Sandbox Cloud is invite-only: [request access](https://platform.sbox-sdk.dev). The SDK needs no account: see [failover between providers](/guides/sandbox-failover).
+
+Corrections welcome: [open an issue](https://github.com/vivek-k3/sbox-sdk/issues/new?title=sandboxRouter%20comparison%20correction).
