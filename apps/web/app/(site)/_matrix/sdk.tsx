@@ -86,11 +86,17 @@ export const Swap = () => (
         <Body className="mt-6">
           sbox-sdk is one TypeScript API for {LIVE_COUNT} sandbox providers,
           with routing and failover between them. Change one import to switch.
-          We never sell you compute: bring your own keys, and each provider
-          bills you directly.
+          Run commands, move files and control the lifecycle (pause, resume,
+          reconnect) the same way on every provider. We never sell you compute:
+          bring your own keys, and each provider bills you directly.
         </Body>
         <div className="mt-8 flex flex-wrap gap-3">
-          <Command cmd="npm i sbox-sdk" />
+          <span className="flex flex-col items-start gap-1.5">
+            <Command cmd="pnpm add sbox-sdk" />
+            <span className="font-mono text-[11px] text-[#8a8a94]">
+              npm: add --legacy-peer-deps until 0.2.6
+            </span>
+          </span>
           <Btn href="https://github.com/vivek-k3/sbox-sdk">GitHub</Btn>
         </div>
       </div>
@@ -101,7 +107,7 @@ export const Swap = () => (
               className={
                 hot
                   ? "-mx-3 border-l-2 border-[#3d66f5] bg-[#3d66f5]/[0.07] px-3 text-[#ededef]"
-                  : "text-[#6b6b75]"
+                  : "text-[#8a8a94]"
               }
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed snippet
               key={i}
@@ -132,7 +138,7 @@ export const Providers = () => {
           const Icon = PROVIDER_ICONS[p.id];
           return (
             <motion.a
-              className="group relative flex h-[104px] flex-col items-center justify-center gap-3 border-r border-b border-[#1c1c20] text-[#6b6b75] transition-colors hover:text-[#ededef]"
+              className="group relative flex h-[104px] flex-col items-center justify-center gap-3 border-r border-b border-[#1c1c20] text-[#8a8a94] transition-colors hover:text-[#ededef]"
               href={`/adapters/${p.id}`}
               initial={{ opacity: 0 }}
               key={p.id}

@@ -4,8 +4,8 @@
 agents, app builders or data agents start sandboxes for paying customers, tag
 each create with your customer ID. [sbox Cloud](https://www.sbox-sdk.dev/cloud)
 shows estimated spend per customer, refuses new creates when a customer hits a
-budget, and sends signed webhook alerts. Sandboxes run in your own provider
-accounts.
+budget, and alerts you by email and, on Pro, signed webhook. Sandboxes run in
+your own provider accounts.
 
 ```ts
 import { createSandboxClient } from "sbox-sdk";

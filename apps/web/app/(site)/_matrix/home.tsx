@@ -121,7 +121,7 @@ const SpendBoard = () => {
       <div className="flex min-h-[46px] items-center bg-[#0a0a0b]/80 px-5 sm:px-6 lg:px-8">
         <Label className="text-[#8da8ff]">{beat.note}</Label>
       </div>
-      <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-5 py-3 font-mono text-[11px] text-[#4a4a52] sm:px-6 lg:px-8">
+      <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-5 py-3 font-mono text-[11px] text-[#8a8a94] sm:px-6 lg:px-8">
         Sample data
       </p>
     </div>
@@ -144,8 +144,9 @@ export const SpendHero = () => (
           </Btn>
           <Btn href="#how">How it works</Btn>
         </div>
-        <p className="mt-5 text-[13.5px] text-[#6b6b75]">
-          Invite-only for now. Sandboxes run in your own provider accounts.
+        <p className="mt-5 text-[13.5px] text-[#8a8a94]">
+          Invite-only for now. Per-customer caps and signed webhooks are on Pro,
+          $29 a month. Sandboxes run in your own provider accounts.
         </p>
       </div>
       <div className="border-t border-[#1c1c20] lg:border-t-0">
@@ -156,7 +157,7 @@ export const SpendHero = () => (
       {(
         [
           ["Free", "plan to start"],
-          ["$29", "Pro, per workspace a month"],
+          ["$29", "Pro, per workspace, per month"],
           ["BYOK", "providers bill you directly"],
         ] as const
       ).map(([big, small], i) => (
@@ -197,7 +198,7 @@ const STEPS: { title: string; body: string; lines: Line[] }[] = [
     title: "See spend per customer",
   },
   {
-    body: "Set a monthly budget per customer. Email and a signed webhook at 80% and 100%. Past it, new creates fail.",
+    body: "Set a monthly budget per customer (Pro). Email alerts at 80% and 100%; signed webhooks on Pro. Past it, new creates fail.",
     lines: [
       ["80%  webhook sent", "warn"],
       ["100% QuotaExceeded", "fault"],
@@ -274,7 +275,7 @@ export const Tag = () => (
               className={
                 hot
                   ? "-mx-3 border-l-2 border-[#3d66f5] bg-[#3d66f5]/[0.07] px-3 text-[#ededef]"
-                  : "text-[#6b6b75]"
+                  : "text-[#8a8a94]"
               }
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed snippet
               key={i}
@@ -336,7 +337,12 @@ export const HomeCta = () => (
       <Btn href={REQUEST_ACCESS} primary>
         Request access
       </Btn>
-      <Command cmd="npm i sbox-sdk" />
+      <span className="flex flex-col items-start gap-1.5">
+        <Command cmd="pnpm add sbox-sdk" />
+        <span className="font-mono text-[11px] text-[#8a8a94]">
+          npm: add --legacy-peer-deps until 0.2.6
+        </span>
+      </span>
       <Btn href="/general/overview">Read the docs</Btn>
     </div>
   </Band>

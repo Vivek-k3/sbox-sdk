@@ -244,7 +244,7 @@ export const Routing = () => {
               </span>
               <Dots pct={down ? 100 : ph.shares[i]} tone={tone} />
               <span
-                className={`hidden text-right font-mono text-[12px] sm:block ${down ? "text-[#f87171]" : out ? "text-[#f5a524]" : ph.shares[i] ? "text-[#8da8ff]" : "text-[#4a4a52]"}`}
+                className={`hidden text-right font-mono text-[12px] sm:block ${down ? "text-[#f87171]" : out ? "text-[#f5a524]" : ph.shares[i] ? "text-[#8da8ff]" : "text-[#8a8a94]"}`}
               >
                 {down
                   ? "failing"
@@ -257,7 +257,7 @@ export const Routing = () => {
             </div>
           );
         })}
-        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#4a4a52] lg:px-10">
+        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#8a8a94] lg:px-10">
           Sample routing
         </p>
       </div>
@@ -392,7 +392,7 @@ export const Outage = () => {
             </div>
           );
         })}
-        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#4a4a52] lg:px-10">
+        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#8a8a94] lg:px-10">
           Sample dashboard
         </p>
       </div>
@@ -538,7 +538,12 @@ export const CloudCta = () => (
   <Band>
     <Sign msg="get your key" />
     <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[#1c1c20] px-6 py-10">
-      <Command cmd="npm i sbox-sdk" />
+      <span className="flex flex-col items-start gap-1.5">
+        <Command cmd="pnpm add sbox-sdk" />
+        <span className="font-mono text-[11px] text-[#8a8a94]">
+          npm: add --legacy-peer-deps until 0.2.6
+        </span>
+      </span>
       <Btn href={DASHBOARD} primary>
         Get your key
       </Btn>
