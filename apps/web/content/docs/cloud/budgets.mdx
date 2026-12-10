@@ -1,0 +1,59 @@
+---
+title: Budgets
+description: Spend caps on Sandbox Cloud, when they are checked, and how a refused create looks in your code.
+---
+
+Sandbox Cloud can cap estimated spend per calendar month (UTC). Up to four caps can apply to one sandbox create:
+
+| Cap       | Applies to                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| Workspace | Every sandbox in the workspace                                                                               |
+| Project   | Sandboxes created with the project's API keys                                                                |
+| API key   | Sandboxes created with that key                                                                              |
+| Customer  | Sandboxes created with a [`customerId`](#per-customer-caps): that customer's cap, else the workspace default |
+
+Spend is an estimate, not a bill. See [How spend estimates work](/cloud/spend-estimates) for how it is calculated and how far behind it can be.
+
+## When caps are checked
+
+- Caps are checked when a sandbox is created. A create that would start while any cap is reached is refused.
+- Caps never stop a running sandbox. Sandboxes that are already running keep running and keep adding to the estimate, so spend can end the month above a cap.
+- A cap of $0 refuses every create right away.
+
+## Alerts
+
+The gateway sends an alert when a cap reaches 80% and again at 100%, at most once per cap and threshold each month. Alerts go to workspace owners and admins by email (unless email alerts are off), and to your webhook if you set one. A $0 cap refuses creates without sending a threshold alert.
+
+## Handling a refusal
+
+A refused create throws a [`SandboxError`](/general/errors) with `code: "QuotaExceeded"` and `reason: "budget"`. Rate limits use the same code with `reason: "rate_limit"`, so check `reason` to tell them apart:
+
+```ts
+import { SandboxError } from "sbox-sdk";
+
+try {
+  await client.create();
+} catch (e) {
+  if (e instanceof SandboxError && e.code === "QuotaExceeded") {
+    if (e.reason === "budget") {
+      // A spend cap is reached. Retrying will not help until the cap is
+      // raised or the month rolls over.
+    } else if (e.reason === "rate_limit") {
+      // Too many requests. e.retryAfterMs says how long to wait.
+    }
+  }
+  throw e;
+}
+```
+
+The client never retries a budget refusal. Rate limits are retried after the server's `Retry-After`, up to 30 seconds. See [Retries & fallback](/general/retries).
+
+## Per-customer caps
+
+Pass `customerId` to `cloud()` to tag sandboxes with your own customer id. Creates tagged this way are also checked against that customer's cap:
+
+```ts
+import { cloud } from "sbox-sdk/cloud";
+
+const provider = await cloud({ customerId: "org_123" });
+```

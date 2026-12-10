@@ -4,11 +4,15 @@
  * exercises the full wire protocol (JSON, NDJSON streams, raw file bodies)
  * without a network.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runConformance } from "../conformance/index.js";
 import { createSandboxClient } from "../internal/client.js";
-import { SandboxError } from "../internal/errors.js";
+import {
+  SandboxError,
+  isBudgetError,
+  parseRetryAfter,
+} from "../internal/errors.js";
 import type {
   CallContext,
   DriverExec,
@@ -17,7 +21,7 @@ import type {
 } from "../internal/types.js";
 import { memory } from "../memory/index.js";
 import { router } from "../router/index.js";
-import { cloud } from "./index.js";
+import { cloud, fromWireError } from "./index.js";
 import { createGatewayHandler } from "./server.js";
 import type { GatewayEvent, GatewayHandlerOptions } from "./server.js";
 
@@ -270,6 +274,260 @@ describe("cloud: errors", () => {
     await expect(client.connect("a:does-not-exist")).rejects.toMatchObject({
       code: "NotFound",
     });
+  });
+});
+
+/**
+ * The gateway, except `POST /v1/sandboxes` answers from `responses` in turn
+ * (the last one repeats; `"gateway"` lets the real one answer). Counts creates.
+ */
+function scripted(responses: ((() => Response) | "gateway")[]) {
+  const gw = gateway();
+  let creates = 0;
+  const fetchShim: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (init?.method === "POST" && url.endsWith("/v1/sandboxes")) {
+      const next = responses[Math.min(creates, responses.length - 1)]!;
+      creates++;
+      if (next !== "gateway") {
+        return next();
+      }
+    }
+    return gw.fetch(input, init);
+  };
+  return { creates: () => creates, fetch: fetchShim };
+}
+
+const errorBody =
+  (
+    error: Record<string, unknown>,
+    status: number,
+    headers: Record<string, string> = {}
+  ) =>
+  (): Response =>
+    new Response(JSON.stringify({ error }), {
+      headers: { "content-type": "application/json", ...headers },
+      status,
+    });
+
+const BUDGET = errorBody(
+  {
+    code: "QuotaExceeded",
+    message: "workspace budget of $10.00 reached",
+    provider: "gateway",
+    reason: "budget",
+    retryable: false,
+    status: 429,
+  },
+  429
+);
+
+const rateLimited = (retryAfter: string) =>
+  errorBody(
+    {
+      code: "QuotaExceeded",
+      message: "rate limit exceeded",
+      provider: "gateway",
+      reason: "rate_limit",
+      retryable: true,
+      status: 429,
+    },
+    429,
+    { "retry-after": retryAfter }
+  );
+
+describe("cloud: error reasons", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps reason, status and provider from a budget refusal", async () => {
+    const s = scripted([BUDGET]);
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: s.fetch }),
+      telemetry: false,
+    });
+    const err = await client.create().catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(SandboxError);
+    expect(err).toMatchObject({
+      code: "QuotaExceeded",
+      provider: "gateway",
+      reason: "budget",
+      retryable: false,
+      status: 429,
+    });
+    expect((err as SandboxError).retryAfterMs).toBeUndefined();
+    expect(isBudgetError(err)).toBe(true);
+    expect(s.creates()).toBe(1);
+  });
+
+  it("never retries a budget refusal, even when shouldRetry says yes", async () => {
+    const s = scripted([BUDGET]);
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: s.fetch }),
+      retry: { delayMs: () => 0, retries: 3, shouldRetry: () => true },
+      telemetry: false,
+    });
+    await expect(client.create()).rejects.toMatchObject({ reason: "budget" });
+    expect(s.creates()).toBe(1);
+  });
+
+  it("treats a budget reason as non-retryable even if the body says retryable", () => {
+    const err = fromWireError({
+      code: "QuotaExceeded",
+      message: "cap",
+      reason: "budget",
+      retryable: true,
+    });
+    expect(err.retryable).toBe(false);
+  });
+
+  it("waits out Retry-After on a rate limit, then retries", async () => {
+    const s = scripted([rateLimited("2"), "gateway"]);
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: s.fetch }),
+      telemetry: false,
+    });
+    vi.useFakeTimers();
+    const created = client.create();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(s.creates()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const sandbox = await created;
+    expect(s.creates()).toBe(2);
+    expect(sandbox.id).toBeTruthy();
+  });
+
+  it("returns a rate limit asking for more than 30 s instead of waiting", async () => {
+    const s = scripted([rateLimited("120")]);
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: s.fetch }),
+      telemetry: false,
+    });
+    const err = await client.create().catch((error: unknown) => error);
+    expect(err).toMatchObject({
+      code: "QuotaExceeded",
+      reason: "rate_limit",
+      retryAfterMs: 120_000,
+      retryable: true,
+    });
+    expect(s.creates()).toBe(1);
+  });
+
+  it("passes retryAfterMs to a custom delayMs", async () => {
+    const s = scripted([rateLimited("1")]);
+    const seen: unknown[] = [];
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: s.fetch }),
+      retry: {
+        delayMs: (_attempt, err) => {
+          seen.push((err as SandboxError).retryAfterMs);
+          return 0;
+        },
+        retries: 1,
+      },
+      telemetry: false,
+    });
+    await expect(client.create()).rejects.toMatchObject({
+      reason: "rate_limit",
+    });
+    expect(seen).toEqual([1000]);
+    expect(s.creates()).toBe(2);
+  });
+
+  it("reads status from HTTP and ignores unknown fields on older or newer gateways", async () => {
+    const s = scripted([
+      errorBody(
+        { code: "QuotaExceeded", message: "slow down", future: { x: 1 } },
+        429,
+        { "retry-after": new Date(Date.now() + 60_000).toUTCString() }
+      ),
+    ]);
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: s.fetch }),
+      retry: { retries: 0 },
+      telemetry: false,
+    });
+    const err = (await client
+      .create()
+      .catch((error: unknown) => error)) as SandboxError;
+    expect(err.code).toBe("QuotaExceeded");
+    expect(err.status).toBe(429);
+    expect(err.reason).toBeUndefined();
+    expect(err.retryAfterMs).toBeGreaterThan(55_000);
+    expect(err.retryAfterMs).toBeLessThanOrEqual(60_000);
+    expect(isBudgetError(err)).toBe(false);
+  });
+
+  it("keeps Retry-After on a non-protocol error body", async () => {
+    const s = scripted([
+      () =>
+        new Response("<html>busy</html>", {
+          headers: { "retry-after": "3" },
+          status: 503,
+        }),
+    ]);
+    const client = createSandboxClient({
+      provider: await cloud({ apiKey: KEY, baseUrl: BASE, fetch: s.fetch }),
+      retry: { retries: 0 },
+      telemetry: false,
+    });
+    await expect(client.create()).rejects.toMatchObject({
+      code: "Provider",
+      retryAfterMs: 3000,
+      status: 503,
+    });
+  });
+
+  it("createGatewayHandler sends reason and Retry-After for the client to read", async () => {
+    const handler = createGatewayHandler({
+      basePath: "/api",
+      resolve: () => {
+        throw new SandboxError("QuotaExceeded", "too many requests", {
+          provider: "gateway",
+          reason: "rate_limit",
+          retryAfterMs: 1500,
+        });
+      },
+    });
+    const res = await handler(
+      new Request(`${BASE}/v1/session`, { body: "{}", method: "POST" })
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("2");
+    const body = (await res.json()) as { error: Record<string, unknown> };
+    expect(body.error).toMatchObject({
+      code: "QuotaExceeded",
+      reason: "rate_limit",
+    });
+    await expect(
+      cloud({
+        apiKey: KEY,
+        baseUrl: BASE,
+        fetch: (input, init) => handler(new Request(input as string, init)),
+      })
+    ).rejects.toMatchObject({
+      reason: "rate_limit",
+      retryAfterMs: 2000,
+    });
+  });
+});
+
+describe("parseRetryAfter", () => {
+  it("reads delay-seconds and HTTP dates", () => {
+    const now = Date.parse("2026-12-11T00:00:00Z");
+    expect(parseRetryAfter("5", now)).toBe(5000);
+    expect(parseRetryAfter(" 0 ", now)).toBe(0);
+    expect(parseRetryAfter("Fri, 11 Dec 2026 00:00:30 GMT", now)).toBe(30_000);
+    expect(parseRetryAfter("Thu, 10 Dec 2026 00:00:00 GMT", now)).toBe(0);
+  });
+
+  it("returns undefined for missing or junk values", () => {
+    expect(parseRetryAfter(undefined)).toBeUndefined();
+    expect(parseRetryAfter(null)).toBeUndefined();
+    expect(parseRetryAfter("")).toBeUndefined();
+    expect(parseRetryAfter("soon")).toBeUndefined();
+    expect(parseRetryAfter("-3")).toBeUndefined();
   });
 });
 

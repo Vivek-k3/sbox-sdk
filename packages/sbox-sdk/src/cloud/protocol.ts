@@ -25,14 +25,16 @@
  * its exec fallbacks. `fork` results inherit the parent's `methods`.
  *
  * Errors: non-2xx with `{ error: WireError }`, or an `{type:"error"}` frame
- * mid-stream. Previews are returned as provider URLs and are NOT proxied.
+ * mid-stream. A `Retry-After` header (seconds or HTTP date) on an error
+ * response becomes `SandboxError.retryAfterMs`. Previews are returned as
+ * provider URLs and are NOT proxied.
  */
 import type {
   CapabilityFlags,
   CapabilityMap,
   CapabilityName,
 } from "../internal/capabilities.js";
-import { SandboxError } from "../internal/errors.js";
+import { SandboxError, parseRetryAfter } from "../internal/errors.js";
 import type { SandboxErrorCode } from "../internal/errors.js";
 import type {
   DriverHandle,
@@ -148,7 +150,16 @@ export interface WireError {
   provider?: string;
   status?: number;
   retryable?: boolean;
+  /**
+   * Finer-grained cause within `code`. The hosted gateway sends "budget" (a
+   * spend cap refused the create) and "rate_limit" with `QuotaExceeded`.
+   * Clients must accept values they do not know.
+   */
+  reason?: string;
 }
+
+/** `Retry-After` header name, set on error responses that carry a wait. */
+export const RETRY_AFTER_HEADER = "retry-after";
 
 export type StreamFrame =
   | { type: "start"; pid: string; id?: string }
@@ -233,16 +244,27 @@ export function toWireError(err: unknown): WireError {
     code: e.code,
     message: e.message.replace(PREFIX, ""),
     provider: e.provider,
+    reason: e.reason,
     retryable: e.retryable,
     status: e.status,
   };
 }
 
-export function fromWireError(w: WireError): SandboxError {
+/**
+ * Rebuild a `SandboxError` from the wire. Unknown fields are ignored and
+ * missing ones stay undefined, so older and newer gateways both decode.
+ * `retryAfter` is the response's `Retry-After` header, when there is one.
+ */
+export function fromWireError(
+  w: WireError,
+  retryAfter?: string | null
+): SandboxError {
   return new SandboxError(w.code, w.message, {
     provider: w.provider,
-    retryable: w.retryable,
-    status: w.status,
+    reason: typeof w.reason === "string" ? w.reason : undefined,
+    retryAfterMs: parseRetryAfter(retryAfter),
+    retryable: typeof w.retryable === "boolean" ? w.retryable : undefined,
+    status: typeof w.status === "number" ? w.status : undefined,
   });
 }
 
