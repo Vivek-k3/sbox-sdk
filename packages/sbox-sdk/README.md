@@ -1,8 +1,34 @@
 # sbox-sdk ![status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
-**One unified SDK for agent sandbox providers.** Write your code against a stable
-`Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
-and the rest of your code stays the same.
+**Track and cap sandbox spend for each of your customers.** If your coding
+agents, app builders or data agents start sandboxes for paying customers, tag
+each create with your customer ID. [sbox Cloud](https://www.sbox-sdk.dev/cloud)
+shows estimated spend per customer, refuses new creates when a customer hits a
+budget, and sends signed webhook alerts. Sandboxes run in your own provider
+accounts.
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { cloud } from "sbox-sdk/cloud";
+
+const client = createSandboxClient({
+  provider: await cloud({ customerId: org.id }), // SBOX_API_KEY from env
+});
+// Past this customer's budget, create() throws SandboxError "QuotaExceeded".
+const sandbox = await client.create();
+```
+
+Budgets are checks against **estimated** spend when a sandbox is created.
+Sandboxes that are already running keep running and keep accruing, and
+estimates can lag by up to about 60 seconds. sbox Cloud is invite-only for now:
+[request access](https://platform.sbox-sdk.dev/sign-in). Free plan to start;
+Pro is $29 a month per workspace and adds per-customer caps and signed webhooks.
+
+**This package is the free, open-source SDK underneath.** One TypeScript API
+across sandbox providers, with [routing and failover](#routing-and-sandbox-cloud)
+between them. Write your code against a stable `Sandbox` / `SandboxClient`
+interface; swap the adapter import to change provider. We never sell you
+compute: bring your own keys, and each provider bills you directly.
 
 > Status: **alpha** (`0.x`). Adapters for every provider in the
 > [table below](#providers), plus a built-in in-memory provider. Every adapter

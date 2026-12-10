@@ -33,7 +33,7 @@ const dataMono = Martian_Mono({
 });
 
 const description =
-  "Sandbox SDK (sbox-sdk) is one TypeScript API for every code sandbox provider: E2B, Daytona, Vercel, Modal, Docker and 30+ more. Swap providers by changing one import.";
+  "Track and cap sandbox spend for each of your customers. Tag each create with a customer ID, see estimated spend per customer, and refuse new sandboxes past a budget. Built on sbox-sdk, the open-source TypeScript sandbox SDK.";
 
 export const metadata: Metadata = {
   applicationName: SITE_NAME,
@@ -46,7 +46,7 @@ export const metadata: Metadata = {
     description,
     images: [
       {
-        alt: "Sandbox SDK: one API, every sandbox",
+        alt: "Sandbox SDK: sandbox spend per customer",
         height: 630,
         url: "/og/home.png",
         width: 1200,
@@ -58,7 +58,7 @@ export const metadata: Metadata = {
   },
   robots: { follow: true, index: true },
   title: {
-    default: "Sandbox SDK: one TypeScript API for every sandbox provider",
+    default: "Sandbox SDK: track and cap sandbox spend per customer",
     template: `%s | ${SITE_NAME}`,
   },
   twitter: {

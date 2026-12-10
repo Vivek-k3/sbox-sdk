@@ -2,44 +2,51 @@ import type { Metadata } from "next";
 
 import { JsonLd } from "@/components/json-ld";
 import { NPM_URL, REPO_URL, SITE_NAME, SITE_URL } from "@/lib/site";
-import { getLatestVersion } from "@/lib/version";
 
 import {
-  Agents,
-  Capabilities,
-  CloudTeaser,
-  Cta,
-  Hero,
-  Providers,
-  Swap,
-} from "./_matrix/sdk";
+  HomeCta,
+  How,
+  Limits,
+  REQUEST_ACCESS,
+  SpendHero,
+  Tag,
+} from "./_matrix/home";
+import { Agents, Providers, Swap } from "./_matrix/sdk";
 import { DotStrip, Foot, Nav, Page } from "./_matrix/ui";
 
 /*
  * One visual system: every graphic is an LED dot matrix, every headline is
- * set in dots, every band sits in one ruled column.
+ * set in dots, every band sits in one ruled column. The page leads with
+ * per-customer spend tracking and caps; the open-source SDK has one section.
  */
+
+const TITLE = "Sandbox SDK: track and cap sandbox spend per customer";
+const DESCRIPTION =
+  "Tag each sandbox create with your customer's ID, see estimated spend per customer, and refuse new sandboxes when a customer hits its budget. Built on sbox-sdk, the open-source TypeScript sandbox SDK. Bring your own provider keys.";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
+  description: DESCRIPTION,
   openGraph: {
-    description:
-      "Sandbox SDK (sbox-sdk) is one TypeScript API for every code sandbox provider: E2B, Daytona, Vercel, Modal, Docker and 30+ more.",
+    description: DESCRIPTION,
     images: [
       {
-        alt: "Sandbox SDK: one API, every sandbox",
+        alt: "Sandbox SDK: sandbox spend per customer",
         height: 630,
         url: "/og/home.png",
         width: 1200,
       },
     ],
     siteName: SITE_NAME,
-    title: "Sandbox SDK: one TypeScript API for every sandbox provider",
+    title: TITLE,
     type: "website",
     url: "/",
   },
-  title: {
-    absolute: "Sandbox SDK: one TypeScript API for every sandbox provider",
+  title: { absolute: TITLE },
+  twitter: {
+    description: DESCRIPTION,
+    images: ["/og/home.png"],
+    title: TITLE,
   },
 };
 
@@ -57,7 +64,7 @@ const LD = {
       alternateName: "sbox-sdk",
       codeRepository: REPO_URL,
       description:
-        "One TypeScript API for every code sandbox provider: E2B, Daytona, Vercel, Modal, Docker and 30+ more.",
+        "Open-source TypeScript SDK for code sandboxes, with one API across providers, routing and failover. Bring your own provider keys.",
       license: "https://opensource.org/licenses/MIT",
       name: SITE_NAME,
       programmingLanguage: "TypeScript",
@@ -69,9 +76,9 @@ const LD = {
 };
 
 const LINKS = [
+  ["How it works", "#how"],
+  ["SDK", "#sdk"],
   ["Docs", "/general/overview"],
-  ["Providers", "#providers"],
-  ["Agents", "#agents"],
   ["Cloud", "/cloud"],
 ] as const;
 
@@ -80,24 +87,24 @@ const Home = () => (
     <JsonLd data={LD} />
     <Nav
       brand="sbox"
-      cta={["GitHub", "https://github.com/vivek-k3/sbox-sdk"]}
+      cta={["Request access", REQUEST_ACCESS]}
       home="/"
       links={LINKS}
     />
     <main>
-      <Hero version={getLatestVersion()} />
+      <SpendHero />
+      <DotStrip />
+      <How />
+      <Tag />
+      <Limits />
       <DotStrip />
       <Swap />
       <Providers />
-      <DotStrip />
-      <Capabilities />
       <Agents />
-      <DotStrip />
-      <CloudTeaser />
-      <Cta />
+      <HomeCta />
     </main>
     <Foot
-      blurb="One TypeScript API for every sandbox provider. Open source, MIT licensed."
+      blurb="Track and cap sandbox spend for each of your customers. The SDK underneath is open source and MIT licensed."
       cols={[
         [
           "Docs",

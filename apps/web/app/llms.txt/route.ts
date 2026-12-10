@@ -31,9 +31,13 @@ export const GET = () => {
   });
 
   const body = [
-    "# sbox SDK",
+    "# Sandbox SDK (sbox)",
     "",
-    "> One unified TypeScript SDK for agent sandbox providers (E2B, Vercel, Cloudflare, and a built-in in-memory provider). One namespaced API, capability gating, a single error taxonomy, a typed escape hatch, and a plugin system that exposes sandbox tools to AI agent frameworks.",
+    "> Track and cap sandbox spend for each of your end-customers. Coding agents, app builders and data agents start sandboxes in your own provider accounts on behalf of paying customers. With sbox Cloud you tag each create with your customer ID (`cloud({ customerId })`, sent as the `sbox-customer` header), see estimated spend per customer, refuse new creates when a customer hits a budget (`QuotaExceeded`), and get email and signed webhook alerts at 80% and 100%.",
+    "",
+    "Budgets are checks against estimated spend (run time times hourly rates) when a sandbox is created. Sandboxes that are already running keep running and keep accruing, and estimates can lag by up to about 60 seconds. sbox Cloud is invite-only for now; there is a Free plan, and Pro is $29 a month per workspace (per-customer caps and signed webhooks are on Pro).",
+    "",
+    "The open-source SDK, `sbox-sdk` (MIT), is the free way in: one TypeScript API across sandbox providers, with routing and failover between them, typed capability gating, one error taxonomy and tools for AI agent frameworks. We never sell compute: bring your own provider keys, and each provider bills you directly. The docs below cover the SDK.",
     "",
     ...sections.flatMap((section) => [
       `## ${SECTION_TITLES[section] ?? section}`,
