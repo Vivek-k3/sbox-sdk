@@ -50,6 +50,7 @@ import type {
   SnapshotOptions,
   SnapshotRef,
 } from "../adapter/index.js";
+import { requireOptions } from "../internal/options.js";
 
 export interface SpritesOptions {
   /** Sprites API token (`SPRITES_TOKEN`). */
@@ -574,7 +575,10 @@ function bridgeCommand(
 // --------------------------------------------------------------------------
 
 export const sprites = defineProvider(
-  (opts: SpritesOptions): SandboxProvider<SpritesCaps, SpritesRaw> => {
+  (
+    opts: SpritesOptions = {} as SpritesOptions
+  ): SandboxProvider<SpritesCaps, SpritesRaw> => {
+    requireOptions("sprites", opts, { token: "SPRITES_TOKEN" });
     let clientP: Promise<SpritesClient> | undefined;
     const getClient = (): Promise<SpritesClient> => {
       clientP ??= loadSprites().then(

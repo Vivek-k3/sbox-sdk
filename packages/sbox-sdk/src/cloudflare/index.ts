@@ -533,7 +533,14 @@ export const cloudflare = defineProvider<
   CloudflareCaps,
   CFSandbox,
   CloudflareOptions
->((opts) => {
+>((opts = {} as CloudflareOptions) => {
+  if (!opts.binding) {
+    throw new SandboxError(
+      "Validation",
+      "cloudflare() needs a Durable Object `binding`: pass your Worker's `env.Sandbox` as cloudflare({ binding: env.Sandbox }). It only works inside a Worker, so it cannot be built from environment variables.",
+      { provider: "cloudflare" }
+    );
+  }
   warnDeprecated();
   const snapshotDir = opts.snapshotDir ?? DEFAULT_SNAPSHOT_DIR;
 
