@@ -138,6 +138,22 @@ export interface Provider {
   deprecated: boolean;
   /** Create contract: retry safety, spec fidelity, size presets and limits. */
   contract: Contract;
+  /** Last live conformance record, or null when the adapter has none. */
+  verified: LiveVerification | null;
+}
+
+/**
+ * One record from `packages/sbox-sdk/src/live/verified.json`. A record with a
+ * null `date` means the adapter passed live in an earlier run that has no
+ * dated record or check count.
+ */
+export interface LiveVerification {
+  date: string | null;
+  failed: number | null;
+  notes: string;
+  passed: number | null;
+  sdkVersion: string | null;
+  skipped: number | null;
 }
 
 export type Idempotency = "exact" | "best-effort" | "none";
@@ -223,6 +239,7 @@ interface GeneratedEntry {
     templateSources: string[];
   };
   name: string;
+  verified: LiveVerification | null;
 }
 
 const GEN = generated as unknown as Record<string, GeneratedEntry>;
@@ -407,6 +424,7 @@ export const PROVIDERS: Provider[] = META.map(([id, name, note]) => {
     previewModel: flags.previewModel,
     subpath: `sbox-sdk/${id}`,
     templateSources: flags.templateSources,
+    verified: g.verified,
   };
 });
 
@@ -435,3 +453,16 @@ export const BETA_PROVIDERS: ReadonlySet<string> = new Set([
   "railway",
   "together",
 ]);
+
+/** The live record for one adapter id, or null when it has none. */
+export const liveVerification = (id: string): LiveVerification | null =>
+  GEN[id]?.verified ?? null;
+
+/** One line for a record: "verified live 2026-12-12 (41 checks passed)". */
+export const describeLiveVerification = (v: LiveVerification): string => {
+  if (v.date === null || v.passed === null) {
+    return "verified live in an earlier run (no dated record)";
+  }
+  const skipped = v.skipped ? `, ${v.skipped} skipped` : "";
+  return `verified live ${v.date} (${v.passed} checks passed${skipped})`;
+};

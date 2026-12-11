@@ -73,7 +73,8 @@
       },
       "templateSources": ["image", "snapshot"]
     },
-    "name": "boxd"
+    "name": "boxd",
+    "verified": null
   },
   "memory": {
     "caps": {
@@ -122,7 +123,8 @@
       },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
-    "name": "memory"
+    "name": "memory",
+    "verified": null
   },
   "archil": {
     "caps": {
@@ -192,7 +194,8 @@
       },
       "templateSources": ["image"]
     },
-    "name": "archil"
+    "name": "archil",
+    "verified": null
   },
   "docker": {
     "caps": {
@@ -239,7 +242,15 @@
       },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
-    "name": "docker"
+    "name": "docker",
+    "verified": {
+      "date": null,
+      "sdkVersion": null,
+      "passed": null,
+      "skipped": null,
+      "failed": null,
+      "notes": "Passed live in an earlier run, as the README has stated. Only OrbStack was tested. Not re-run on 2026-12-12, so there is no dated record or check count."
+    }
   },
   "agentos": {
     "caps": {
@@ -290,7 +301,15 @@
       },
       "templateSources": []
     },
-    "name": "agentos"
+    "name": "agentos",
+    "verified": {
+      "date": null,
+      "sdkVersion": null,
+      "passed": null,
+      "skipped": null,
+      "failed": null,
+      "notes": "Passed live in an earlier run, as the README has stated. Not re-run on 2026-12-12, so there is no dated record or check count."
+    }
   },
   "microsandbox": {
     "caps": {
@@ -334,7 +353,8 @@
       },
       "templateSources": []
     },
-    "name": "microsandbox"
+    "name": "microsandbox",
+    "verified": null
   },
   "microsandbox-cloud": {
     "caps": {
@@ -378,7 +398,8 @@
       },
       "templateSources": []
     },
-    "name": "microsandbox-cloud"
+    "name": "microsandbox-cloud",
+    "verified": null
   },
   "e2b": {
     "caps": {
@@ -424,7 +445,15 @@
       },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
-    "name": "e2b"
+    "name": "e2b",
+    "verified": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 41,
+      "skipped": 0,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7."
+    }
   },
   "daytona": {
     "caps": {
@@ -477,7 +506,15 @@
       },
       "templateSources": ["dockerfile", "image"]
     },
-    "name": "daytona"
+    "name": "daytona",
+    "verified": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 36,
+      "skipped": 4,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7. The 4 skipped checks are account-gated on the test account: fork and pause answer 422 for the default sandbox, a sandbox snapshot took longer than 5 minutes, and template builds answer 403 for that API key. Set DAYTONA_LIVE_ALL=1 to run them. Not re-run after the last runner-only changes in PR #73."
+    }
   },
   "vercel": {
     "caps": {
@@ -527,7 +564,15 @@
       },
       "templateSources": []
     },
-    "name": "vercel"
+    "name": "vercel",
+    "verified": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 39,
+      "skipped": 0,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7."
+    }
   },
   "modal": {
     "caps": {
@@ -571,7 +616,15 @@
       },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
-    "name": "modal"
+    "name": "modal",
+    "verified": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 37,
+      "skipped": 0,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7. Not re-run after the last runner-only changes in PR #73. The live config creates the sandbox with an allow-all network policy so egress can change at runtime."
+    }
   },
   "tensorlake": {
     "caps": {
@@ -618,7 +671,8 @@
       },
       "templateSources": ["dockerfile", "image"]
     },
-    "name": "tensorlake"
+    "name": "tensorlake",
+    "verified": null
   },
   "superserve": {
     "caps": {
@@ -668,7 +722,8 @@
       },
       "templateSources": ["image", "dockerfile"]
     },
-    "name": "superserve"
+    "name": "superserve",
+    "verified": null
   },
   "sprites": {
     "caps": {
@@ -715,7 +770,8 @@
       },
       "templateSources": []
     },
-    "name": "sprites"
+    "name": "sprites",
+    "verified": null
   },
   "freestyle": {
     "caps": {
@@ -788,7 +844,8 @@
       },
       "templateSources": ["snapshot", "dockerfile"]
     },
-    "name": "freestyle"
+    "name": "freestyle",
+    "verified": null
   },
   "together": {
     "caps": {
@@ -839,7 +896,8 @@
       },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
-    "name": "together"
+    "name": "together",
+    "verified": null
   },
   "upstash-box": {
     "caps": {
@@ -906,7 +964,8 @@
       },
       "templateSources": []
     },
-    "name": "upstash-box"
+    "name": "upstash-box",
+    "verified": null
   },
   "styne": {
     "caps": {
@@ -982,7 +1041,8 @@
       },
       "templateSources": ["image", "snapshot"]
     },
-    "name": "styne"
+    "name": "styne",
+    "verified": null
   },
   "agent37": {
     "caps": {
@@ -1052,7 +1112,8 @@
       },
       "templateSources": ["dockerfile", "image"]
     },
-    "name": "agent37"
+    "name": "agent37",
+    "verified": null
   },
   "maritime": {
     "caps": {
@@ -1122,7 +1183,8 @@
       },
       "templateSources": ["dockerfile", "image"]
     },
-    "name": "maritime"
+    "name": "maritime",
+    "verified": null
   },
   "luxor": {
     "caps": {
@@ -1168,7 +1230,8 @@
       },
       "templateSources": ["image", "snapshot"]
     },
-    "name": "luxor"
+    "name": "luxor",
+    "verified": null
   },
   "buddy": {
     "caps": {
@@ -1240,7 +1303,8 @@
       },
       "templateSources": ["snapshot"]
     },
-    "name": "buddy"
+    "name": "buddy",
+    "verified": null
   },
   "baseten": {
     "caps": {
@@ -1306,7 +1370,8 @@
       },
       "templateSources": ["dockerfile", "image"]
     },
-    "name": "baseten"
+    "name": "baseten",
+    "verified": null
   },
   "boat": {
     "caps": {
@@ -1381,7 +1446,8 @@
       },
       "templateSources": ["snapshot"]
     },
-    "name": "boat"
+    "name": "boat",
+    "verified": null
   },
   "instabox": {
     "caps": {
@@ -1430,7 +1496,8 @@
       },
       "templateSources": []
     },
-    "name": "instabox"
+    "name": "instabox",
+    "verified": null
   },
   "blaxel": {
     "caps": {
@@ -1483,7 +1550,8 @@
       },
       "templateSources": ["dockerfile", "image"]
     },
-    "name": "blaxel"
+    "name": "blaxel",
+    "verified": null
   },
   "beam": {
     "caps": {
@@ -1531,7 +1599,8 @@
       },
       "templateSources": ["dockerfile", "image"]
     },
-    "name": "beam"
+    "name": "beam",
+    "verified": null
   },
   "railway": {
     "caps": {
@@ -1580,7 +1649,8 @@
       },
       "templateSources": []
     },
-    "name": "railway"
+    "name": "railway",
+    "verified": null
   },
   "northflank": {
     "caps": {
@@ -1629,7 +1699,8 @@
       },
       "templateSources": ["image"]
     },
-    "name": "northflank"
+    "name": "northflank",
+    "verified": null
   },
   "fly": {
     "caps": {
@@ -1677,7 +1748,8 @@
       },
       "templateSources": []
     },
-    "name": "fly"
+    "name": "fly",
+    "verified": null
   },
   "aws-lambda": {
     "caps": {
@@ -1729,7 +1801,8 @@
       },
       "templateSources": ["dockerfile"]
     },
-    "name": "aws-lambda"
+    "name": "aws-lambda",
+    "verified": null
   },
   "morph": {
     "caps": {
@@ -1777,7 +1850,8 @@
       },
       "templateSources": ["dockerfile", "image", "snapshot"]
     },
-    "name": "morph"
+    "name": "morph",
+    "verified": null
   },
   "cloudflare": {
     "caps": {
@@ -1829,7 +1903,8 @@
       },
       "templateSources": []
     },
-    "name": "cloudflare"
+    "name": "cloudflare",
+    "verified": null
   },
   "codesandbox": {
     "caps": {
@@ -1881,7 +1956,8 @@
       },
       "templateSources": []
     },
-    "name": "codesandbox"
+    "name": "codesandbox",
+    "verified": null
   },
   "runloop": {
     "caps": {
@@ -1930,6 +2006,7 @@
       },
       "templateSources": []
     },
-    "name": "runloop"
+    "name": "runloop",
+    "verified": null
   }
 }

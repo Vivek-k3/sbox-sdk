@@ -6,6 +6,8 @@ description: In-process VMs from Rivet agentOS (embedded mode). No credentials, 
 
 <ProviderLinks provider="agentos" />
 
+<LiveVerified provider="agentos" />
+
 Use the agentOS adapter when you want a sandbox without any infrastructure. `AgentOs.create()` boots a VM inside your Node process in about a second: a WebAssembly + V8 userland on a lightweight kernel. It is **not** a real Linux kernel, so it suits shell scripts, Node and Python code, and agent tool calls rather than arbitrary native binaries.
 
 ## Installation
