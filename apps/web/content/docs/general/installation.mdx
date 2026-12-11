@@ -1,21 +1,167 @@
 ---
 title: Installation
-description: Install sbox-sdk and the optional peer dependency for the adapter you're using — nothing else is bundled.
+description: Go from an empty directory to a running sandbox with `npx sbox-sdk init`, or install sbox-sdk and an adapter's peer dependency by hand.
 ---
 
-`sbox-sdk` is small and dependency-free at its core — a fetch-only, edge-portable runtime behind a tree of subpath exports. Install the package, then add the peer dependency for the adapter you're wiring up. Anything you don't import is never bundled.
+## Quickstart
+
+In an empty directory, run:
+
+```bash
+npx sbox-sdk init
+```
+
+`init` asks which provider to use. Press Enter to take `memory`, which runs in-process and needs no account or key. It then writes the project files and offers to run the install for you (the provider list is shortened here):
+
+```text
+sbox init
+
+Pick a provider. memory and the ones marked (no key) need no API key.
+
+   1) memory  (no key, default)
+   2) agentos  (no key)
+   3) docker  (no key)
+   4) microsandbox  (no key)
+   5) agent37
+   ...
+  34) vercel
+
+Provider [memory]:
+
+sbox init
+
+  ✔ created package.json
+  ✔ created sandbox.ts
+
+Run `npm install sbox-sdk` now? [Y/n] y
+$ npm install sbox-sdk
+
+added 1 package, and audited 2 packages in 12s
+
+found 0 vulnerabilities
+
+Next:
+  npx tsx sandbox.ts
+
+Check your setup any time: npx sbox-sdk doctor
+```
+
+Run the file it wrote:
+
+```bash
+npx tsx sandbox.ts
+```
+
+```text
+hello from sbox-sdk
+[sbox-sdk] Sending anonymous usage data. Opt out: telemetry: false or DO_NOT_TRACK=1. Details: https://www.sbox-sdk.dev/general/telemetry
+```
+
+That script created a sandbox, ran `echo`, printed the result and destroyed the sandbox. The line on stderr is the [anonymous usage notice](/general/telemetry), and you can turn it off.
+
+### What `init` writes
+
+| File           | Contents                                                                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sandbox.ts`   | Create a sandbox, run a command, print the output, destroy it.                                                                                                                         |
+| `package.json` | Created if missing, with `"type": "module"` and a `sandbox` script. If you already have one, only missing scripts are added (`sandbox`, and `doctor` for providers other than memory). |
+| `.env.example` | The exact variable names that provider's adapter reads, with no values. Only written for providers that need a key.                                                                    |
+
+`init` never writes a key and never creates or edits `.env`. It leaves an existing file alone unless you pass `--force`. If your `package.json` is not `"type": "module"`, the file is named `sandbox.mts` so it still runs as ESM, because sbox-sdk is ESM only.
+
+### Use a cloud provider
+
+Name the provider, and `init` adds its peer dependency to the install command:
+
+```bash
+npx sbox-sdk init e2b
+```
+
+```text
+sbox init
+
+  ✔ created package.json
+  ✔ created sandbox.ts
+  ✔ created .env.example
+
+Run `npm install sbox-sdk @e2b/code-interpreter` now? [Y/n] y
+$ npm install sbox-sdk @e2b/code-interpreter
+
+added 26 packages, and audited 27 packages in 12s
+
+Next:
+  cp .env.example .env   # then set E2B_API_KEY
+  npx tsx --env-file=.env sandbox.ts
+
+Keep .env out of git. sbox never writes your keys.
+
+Check your setup any time: npx sbox-sdk doctor e2b
+```
+
+Copy `.env.example` to `.env`, fill in the key, and run:
+
+```bash
+cp .env.example .env
+npx tsx --env-file=.env sandbox.ts
+```
+
+Check your setup at any point:
+
+```bash
+npx sbox-sdk doctor e2b
+```
+
+`doctor` checks the Node version, that the provider's SDK is installed, and that its credentials are set. It reads `.env` in the current directory and prints variable names only, never values. To confirm a key is accepted by the provider, run `npx sbox-sdk verify e2b`.
+
+### Options
+
+| Option                      | Effect                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------ |
+| `<provider>`, `--provider`  | Provider id, for example `e2b`, `daytona`, `docker`. Defaults to `memory`.                 |
+| `--dir <path>`              | Write into this directory instead of the current one. It is created if missing.            |
+| `--yes`, `-y`               | Never prompt. Also the behavior when stdin is not a terminal, as in CI.                    |
+| `--install`, `--no-install` | Run the install command, or only print it. Without either, `init` asks when it can prompt. |
+| `--force`                   | Overwrite `sandbox.ts` and `.env.example` if they already exist.                           |
+
+For CI or a script, `npx sbox-sdk init e2b --yes --install` does everything without prompts. The install command follows your lockfile (`pnpm`, `yarn`, `bun`), and falls back to `npm`.
+
+`init` does not support Cloudflare Sandbox, which runs inside a Worker. See the [Cloudflare adapter](/adapters/cloudflare).
+
+## Install by hand
+
+`sbox-sdk` has no runtime dependencies. It is a fetch-only runtime behind a tree of subpath exports, so install the package, then add the peer dependency for the adapter you use. Anything you do not import is never bundled.
 
 ```package-install
 sbox-sdk
 ```
 
-The package ships its own TypeScript types and is published as ESM (`"type": "module"`), targeting modern runtimes — Node 20+, Bun, Deno, and edge/Workers. The core does no `node:` imports, so it runs unchanged across runtimes.
+The package ships its own TypeScript types and is published as ESM (`"type": "module"`), targeting Node 20+, Bun, Deno and edge runtimes. The core does no `node:` imports, so it runs unchanged across runtimes.
+
+Your project must run the code as ESM. In a new project, set `"type": "module"` in `package.json` (`npm init -y` writes `"type": "commonjs"`), or name the file `.mts`. Examples use top-level `await`, which CommonJS does not allow. To run TypeScript directly, use `npx tsx sandbox.ts`.
+
+Then write the file yourself:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { memory } from "sbox-sdk/memory";
+
+const client = createSandboxClient({ provider: memory() });
+
+const sandbox = await client.create();
+try {
+  const result = await sandbox.commands.run("echo hello from sbox-sdk");
+  console.log(result.stdout.trim());
+} finally {
+  await sandbox.destroy();
+  await client.dispose();
+}
+```
 
 ## Adapter peer dependencies
 
-Adapters are subpath exports — `sbox-sdk/e2b`, `sbox-sdk/vercel`, `sbox-sdk/cloudflare` — and each provider's native SDK is an **optional peer dependency**, loaded lazily on first `create()` / `connect()`. The SDK you don't import is never bundled, so install size and cold-start cost stay proportional to the providers you actually use.
+Adapters are subpath exports (`sbox-sdk/e2b`, `sbox-sdk/vercel`, `sbox-sdk/cloudflare`), and each provider's native SDK is an **optional peer dependency**, loaded lazily on first `create()` or `connect()`. The SDK you do not import is never bundled, so install size and cold-start cost stay proportional to the providers you use.
 
-Install the peer dep alongside the SDK. For **E2B**:
+Install the peer dependency alongside the SDK. For **E2B**:
 
 ```package-install
 sbox-sdk @e2b/code-interpreter
@@ -33,10 +179,10 @@ For **Cloudflare Sandbox** (inside a Worker):
 sbox-sdk @cloudflare/sandbox
 ```
 
-The [in-memory provider](/adapters/memory) needs no peer dependency at all — it's built in and is the zero-config default, ideal for tests.
+The [in-memory provider](/adapters/memory) and the [Docker provider](/adapters/docker) need no peer dependency. The in-memory provider is the zero-config default and is built for tests.
 
 ## Missing a peer dependency?
 
-Import an adapter without its peer installed and the lazy import throws `ERR_MODULE_NOT_FOUND` naming the missing package — the SDK doesn't vendor or shim provider clients, so the failure is loud and specific rather than a silent fallback. Install the named package and the import resolves.
+Import an adapter without its peer installed and the lazy import throws `ERR_MODULE_NOT_FOUND` naming the missing package. The SDK does not vendor or shim provider clients, so the failure is loud and specific instead of a silent fallback. Install the named package and the import resolves. `npx sbox-sdk doctor <provider>` reports the same thing before you run anything.
 
 Once your adapter's package is in place, head to [Usage](/usage) to construct a client and run the core namespaces.

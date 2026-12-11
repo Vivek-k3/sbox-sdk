@@ -4,120 +4,31 @@
  *
  * Every command lazy-imports only the provider it touches (and the vendor SDK
  * only when a sandbox is actually created), so the published `bin` never bundles
- * all provider SDKs. `caps` and `doctor` are fully offline; `exec` and `list`
- * talk to the real provider using credentials from the environment.
+ * all provider SDKs. `caps`, `doctor` and `init` are fully offline; `exec` and
+ * `list` talk to the real provider using credentials from the environment (or a
+ * `.env` in the current directory).
  */
 import { createRequire } from "node:module";
+import { join } from "node:path";
 
+import { ENV_OPTIONS, PROVIDER_ENV, PROVIDERS } from "./cli-registry.js";
+import {
+  checkCredentials,
+  formatCommand,
+  formatFiles,
+  formatNext,
+  INIT_DEFAULT_PROVIDER,
+  InitError,
+  initProviderIds,
+  needsNoKey,
+  parseInitArgs,
+  scaffold,
+} from "./init.js";
+import type { InstallPlan } from "./init.js";
 import type { CapabilityLevel } from "./internal/capabilities.js";
 import type { SandboxProvider } from "./internal/types.js";
 
 type ProviderFactory = (opts?: Record<string, unknown>) => SandboxProvider;
-
-interface ProviderMeta {
-  /** Exported capability-map const, e.g. `E2B_CAPS`. */
-  caps: string;
-  /** Exported provider-factory, e.g. `e2b`. */
-  factory: string;
-  /** Vendor peer SDK to install, or `null` when the adapter is REST-only. */
-  pkg: string | null;
-}
-
-/**
- * Factory option -> environment variable, per provider. The CLI builds the
- * factory options from these so `sbox verify e2b` just works with E2B_API_KEY
- * set. Kept in sync with each adapter's `live.ts`.
- */
-const ENV_OPTIONS: Record<string, Record<string, string>> = {
-  agent37: {
-    apiKey: "AGENT37_API_KEY",
-    instanceType: "AGENT37_INSTANCE_TYPE",
-    region: "AGENT37_REGION",
-  },
-  "aws-lambda": {
-    imageIdentifier: "AWS_LAMBDA_MICROVM_IMAGE_ARN",
-    region: "AWS_REGION",
-  },
-  baseten: {
-    apiKey: "BASETEN_API_KEY",
-    teamId: "BASETEN_TEAM_ID",
-    region: "BASETEN_REGION",
-    image: "BASETEN_IMAGE",
-    baseUrl: "BASETEN_BASE_URL",
-  },
-  beam: { token: "BEAM_TOKEN", workspaceId: "BEAM_WORKSPACE_ID" },
-  blaxel: { apiKey: "BL_API_KEY", workspace: "BL_WORKSPACE" },
-  buddy: {
-    token: "BUDDY_TOKEN",
-    workspace: "BUDDY_WORKSPACE",
-    project: "BUDDY_PROJECT",
-    region: "BUDDY_REGION",
-    apiUrl: "BUDDY_API_URL",
-  },
-  codesandbox: { apiKey: "CSB_API_KEY" },
-  daytona: { apiKey: "DAYTONA_API_KEY", target: "DAYTONA_TARGET" },
-  docker: { socketPath: "DOCKER_HOST" },
-  archil: {
-    apiKey: "ARCHIL_API_KEY",
-    region: "ARCHIL_REGION",
-    baseUrl: "ARCHIL_BASE_URL",
-  },
-  microsandbox: { image: "MSB_IMAGE" },
-  "microsandbox-cloud": {
-    apiKey: "MSB_API_KEY",
-    apiUrl: "MSB_API_URL",
-    profile: "MSB_PROFILE",
-    image: "MSB_IMAGE",
-  },
-  e2b: { apiKey: "E2B_API_KEY", domain: "E2B_DOMAIN" },
-  fly: {
-    apiToken: "FLY_API_TOKEN",
-    appName: "FLY_APP_NAME",
-    region: "FLY_REGION",
-  },
-  freestyle: { apiKey: "FREESTYLE_API_KEY", baseUrl: "FREESTYLE_BASE_URL" },
-  luxor: { baseUrl: "LUXOR_API_ENDPOINT" },
-  instabox: { apiKey: "INSTABOX_API_KEY", apiUrl: "INSTABOX_API_URL" },
-  modal: {
-    environment: "MODAL_ENVIRONMENT",
-    tokenId: "MODAL_TOKEN_ID",
-    tokenSecret: "MODAL_TOKEN_SECRET",
-  },
-  maritime: { apiKey: "MARITIME_API_KEY", baseUrl: "MARITIME_API_URL" },
-  morph: { apiKey: "MORPH_API_KEY" },
-  northflank: {
-    projectId: "NORTHFLANK_PROJECT_ID",
-    teamId: "NORTHFLANK_TEAM_ID",
-    token: "NORTHFLANK_API_TOKEN",
-  },
-  railway: { environmentId: "RAILWAY_ENVIRONMENT_ID", token: "RAILWAY_TOKEN" },
-  runloop: { apiKey: "RUNLOOP_API_KEY" },
-  sprites: { baseURL: "SPRITES_BASE_URL", token: "SPRITES_TOKEN" },
-  superserve: { apiKey: "SUPERSERVE_API_KEY", baseUrl: "SUPERSERVE_BASE_URL" },
-  tensorlake: {
-    apiKey: "TENSORLAKE_API_KEY",
-    projectId: "TENSORLAKE_PROJECT_ID",
-  },
-  styne: { apiKey: "STYNE_API_KEY", region: "STYNE_REGION" },
-  boxd: {
-    apiKey: "BOXD_API_KEY",
-    token: "BOXD_TOKEN",
-    baseUrl: "BOXD_BASE_URL",
-    region: "BOXD_REGION",
-    org: "BOXD_ORG",
-  },
-  boat: { apiKey: "BOAT_API_KEY", baseUrl: "BOAT_API_BASE" },
-  together: { apiKey: "TOGETHER_API_KEY", baseUrl: "TOGETHER_BASE_URL" },
-  "upstash-box": {
-    apiKey: "UPSTASH_BOX_API_KEY",
-    baseUrl: "UPSTASH_BOX_BASE_URL",
-  },
-  vercel: {
-    projectId: "VERCEL_PROJECT_ID",
-    teamId: "VERCEL_TEAM_ID",
-    token: "VERCEL_TOKEN",
-  },
-};
 
 function optionsFromEnv(id: string): Record<string, unknown> {
   const opts: Record<string, unknown> = {};
@@ -137,105 +48,6 @@ function optionsFromEnv(id: string): Record<string, unknown> {
   }
   return opts;
 }
-
-/** Registry of the network-backed adapters the CLI can drive by id. */
-const PROVIDERS: Record<string, ProviderMeta> = {
-  archil: { caps: "ARCHIL_CAPS", factory: "archil", pkg: "disk" },
-  luxor: { caps: "LUXOR_CAPS", factory: "luxor", pkg: "@luxorai/sandbox" },
-  buddy: {
-    caps: "BUDDY_CAPS",
-    factory: "buddy",
-    pkg: "@buddy-works/sandbox-sdk",
-  },
-  baseten: {
-    caps: "BASETEN_CAPS",
-    factory: "baseten",
-    pkg: "@basetenlabs/sandbox",
-  },
-
-  instabox: {
-    caps: "INSTABOX_CAPS",
-    factory: "instabox",
-    pkg: "@insforge/instabox-sdk",
-  },
-  e2b: { caps: "E2B_CAPS", factory: "e2b", pkg: "@e2b/code-interpreter" },
-  vercel: { caps: "VERCEL_CAPS", factory: "vercel", pkg: "@vercel/sandbox" },
-  cloudflare: {
-    caps: "CLOUDFLARE_CAPS",
-    factory: "cloudflare",
-    pkg: "@cloudflare/sandbox",
-  },
-  daytona: { caps: "DAYTONA_CAPS", factory: "daytona", pkg: "@daytona/sdk" },
-  modal: { caps: "MODAL_CAPS", factory: "modal", pkg: "modal" },
-  fly: { caps: "FLY_CAPS", factory: "fly", pkg: null },
-  "aws-lambda": {
-    caps: "AWS_LAMBDA_CAPS",
-    factory: "awsLambda",
-    pkg: "@aws-sdk/client-lambda-microvms",
-  },
-  northflank: {
-    caps: "NORTHFLANK_CAPS",
-    factory: "northflank",
-    pkg: "@northflank/js-client",
-  },
-  runloop: {
-    caps: "RUNLOOP_CAPS",
-    factory: "runloop",
-    pkg: "@runloop/api-client",
-  },
-  codesandbox: {
-    caps: "CODESANDBOX_CAPS",
-    factory: "codesandbox",
-    pkg: "@codesandbox/sdk",
-  },
-  morph: { caps: "MORPH_CAPS", factory: "morph", pkg: "morphcloud" },
-  blaxel: { caps: "BLAXEL_CAPS", factory: "blaxel", pkg: "@blaxel/core" },
-  beam: { caps: "BEAM_CAPS", factory: "beam", pkg: "@beamcloud/beam-js" },
-  railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
-  boat: { caps: "BOAT_CAPS", factory: "boat", pkg: "@boatdev/sdk" },
-  docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
-  agentos: {
-    caps: "AGENTOS_CAPS",
-    factory: "agentos",
-    pkg: "@rivet-dev/agentos-core",
-  },
-  microsandbox: {
-    caps: "MICROSANDBOX_CAPS",
-    factory: "microsandbox",
-    pkg: "microsandbox",
-  },
-  "microsandbox-cloud": {
-    caps: "MICROSANDBOX_CLOUD_CAPS",
-    factory: "microsandboxCloud",
-    pkg: "microsandbox",
-  },
-  superserve: {
-    caps: "SUPERSERVE_CAPS",
-    factory: "superserve",
-    pkg: "@superserve/sdk",
-  },
-  tensorlake: {
-    caps: "TENSORLAKE_CAPS",
-    factory: "tensorlake",
-    pkg: "tensorlake",
-  },
-  sprites: { caps: "SPRITES_CAPS", factory: "sprites", pkg: "@fly/sprites" },
-  freestyle: { caps: "FREESTYLE_CAPS", factory: "freestyle", pkg: "freestyle" },
-  maritime: { caps: "MARITIME_CAPS", factory: "maritime", pkg: "maritime-sdk" },
-  boxd: { caps: "BOXD_CAPS", factory: "boxd", pkg: "@boxd-sh/sdk" },
-  together: {
-    caps: "TOGETHER_CAPS",
-    factory: "together",
-    pkg: "together-sandbox",
-  },
-  "upstash-box": {
-    caps: "UPSTASH_BOX_CAPS",
-    factory: "upstashBox",
-    pkg: "@upstash/box",
-  },
-  styne: { caps: "STYNE_CAPS", factory: "styne", pkg: null },
-  agent37: { caps: "AGENT37_CAPS", factory: "agent37", pkg: null },
-};
 
 const LEVEL_SYMBOL: Record<CapabilityLevel, string> = {
   emulated: "◐",
@@ -269,6 +81,8 @@ function printHelp(): void {
       "sbox — one unified CLI for agent sandbox providers",
       "",
       "Usage:",
+      "  sbox init [<provider>] [--dir <path>] [--yes] [--force] [--install]",
+      "                                  write sandbox.ts, .env.example and scripts for a provider",
       "  sbox caps <provider>            print a provider's capability matrix",
       "  sbox doctor [<provider>]        validate node + provider SDK setup",
       "  sbox exec <provider> -- <cmd>   run one command in a fresh sandbox",
@@ -279,9 +93,10 @@ function printHelp(): void {
       "",
       `Providers: ${Object.keys(PROVIDERS).join(", ")}`,
       "",
-      "Credentials are read from the environment (e.g. E2B_API_KEY, DAYTONA_API_KEY,",
-      "MODAL_TOKEN_ID/MODAL_TOKEN_SECRET; see each provider's docs). caps and doctor",
-      "run fully offline; docker and agentos need no credentials.",
+      "Credentials are read from the environment, or from a .env in the current",
+      "directory (e.g. E2B_API_KEY, DAYTONA_API_KEY, MODAL_TOKEN_ID/MODAL_TOKEN_SECRET;",
+      "see each provider's docs). caps, doctor and init run fully offline; memory,",
+      "docker and agentos need no credentials.",
     ].join("\n")
   );
 }
@@ -329,6 +144,39 @@ async function cmdCaps(id: string | undefined): Promise<number> {
   return 0;
 }
 
+/** True when `pkg` resolves from the project in the current directory or from the CLI itself. */
+function isInstalled(pkg: string): boolean {
+  for (const from of [join(process.cwd(), "noop.js"), import.meta.url]) {
+    try {
+      createRequire(from).resolve(pkg);
+      return true;
+    } catch (error) {
+      // An ESM-only package has no "require" export, but it is installed.
+      if (
+        (error as NodeJS.ErrnoException).code ===
+        "ERR_PACKAGE_PATH_NOT_EXPORTED"
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Fill unset variables from `.env` in the current directory. Never overrides, never prints. */
+function loadDotEnv(): void {
+  const load = (process as { loadEnvFile?: (path?: string) => void })
+    .loadEnvFile;
+  if (typeof load !== "function") {
+    return;
+  }
+  try {
+    load.call(process, ".env");
+  } catch {
+    // no .env here, or it is unreadable: the shell environment still applies
+  }
+}
+
 async function cmdDoctor(id: string | undefined): Promise<number> {
   let ok = true;
   write("sbox doctor\n");
@@ -348,13 +196,7 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
       return unknownProvider(id);
     }
     if (meta.pkg) {
-      const req = createRequire(import.meta.url);
-      let installed = true;
-      try {
-        req.resolve(meta.pkg);
-      } catch {
-        installed = false;
-      }
+      const installed = isInstalled(meta.pkg);
       ok &&= installed;
       write(
         installed
@@ -363,6 +205,21 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
       );
     } else {
       write(`  ✔ ${id} needs no extra SDK (uses the platform REST API)`);
+    }
+
+    const creds = checkCredentials(id, process.env);
+    if (creds?.ok) {
+      write(`  ✔ credentials found (${creds.set.join(" + ")})`);
+    } else if (creds) {
+      ok = false;
+      const sets = PROVIDER_ENV[id]?.credentials ?? [];
+      write(
+        sets.length === 1
+          ? `  ✖ missing ${creds.missing[0]?.join(", ")} (set it in your shell or in .env, see .env.example)`
+          : `  ✖ no credentials set, set one of: ${sets.map((set) => set.join(" + ")).join(", or ")}`
+      );
+    } else if (PROVIDER_ENV[id]) {
+      write(`  ✔ ${id} needs no API key`);
     }
   }
 
@@ -511,6 +368,123 @@ async function cmdTemplatesBuild(rest: string[]): Promise<number> {
   });
 }
 
+async function askQuestion(
+  rl: { question: (q: string) => Promise<string> },
+  prompt: string
+): Promise<string> {
+  try {
+    return (await rl.question(prompt)).trim();
+  } catch {
+    // stdin closed (Ctrl-D): treat as an empty answer, which picks the default
+    return "";
+  }
+}
+
+async function pickProvider(rl: {
+  question: (q: string) => Promise<string>;
+}): Promise<string> {
+  const ids = initProviderIds();
+  write("sbox init\n");
+  write(
+    "Pick a provider. memory and the ones marked (no key) need no API key.\n"
+  );
+  for (const [i, id] of ids.entries()) {
+    const tags = [
+      needsNoKey(id) ? "no key" : "",
+      id === INIT_DEFAULT_PROVIDER ? "default" : "",
+    ].filter(Boolean);
+    write(
+      `  ${String(i + 1).padStart(2)}) ${id}${tags.length ? `  (${tags.join(", ")})` : ""}`
+    );
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const answer = (
+      await askQuestion(rl, `\nProvider [${INIT_DEFAULT_PROVIDER}]: `)
+    ).toLowerCase();
+    if (!answer) {
+      return INIT_DEFAULT_PROVIDER;
+    }
+    const chosen = /^\d+$/.test(answer) ? ids[Number(answer) - 1] : answer;
+    if (chosen && ids.includes(chosen)) {
+      return chosen;
+    }
+    writeErr(`  '${answer}' is not in the list. Enter a number or an id.`);
+  }
+  throw new InitError("no valid provider chosen");
+}
+
+async function runInstall(plan: InstallPlan, cwd: string): Promise<number> {
+  const { spawn } = await import("node:child_process");
+  return await new Promise<number>((resolve) => {
+    const child = spawn(plan.command, plan.args, {
+      cwd,
+      shell: process.platform === "win32",
+      stdio: "inherit",
+    });
+    child.on("error", (error) => {
+      writeErr(`sbox: could not run ${plan.command}: ${error.message}`);
+      resolve(1);
+    });
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+}
+
+async function cmdInit(rest: string[]): Promise<number> {
+  const args = parseInitArgs(rest);
+  if ("error" in args) {
+    writeErr(`sbox: ${args.error}`);
+    return 1;
+  }
+  const interactive =
+    !args.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const rl = interactive
+    ? (await import("node:readline/promises")).createInterface({
+        input: process.stdin,
+        output: process.stdout,
+      })
+    : null;
+  try {
+    const provider =
+      args.provider ?? (rl ? await pickProvider(rl) : INIT_DEFAULT_PROVIDER);
+    const dir = args.dir ?? process.cwd();
+    const result = await scaffold({ dir, force: args.force, provider });
+    write(`${rl && !args.provider ? "\n" : ""}${formatFiles(result)}\n`);
+
+    let installed = false;
+    if (result.install) {
+      const command = formatCommand(result.install);
+      const run =
+        args.install ??
+        (rl
+          ? ["", "y", "yes"].includes(
+              (
+                await askQuestion(rl, `Run \`${command}\` now? [Y/n] `)
+              ).toLowerCase()
+            )
+          : false);
+      if (run) {
+        write(`$ ${command}`);
+        installed = (await runInstall(result.install, result.dir)) === 0;
+        if (!installed) {
+          writeErr(
+            `sbox: \`${command}\` failed. Run it yourself, then continue below.`
+          );
+        }
+      }
+    }
+    write(`\n${formatNext(result, { installed })}`);
+    return 0;
+  } catch (error) {
+    if (error instanceof InitError) {
+      writeErr(`sbox: ${error.message}`);
+      return 1;
+    }
+    throw error;
+  } finally {
+    rl?.close();
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
 
@@ -519,7 +493,13 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (cmd !== "caps" && cmd !== "init") {
+    loadDotEnv();
+  }
+
   switch (cmd) {
+    case "init":
+      return await cmdInit(rest);
     case "caps":
       return await cmdCaps(rest[0]);
     case "doctor": {
