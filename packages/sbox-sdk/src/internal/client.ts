@@ -16,6 +16,7 @@ import {
   AllProvidersFailedError,
   NotSupportedError,
   SandboxError,
+  isBudgetError,
 } from "./errors.js";
 import type { ProviderAttempt } from "./errors.js";
 import type { MergePlugins, SandboxPlugin } from "./plugin.js";
@@ -68,6 +69,22 @@ function defaultShouldRetry(err: unknown): boolean {
     "retryable" in err &&
     (err as { retryable?: unknown }).retryable === true
   );
+}
+
+/**
+ * The longest `Retry-After` the default delay honours. A server asking for
+ * more than this gets the error back instead of a blocked call.
+ */
+const MAX_RETRY_AFTER_MS = 30_000;
+
+function retryAfterOf(err: unknown): number | undefined {
+  const ms =
+    typeof err === "object" && err !== null
+      ? (err as { retryAfterMs?: unknown }).retryAfterMs
+      : undefined;
+  return typeof ms === "number" && Number.isFinite(ms) && ms >= 0
+    ? ms
+    : undefined;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -179,13 +196,24 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
         const error = normalize(p, raw);
         lastErr = error;
         await hooks?.onError?.(error, attempt);
+        // A spend cap holds until someone raises it: never worth a retry.
         const should =
+          !isBudgetError(error) &&
           (retry.shouldRetry ?? defaultShouldRetry)(error, attempt) &&
           (!isCreate || createRetryAllowed(mode, error));
         if (!should || attempt > max) {
           throw error;
         }
-        await sleep((retry.delayMs ?? backoff)(attempt, error));
+        const wait = retryAfterOf(error);
+        if (retry.delayMs) {
+          await sleep(retry.delayMs(attempt, error));
+        } else if (wait === undefined) {
+          await sleep(backoff(attempt));
+        } else if (wait > MAX_RETRY_AFTER_MS) {
+          throw error; // the caller can read retryAfterMs and decide
+        } else {
+          await sleep(Math.max(wait, backoff(attempt)));
+        }
       }
     }
     throw lastErr instanceof Error

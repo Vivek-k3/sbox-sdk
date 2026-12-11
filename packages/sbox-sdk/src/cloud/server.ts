@@ -37,6 +37,7 @@ import {
   IDEMPOTENCY_HEADER,
   PROTOCOL_VERSION,
   REQUIRES_HEADER,
+  RETRY_AFTER_HEADER,
   RPC_METHODS,
   encode,
   parseCustomerId,
@@ -128,11 +129,23 @@ export interface GatewayHandlerOptions {
   redact?(message: string, req: Request): string;
 }
 
-const json = (body: unknown, status = 200): Response =>
+const json = (
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {}
+): Response =>
   new Response(encode(body), {
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
     status,
   });
+
+/** `Retry-After` (whole seconds) for an error that asked callers to wait. */
+function retryAfterHeaders(err: unknown): Record<string, string> {
+  const ms = err instanceof SandboxError ? err.retryAfterMs : undefined;
+  return ms !== undefined && Number.isFinite(ms) && ms >= 0
+    ? { [RETRY_AFTER_HEADER]: String(Math.ceil(ms / 1000)) }
+    : {};
+}
 
 function redacted(
   opts: GatewayHandlerOptions,
@@ -445,7 +458,11 @@ export function createGatewayHandler(
       });
     } catch (error) {
       const wire = wireError(error);
-      return json({ error: wire }, statusFor(wire.code));
+      return json(
+        { error: wire },
+        statusFor(wire.code),
+        retryAfterHeaders(error)
+      );
     }
   };
 }
