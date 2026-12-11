@@ -77,7 +77,7 @@ export const Label = ({
   children: ReactNode;
   className?: string;
 }) => (
-  <span className={`font-mono text-[12px] text-[#6b6b75] ${className}`}>
+  <span className={`font-mono text-[12px] text-[#8a8a94] ${className}`}>
     {children}
   </span>
 );
@@ -204,7 +204,7 @@ export const Command = ({
         <span className="text-[#3d66f5]">$ </span>
         {cmd}
       </span>
-      <span className="text-[#6b6b75] group-hover:text-[#ededef]">
+      <span className="text-[#8a8a94] group-hover:text-[#ededef]">
         {done ? (
           <Check className="size-4 text-[#8da8ff]" />
         ) : (
@@ -311,7 +311,7 @@ export const Foot = ({
         ))}
       </div>
     </div>
-    <div className="flex flex-wrap justify-between gap-3 border-t border-[#1c1c20] px-6 py-5 font-mono text-[12px] text-[#4a4a52]">
+    <div className="flex flex-wrap justify-between gap-3 border-t border-[#1c1c20] px-6 py-5 font-mono text-[12px] text-[#8a8a94]">
       <span>2026 sbox. MIT licensed.</span>
       <span>Provider names and logos belong to their owners.</span>
     </div>

@@ -315,6 +315,51 @@ describe("tail streaming over a real /bin/sh", () => {
     expect(events.at(-1)).toMatchObject({ signal: "SIGKILL", type: "exit" });
   }, 30_000);
 
+  it("kill() sent while the wrapper is still booting is not lost", async () => {
+    // `pid` resolves as soon as the launch exec returns, i.e. when the detached
+    // wrapper has been started but may not have recorded its pid yet. Delay the
+    // wrapper by 400 ms so every kill below lands inside that window.
+    const log: LogEntry[] = [];
+    const slowBoot = realSh(log);
+    const transport: TailTransport = (cmd, opts, c) =>
+      slowBoot(
+        classify(cmd) === "launch"
+          ? cmd.replaceAll(
+              "trap : TERM INT HUP",
+              "sleep 0.4; trap : TERM INT HUP"
+            )
+          : cmd,
+        opts,
+        c
+      );
+    const streamer = createTailStreamer({
+      provider: "test",
+      streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
+      transport,
+    });
+
+    // By id, through the streamer.
+    const byId = streamer.exec("sleep 20", {}, ctx);
+    const id = await byId.pid;
+    await streamer.kill(id, "KILL", ctx);
+    const t0 = Date.now();
+    const events = await drain(byId);
+    expect(events.at(-1)).toMatchObject({ signal: "SIGKILL", type: "exit" });
+    expect(Date.now() - t0).toBeLessThan(10_000);
+
+    // On the handle itself.
+    const direct = streamer.exec("sleep 20", {}, ctx);
+    await direct.pid;
+    await direct.kill("KILL");
+    const t1 = Date.now();
+    const directEvents = await drain(direct);
+    expect(directEvents.at(-1)).toMatchObject({
+      signal: "SIGKILL",
+      type: "exit",
+    });
+    expect(Date.now() - t1).toBeLessThan(10_000);
+  }, 30_000);
+
   it("spawns a background process that is polled only once consumed", async () => {
     const { log, streamer } = realStreamer();
     const proc = await streamer.spawn("echo bg; echo warn >&2", {}, ctx);

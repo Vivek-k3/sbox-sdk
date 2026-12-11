@@ -6,13 +6,16 @@ description: "Deprecated: a sandbox per Runloop devbox, via @runloop/api-client.
 
 <ProviderLinks provider="runloop" />
 
-<Callout type="error" title="Deprecated: removal in sbox-sdk 0.2.0">
+<Callout
+  type="error"
+  title="Deprecated: will be removed in a future minor release"
+>
   Runloop is winding down. Support for existing customers ended on
-  **2026-11-13**. `sbox-sdk/runloop` is deprecated in 0.1.0 and only gets crash
-  and leak fixes. It will be **removed in 0.2.0**. Calling `runloop()` logs a
-  one-time deprecation warning. Move your workloads to another
-  [adapter](/adapters). Your code shouldn't need changes beyond the import and
-  the factory call.
+  **2026-11-13**. `sbox-sdk/runloop` has been deprecated since 0.1.0 and only
+  gets crash and leak fixes. It will be **removed in a future minor release**.
+  Calling `runloop()` logs a one-time deprecation warning. Move your workloads
+  to another [adapter](/adapters). Your code shouldn't need changes beyond the
+  import and the factory call.
 </Callout>
 
 ## Installation
