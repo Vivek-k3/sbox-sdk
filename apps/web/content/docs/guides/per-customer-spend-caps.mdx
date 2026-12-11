@@ -1,0 +1,157 @@
+---
+title: Per-customer spend caps for AI agent sandboxes
+description: Track and cap sandbox spend for each of your customers. Why an account-wide budget is the wrong tool when your users' agents run code in sandboxes you pay for, how to build per-customer caps, and how Sandbox Cloud does it.
+---
+
+Last checked: 2026-12-11
+
+**Short answer.** Tag every sandbox with your own customer id, estimate spend as sandbox lifetime times an hourly rate, and refuse new sandboxes for a customer who is over their cap. Let running sandboxes finish. The first half of this guide applies whatever you use. The second half shows how [Sandbox Cloud](/cloud) does it, including the parts that are estimates and not guarantees.
+
+## The bill that shows up first
+
+You ship an AI product where your users' agents run code: an app builder, a data analyst, a coding agent, an incident bot. Every user session starts a sandbox on E2B, Daytona, Modal or Vercel, billed to **your** provider account. You charge your users a flat plan.
+
+Then one of three things happens:
+
+1. A user's agent gets stuck in a loop (retry, re-plan, retry) and keeps a 2 vCPU sandbox busy all weekend.
+2. Someone finds your free tier and scripts it.
+3. One customer uses far more than everyone else, and you only learn which one from the invoice.
+
+The provider bills your account. It doesn't know which of your customers started which sandbox unless you tell it. An account-wide budget is the right tool for _your_ total spend and the wrong tool for _one customer's_ behavior: a cap that trips because of one customer stops every customer.
+
+## What you want
+
+- **Attribution:** sandbox spend broken down by your customer id, for the current month.
+- **A cap per customer**, with a default for everyone and overrides for large accounts.
+- **Alerts before the cap**, to your inbox and to your code, so you can email the customer, change a plan flag or open a ticket.
+- **Isolation:** customer A at 100% doesn't affect customer B.
+- **No surprises for work in progress.** This is a design decision, covered next.
+
+## What should a cap do to a running agent?
+
+There are two choices:
+
+- **Hard stop:** at 100%, kill the customer's running sandboxes. The bill stops, but an agent dies mid-task: half-written files, a migration half-applied, a user looking at an error they didn't cause.
+- **Stop starting new work:** at 100%, refuse _new_ sandboxes. Running ones finish. The bill can overshoot by whatever is already running.
+
+Sandbox Cloud uses the second. For agent workloads a killed sandbox often costs more (support tickets, retries, trust) than the overshoot. To bound a single sandbox, give it a maximum lifetime with `lifecycle: { maxAgeMs }` in the SDK (see [Lifecycle](/general/lifecycle)), so no sandbox runs forever.
+
+The second question is **what counts as spend**. Providers don't stream a per-sandbox bill in real time, so any cap that acts before the invoice works on an estimate: sandbox lifetime times an hourly rate. That's fine as long as everyone knows it's an estimate. Our [sandbox pricing comparison](/compare/sandbox-pricing) lists list prices you can start from.
+
+## Building it yourself
+
+If you'd rather build this than use a product, here's the minimum:
+
+1. Tag every sandbox with your customer id at create time. Most providers accept metadata or labels, and the SDK passes `metadata` through where the provider supports it (see [Capabilities](/general/capabilities)).
+2. Record start and stop times per sandbox. Close out sandboxes that end at the provider without telling you by listing them now and then.
+3. Keep an hourly rate per provider and size. Provider pages change, so date your rates.
+4. Before each create, compute the customer's month-to-date estimated spend. Refuse the create if it's over the cap.
+5. Fire each alert threshold once per month per cap, durably. A unique index on `(customer, threshold, month)` works.
+6. Sign your webhooks.
+
+Most of the work is in the edge cases: sandboxes that end silently, clock skew, and concurrent creates racing past the cap.
+
+## How Sandbox Cloud does it
+
+Sandbox Cloud is a hosted gateway in front of **your own** provider keys. It runs on your provider keys, and providers bill you directly. You tag the end-customer on the client:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { cloud } from "sbox-sdk/cloud";
+
+// One client per end-customer. customerId is your own user or org id.
+const client = createSandboxClient({
+  provider: await cloud({
+    apiKey: process.env.SBOX_API_KEY,
+    customerId: org.id,
+  }),
+});
+const sandbox = await client.create();
+```
+
+`customerId` is sent as the `sbox-customer` header (up to 128 printable ASCII characters). Every sandbox and usage event the client creates carries it. Nothing else in your code changes: `sandbox.commands`, `sandbox.files` and the rest work as with a direct adapter.
+
+### Caps, checked together on every create
+
+Each cap is a monthly USD amount. Empty means no cap.
+
+| Scope     | Set on                                                   | Typical use                                                |
+| --------- | -------------------------------------------------------- | ---------------------------------------------------------- |
+| Workspace | Routing                                                  | Your own overall ceiling                                   |
+| Project   | Projects                                                 | Staging vs production, or one product line                 |
+| API key   | API keys                                                 | A CI key, a partner integration                            |
+| Customer  | Customers (per customer), or a workspace default for all | Per-end-customer limits, with overrides for large accounts |
+
+Per-customer caps and signed webhooks need Pro ($29 a month per workspace). Free has workspace, project and API key caps with email alerts.
+
+A create past any cap fails with a `QuotaExceeded` error. The message names every cap that tripped, narrowest first (key, customer, project, then workspace), and says where to raise it. Other customers and keys keep working. Running sandboxes, and every call other than create, are not blocked or stopped. A $0 cap is a real cap: it blocks every create, and it sends no threshold alerts. Creates without a customer id have no customer cap.
+
+### Alerts at 80% and 100%
+
+Alerts go to workspace owners and admins by email, and on Pro to your webhook as a `budget.threshold` event. Each threshold fires at most once per cap per calendar month (UTC). Alerts are noticed on create, and also by a job that runs periodically, which catches spend that grows with no new create to trigger a check.
+
+The webhook body:
+
+```json
+{
+  "id": "…",
+  "type": "budget.threshold",
+  "created": "2026-12-14T09:12:03.000Z",
+  "data": {
+    "accountId": "…",
+    "scope": "customer",
+    "subject": "proj_…/org_123",
+    "label": "…",
+    "threshold": 80,
+    "capUsd": 50,
+    "spentUsd": 40.12,
+    "month": "2026-12"
+  }
+}
+```
+
+Delivery is at least once, so deduplicate on `id`. Each request is signed with an `sbox-signature` header of the form `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`, using the `whsec_…` secret shown once when you set or rotate the webhook. To verify it in Node:
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verifySboxSignature(
+  secret: string,
+  rawBody: string,
+  header: string,
+  toleranceSec = 300
+): boolean {
+  const parts = Object.fromEntries(
+    header.split(",").map((p) => {
+      const i = p.indexOf("=");
+      return [p.slice(0, i), p.slice(i + 1)];
+    })
+  );
+  const t = Number(parts.t);
+  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > toleranceSec) {
+    return false;
+  }
+  const want = Buffer.from(
+    createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex")
+  );
+  const got = Buffer.from(parts.v1 ?? "");
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+```
+
+Verify against the **raw** request body, before any JSON parsing. The 5-minute tolerance rejects replays.
+
+## The fine print
+
+Read this before relying on caps.
+
+- **Caps check estimated spend.** Spend is sandbox lifetime times the hourly rate for that provider: yours if you set one, otherwise a default taken from the provider's public list price for its default sandbox size. A larger size, a discount or another tier means your real bill differs, so set your own rate. A provider with no rate counts as $0 and can't trip a cap, and the dashboard warns you about that where you set caps.
+- **Checked at create time only.** That is the point (running agents finish), and it is also the limit. Sandboxes started under the cap keep running and accruing.
+- **Estimates can lag by up to about 60 seconds.** Each gateway instance caches month-to-date spend for 60 seconds, so a burst of creates inside that window can pass a cap.
+- **Not billing-grade.** For your customers' invoices, use your provider bills. Use caps to protect yourself between invoices.
+
+## Try it
+
+- The SDK is MIT-licensed and works without any account: [github.com/vivek-k3/sbox-sdk](https://github.com/vivek-k3/sbox-sdk). Start with the [overview](/general/overview).
+- Sandbox Cloud is invite-only. [Request access](https://platform.sbox-sdk.dev/sign-in), or read more on the [Sandbox Cloud page](/cloud).
+- Related: [failover between sandbox providers](/guides/sandbox-failover) and [sandbox pricing compared](/compare/sandbox-pricing).

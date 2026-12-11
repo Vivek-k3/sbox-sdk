@@ -1,0 +1,5 @@
+{
+  "root": true,
+  "title": "Guides",
+  "pages": ["per-customer-spend-caps", "sandbox-failover"]
+}

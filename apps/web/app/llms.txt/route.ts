@@ -8,10 +8,21 @@ const SECTION_TITLES: Record<string, string> = {
   ai: "AI agent tools",
   api: "API reference",
   cloud: "Sandbox Cloud",
+  compare: "Comparisons",
   general: "General",
+  guides: "Guides",
   plugins: "Plugins",
 };
-const SECTION_ORDER = ["general", "adapters", "plugins", "ai", "api", "cloud"];
+const SECTION_ORDER = [
+  "general",
+  "guides",
+  "compare",
+  "adapters",
+  "plugins",
+  "ai",
+  "api",
+  "cloud",
+];
 
 export const GET = () => {
   const groups = new Map<string, string[]>();

@@ -47,6 +47,8 @@ const sandbox = await client.create({
 
 If every provider in the chain fails, the client throws `AllProvidersFailedError` with the per-provider `attempts[]`.
 
+For routing strategies, health-based demotion and a runnable walkthrough, see [sandbox failover from E2B to Daytona](/guides/sandbox-failover).
+
 ## Hooks
 
 Observe the lifecycle with hooks — handy for logging which provider served a request, or recording retry attempts:

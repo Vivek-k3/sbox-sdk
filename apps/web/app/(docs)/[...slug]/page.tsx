@@ -22,6 +22,8 @@ const baseUrl = `${protocol}://${origin}`;
 const githubContentBase =
   "https://github.com/sbox-sdk/sbox-sdk/blob/main/apps/web/content/docs";
 
+const ARTICLE_SECTIONS = new Set(["guides", "compare"]);
+
 interface PageProps {
   params: Promise<{ slug: string[] }>;
 }
@@ -83,7 +85,13 @@ export const generateMetadata = async ({
     notFound();
   }
 
-  const title = `${page.data.title} | ${SITE_NAME} docs`;
+  // Guides and comparisons are standalone articles, not reference docs.
+  const section = page.url.split("/")[1] ?? "";
+  const isArticle = ARTICLE_SECTIONS.has(section);
+  const title = isArticle
+    ? `${page.data.title} | ${SITE_NAME}`
+    : `${page.data.title} | ${SITE_NAME} docs`;
+  const ogAlt = isArticle ? page.data.title : "Sandbox SDK docs";
   return {
     alternates: { canonical: page.url },
     description: page.data.description,
@@ -91,7 +99,7 @@ export const generateMetadata = async ({
       description: page.data.description,
       images: [
         {
-          alt: "Sandbox SDK docs",
+          alt: ogAlt,
           height: 630,
           url: "/og/docs.png",
           width: 1200,
