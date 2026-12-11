@@ -528,6 +528,14 @@ describe("parseRetryAfter", () => {
     expect(parseRetryAfter("")).toBeUndefined();
     expect(parseRetryAfter("soon")).toBeUndefined();
     expect(parseRetryAfter("-3")).toBeUndefined();
+    // Overflows to Infinity: unparseable, never a non-finite delay.
+    expect(parseRetryAfter("9".repeat(310))).toBeUndefined();
+  });
+
+  it("isBudgetError needs a real error, not a look-alike object", () => {
+    expect(isBudgetError({ code: "QuotaExceeded", reason: "budget" })).toBe(
+      false
+    );
   });
 });
 

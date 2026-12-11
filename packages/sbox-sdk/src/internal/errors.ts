@@ -162,8 +162,7 @@ export function isRetryableError(err: unknown): err is SandboxError {
 /** A create the sbox gateway refused because a spend cap is reached. */
 export function isBudgetError(err: unknown): err is SandboxError {
   return (
-    typeof err === "object" &&
-    err !== null &&
+    err instanceof Error &&
     (err as { code?: unknown }).code === "QuotaExceeded" &&
     (err as { reason?: unknown }).reason === BUDGET_REASON
   );
@@ -183,7 +182,10 @@ export function parseRetryAfter(
     return undefined;
   }
   if (/^\d+$/.test(v)) {
-    return Number(v) * 1000;
+    // A huge value overflows to Infinity: treat it as unparseable rather
+    // than letting a non-finite delay reach the retry logic.
+    const ms = Number(v) * 1000;
+    return Number.isFinite(ms) ? ms : undefined;
   }
   // HTTP dates name a month ("Fri, 11 Dec 2026 ..."); Date.parse alone also
   // accepts bare numbers such as "-3" as years.

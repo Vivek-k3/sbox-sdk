@@ -12,6 +12,8 @@ Sandbox Cloud can cap estimated spend per calendar month (UTC). Up to four caps 
 | API key   | Sandboxes created with that key                                                                              |
 | Customer  | Sandboxes created with a [`customerId`](#per-customer-caps): that customer's cap, else the workspace default |
 
+Workspace, project and API-key caps are on every plan. Per-customer caps and signed webhook alerts need the Pro plan ($29 per workspace per month).
+
 Spend is an estimate, not a bill. See [How spend estimates work](/cloud/spend-estimates) for how it is calculated and how far behind it can be.
 
 ## When caps are checked
@@ -22,7 +24,7 @@ Spend is an estimate, not a bill. See [How spend estimates work](/cloud/spend-es
 
 ## Alerts
 
-The gateway sends an alert when a cap reaches 80% and again at 100%, at most once per cap and threshold each month. Alerts go to workspace owners and admins by email (unless email alerts are off), and to your webhook if you set one. A $0 cap refuses creates without sending a threshold alert.
+The gateway sends an alert when a cap reaches 80% and again at 100%, at most once per cap and threshold each month. Alerts go to workspace owners and admins by email (unless email alerts are off), and, on Pro, to your webhook if you set one. Webhook requests are signed (`sbox-signature`), so verify them before trusting the body. A $0 cap refuses creates without sending a threshold alert.
 
 ## Handling a refusal
 
