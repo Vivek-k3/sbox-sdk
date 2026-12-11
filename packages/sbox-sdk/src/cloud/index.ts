@@ -28,7 +28,7 @@ import type {
   SandboxProvider,
   SnapshotRef,
 } from "../internal/types.js";
-import type { RouterCaps } from "../router/index.js";
+import type { RoutePlan, RouterCaps } from "../router/index.js";
 import {
   CUSTOMER_HEADER,
   IDEMPOTENCY_HEADER,
@@ -79,6 +79,15 @@ export interface CloudProvider<
 > extends SandboxProvider<RouterCaps<Req>, undefined> {
   /** Route names the gateway reported for this account. */
   readonly routes?: readonly string[];
+  /**
+   * Dry run: ask the gateway which routes a create with `spec` would try, in
+   * order, and why. Creates nothing. Throws `NotSupported` on gateways that
+   * predate `/v1/plan`.
+   */
+  plan(
+    spec?: ResolvedSandboxSpec,
+    opts?: { signal?: AbortSignal }
+  ): Promise<RoutePlan>;
 }
 
 const NAME = "cloud";
@@ -459,6 +468,27 @@ export async function cloud<const Req extends CapabilityName = never>(
       });
       const { info, methods } = await getJson<SandboxEnvelope>(res);
       return buildHandle(asInfo(info), methods);
+    },
+
+    async plan(spec: ResolvedSandboxSpec = {}, o = {}) {
+      const { signal: _signal, ...wireSpec } = spec;
+      try {
+        const res = await request("POST", "/plan", {
+          json: { spec: wireSpec },
+          signal: o.signal,
+        });
+        return await getJson<RoutePlan>(res);
+      } catch (error) {
+        // Gateways older than `/v1/plan` answer "no route".
+        if (error instanceof SandboxError && error.code === "NotFound") {
+          throw new SandboxError(
+            "NotSupported",
+            "this gateway does not support plan()",
+            { provider: NAME }
+          );
+        }
+        throw error;
+      }
     },
 
     async connect(id: string, ctx: CallContext) {

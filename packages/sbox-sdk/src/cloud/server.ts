@@ -32,6 +32,7 @@ import type {
   SandboxInfo,
   SandboxProvider,
 } from "../internal/types.js";
+import type { RouterProvider } from "../router/index.js";
 import {
   CUSTOMER_HEADER,
   IDEMPOTENCY_HEADER,
@@ -49,6 +50,7 @@ import {
 } from "./protocol.js";
 import type {
   ExecRequest,
+  PlanRequest,
   RpcMethod,
   RpcRequest,
   SandboxEnvelope,
@@ -256,6 +258,28 @@ export function createGatewayHandler(
           routes: (provider as { routes?: string[] }).routes,
         };
         return json(info);
+      }
+
+      // ---- plan (dry run of create) ---------------------------------------
+      if (root === "plan" && method === "POST") {
+        const plan = (provider as Partial<Pick<RouterProvider, "plan">>).plan;
+        if (typeof plan !== "function") {
+          throw new SandboxError(
+            "NotSupported",
+            "plan: the gateway's provider is not a router",
+            { provider: "gateway" }
+          );
+        }
+        const { spec } = (await req.json()) as PlanRequest;
+        const result = await plan.call(provider, spec ?? {});
+        if (!result.error) {
+          return json(result);
+        }
+        // Same redaction as every other error leaving the gateway.
+        const { code, message } = wireError(
+          new SandboxError(result.error.code, result.error.message)
+        );
+        return json({ ...result, error: { code, message } });
       }
 
       if (root !== "sandboxes") {

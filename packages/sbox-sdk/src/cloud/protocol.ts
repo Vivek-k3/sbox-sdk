@@ -19,6 +19,12 @@
  *   GET    /v1/sandboxes/:id/files?path=...           -> bytes
  *   PUT    /v1/sandboxes/:id/files?path=...  (bytes)  -> 204
  *   POST   /v1/sandboxes/:id/rpc        {method, args} -> { result }
+ *   POST   /v1/plan                     {spec}   -> RoutePlan  (optional)
+ *
+ * `/plan` is a dry run of create: the order the gateway's router would try
+ * routes in, and why. It was added within v1, so older gateways answer 404
+ * (the client reports `NotSupported`); a gateway whose provider is not a
+ * router answers `NotSupported` itself.
  *
  * `methods` lists the RPC methods the routed sandbox actually implements, so
  * the client can omit uncapped ones (listDir, mkdir, ...) and let the core use
@@ -40,6 +46,7 @@ import type {
   DriverHandle,
   ExecOptions,
   OutputEvent,
+  ResolvedSandboxSpec,
   SandboxInfo,
 } from "../internal/types.js";
 
@@ -137,6 +144,11 @@ export interface SessionInfo {
 export interface ExecRequest {
   cmd: string;
   opts: Pick<ExecOptions, "cwd" | "env" | "timeoutMs" | "user">;
+}
+
+/** Body of `POST /v1/plan`. The response is a `RoutePlan` (`sbox-sdk/router`). */
+export interface PlanRequest {
+  spec: ResolvedSandboxSpec;
 }
 
 export interface RpcRequest {

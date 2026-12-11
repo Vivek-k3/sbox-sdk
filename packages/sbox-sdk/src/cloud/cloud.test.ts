@@ -784,3 +784,73 @@ describe("cloud: review regressions", () => {
     await reader.cancel();
   });
 });
+
+describe("cloud: plan", () => {
+  it("returns the gateway router's dry-run plan", async () => {
+    const gw = gateway();
+    const provider = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: gw.fetch,
+    });
+    const plan = await provider.plan({ region: "us" });
+    expect(plan.order.map((e) => [e.route, e.reason])).toEqual([
+      ["a", "priority: declared #1"],
+      ["b", "priority: declared #2"],
+    ]);
+    // A dry run creates nothing and emits no usage.
+    expect(gw.events).toEqual([]);
+  });
+
+  it("carries a plan error with redaction applied", async () => {
+    const gw = gateway({
+      redact: (m) => m.replace("mars", "[region]"),
+      resolve: () =>
+        router({
+          candidates: [{ name: "a", provider: memory(), regions: ["eu"] }],
+        }),
+    });
+    const provider = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: gw.fetch,
+    });
+    const plan = await provider.plan({ region: "mars" });
+    expect(plan.error).toEqual({
+      code: "Validation",
+      message: "router: no route serves region '[region]'",
+    });
+    expect(plan.order[0]).toMatchObject({ excluded: {}, route: "a" });
+  });
+
+  it("is NotSupported when the gateway's provider is not a router", async () => {
+    const gw = gateway({ resolve: () => memory() });
+    const provider = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: gw.fetch,
+    });
+    await expect(provider.plan()).rejects.toMatchObject({
+      code: "NotSupported",
+    });
+  });
+
+  it("is NotSupported on an older gateway without /v1/plan", async () => {
+    const gw = gateway();
+    const old: typeof fetch = (input, init) =>
+      String(input).endsWith("/v1/plan")
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                error: { code: "NotFound", message: "no route /api/v1/plan" },
+              }),
+              { status: 404 }
+            )
+          )
+        : gw.fetch(input, init);
+    const provider = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: old });
+    await expect(provider.plan()).rejects.toMatchObject({
+      code: "NotSupported",
+    });
+  });
+});
