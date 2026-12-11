@@ -174,6 +174,10 @@ vi.mock("@vercel/sandbox", async () => {
       state.kills.push(signal);
       await this.#exec.kill();
     }
+    /** The in-sandbox tree kill reached it (not a `Command.kill` call). */
+    async killedInSandbox(): Promise<void> {
+      await this.#exec.kill();
+    }
     async writeStdin(data: string | Uint8Array): Promise<void> {
       if (!this.#stdinOpen) {
         throw new Error("stdin was not opened (pass stdin: true)");
@@ -290,7 +294,7 @@ vi.mock("@vercel/sandbox", async () => {
         const target = /cat \S+\/([\w-]+) 2>/.exec(args[1]!)?.[1];
         const victim = target ? r.trees.get(target) : undefined;
         if (victim) {
-          await victim.kill();
+          await victim.killedInSandbox();
         }
         const done = new FakeCommand(id, r.vm.exec("true", {}, ctx), false);
         r.commands.set(id, done);
@@ -891,6 +895,55 @@ describe("vercel adapter: spec mapping", () => {
     await h.destroy(ctx);
     expect(state.deleteCalls[0]).toMatchObject({ deleteOrphanSnapshots: true });
     expect(state.names()).toEqual([]);
+  });
+});
+
+describe("vercel adapter: kill + fork", () => {
+  /** The `sh -c` script of each in-sandbox tree kill. */
+  const ktCalls = () =>
+    state.runCalls
+      .map((c) => (c.args as string[] | undefined)?.[1] ?? "")
+      .filter((script) => script.includes("kt(){"));
+
+  it("kill() on a finished command is a no-op (no 3 s tree-kill wait)", async () => {
+    const h = await vercel(creds).create({}, ctx);
+    const ex = h.exec("echo hi", {}, ctx);
+    for await (const _ of ex) {
+      /* drain */
+    }
+    await ex.kill();
+    await h.killProcess!(await ex.pid, undefined, ctx);
+    expect(ktCalls()).toEqual([]);
+    expect(state.kills).toEqual([]);
+  });
+
+  it("a non-lethal signal hits the tree but leaves the wrapper to report the exit", async () => {
+    const h = await vercel(creds).create({}, ctx);
+    const p = await h.spawn!("sleep 30", {}, ctx);
+    await p.pid;
+    await p.kill("SIGTERM");
+    expect(ktCalls()).toHaveLength(1);
+    expect(ktCalls()[0]).toContain("kill -TERM");
+    // Command.kill would signal the wrapper; it must stay alive.
+    expect(state.kills).toEqual([]);
+  });
+
+  it("SIGKILL kills the tree, then the command", async () => {
+    const h = await vercel(creds).create({}, ctx);
+    const p = await h.spawn!("sleep 30", {}, ctx);
+    await p.pid;
+    await p.kill("SIGKILL");
+    expect(ktCalls()[0]).toContain("kill -KILL");
+    expect(state.kills).toEqual(["SIGKILL"]);
+  });
+
+  it("fork() rejects a non-persistent sandbox with Conflict and doesn't snapshot it", async () => {
+    const h = await vercel(creds).create(
+      { lifecycle: { onIdle: "destroy" } },
+      ctx
+    );
+    await expect(h.fork!(1, ctx)).rejects.toMatchObject({ code: "Conflict" });
+    expect(state.forkCalls).toEqual([]);
   });
 });
 

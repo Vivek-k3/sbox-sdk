@@ -32,6 +32,7 @@ import type {
 import {
   AsyncQueue,
   defineProvider,
+  isLethalSignal,
   killTreeScript,
   PROC_DIR,
   parseDockerfile,
@@ -349,6 +350,8 @@ function gpuString(spec: ResolvedSandboxSpec): string | undefined {
 
 /** How long a kill waits for a just-started command to record its pid. */
 const KILL_START_WAIT_MS = 3000;
+/** How many finished command ids a handle remembers (see `killProcess`). */
+const FINISHED_IDS_MAX = 256;
 /** How long `destroy()` waits for Modal to report the sandbox finished. */
 const TERMINATE_WAIT_MS = 30_000;
 
@@ -655,6 +658,20 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
       };
       /** Commands started from this handle that haven't finished, by id. */
       const running = new Map<string, Promise<unknown>>();
+      /**
+       * Recently finished commands from this handle: killing one is a no-op
+       * instead of a 3 s wait for a pid file that is gone. Bounded.
+       */
+      const finished = new Set<string>();
+      const markFinished = (id: string) => {
+        finished.add(id);
+        if (finished.size > FINISHED_IDS_MAX) {
+          const oldest = finished.values().next().value;
+          if (oldest !== undefined) {
+            finished.delete(oldest);
+          }
+        }
+      };
 
       const runExec = (cmd: string, eopts: ExecOptions): DriverProcess => {
         const id = globalThis.crypto.randomUUID();
@@ -676,6 +693,7 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           }
           settled = true;
           running.delete(id);
+          markFinished(id);
           if (timer) {
             clearTimeout(timer);
           }
@@ -746,11 +764,19 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
             if (settled) {
               return;
             }
-            finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
             // The exec may not have started yet: wait for it, then give the
             // wrapper a moment to record its pid before walking the tree.
             await procP.catch(() => undefined);
-            await killTree(id, { signal, waitMs: KILL_START_WAIT_MS });
+            try {
+              await killTree(id, { signal, waitMs: KILL_START_WAIT_MS });
+            } finally {
+              // A lethal signal ends the command: settle now rather than wait
+              // for Modal to report it. Any other signal may be trapped, so
+              // wait() reports the real exit (and a later SIGKILL still works).
+              if (isLethalSignal(signal)) {
+                finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
+              }
+            }
           },
           pid: Promise.resolve(id),
           async writeStdin(data: Uint8Array) {
@@ -816,6 +842,9 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           return runExec(cmd, eopts);
         },
         async killProcess(processId, signal) {
+          if (finished.has(processId)) {
+            return;
+          }
           await running.get(processId)?.catch(() => undefined);
           await killTree(processId, { signal, waitMs: KILL_START_WAIT_MS });
         },
@@ -824,7 +853,7 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           return r.stdout
             .split("\n")
             .map((l) => l.trim())
-            .filter((l) => l && !l.endsWith(".tty"))
+            .filter((l) => l && !l.endsWith(".tty") && !l.endsWith(".pg"))
             .map((id) => ({ cmd: "", id }));
         },
 
