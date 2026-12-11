@@ -502,10 +502,15 @@ export class MiniShell {
         const fmt = args[0] ?? "";
         const values = args.slice(1);
         let vi = 0;
+        // Escapes apply to the format only (as in POSIX printf), not to
+        // the %s values.
         const body = fmt
-          .replaceAll(/%s/g, () => values[vi++] ?? "")
           .replaceAll(/\\n/g, "\n")
-          .replaceAll(/\\t/g, "\t");
+          .replaceAll(/\\t/g, "\t")
+          .replaceAll(/\\([0-7]{1,3})/g, (_, o: string) =>
+            String.fromCodePoint(Number.parseInt(o, 8))
+          )
+          .replaceAll(/%s/g, () => values[vi++] ?? "");
         out(body);
         return 0;
       }

@@ -30,7 +30,12 @@ import type {
  * Node-only (uses `Buffer`, and a temp dir for Dockerfile builds). Requires the
  * optional peer dependency `@daytona/sdk`.
  */
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  AsyncQueue,
+  defineProvider,
+  SandboxError,
+  shellQuote,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityFlags,
@@ -252,6 +257,10 @@ export function mapDaytonaError(e: unknown): SandboxError | undefined {
   const name = e instanceof Error ? `${e.constructor.name} ${e.name}` : "";
   const msg = e instanceof Error ? e.message : String(e);
   const init = { cause: e, provider: PROVIDER, status };
+  // 422 for a feature this sandbox's class doesn't offer (fork, pause, ...).
+  if (/not supported for this sandbox/i.test(msg)) {
+    return new SandboxError("NotSupported", msg, { ...init, retryable: false });
+  }
   if (
     status === 401 ||
     status === 403 ||
@@ -311,6 +320,67 @@ export function nameFromIdempotencyKey(key: string): string {
 export function templateSnapshotName(name: string, cacheKey: string): string {
   const key16 = cacheKey.slice(0, 16);
   return name.includes(key16) ? name : `${name}-${key16}`;
+}
+
+/**
+ * Printed after the command on stdout and stderr. Daytona's log stream adds a
+ * trailing newline the command never wrote; everything from the marker on is
+ * dropped, so output comes back byte-exact.
+ */
+export const OUTPUT_END = "\u001Esbox-end\u001E";
+
+/**
+ * Daytona runs session commands inside the session's own long-lived shell, so
+ * a bare `exit 3` would exit that shell: the log stream never closes and the
+ * command hangs. A child `sh -c` keeps `exit`, `exec` and `set -e` contained,
+ * and the outer one prints the end markers and passes the exit code through.
+ */
+export function sessionCommand(cmd: string): string {
+  const end = "printf '\\036sbox-end\\036'";
+  return `sh -c ${shellQuote(`sh -c ${shellQuote(cmd)}; rc=$?; ${end}; ${end} >&2; exit $rc`)}`;
+}
+
+/**
+ * Strips `OUTPUT_END` and whatever follows it from a chunked stream, holding
+ * back a tail that could be the start of the marker.
+ */
+export class OutputEndTrimmer {
+  #pending = "";
+  #ended = false;
+  /** Feed a chunk; returns the text that is safe to emit now. */
+  push(chunk: string): string {
+    if (this.#ended) {
+      return "";
+    }
+    this.#pending += chunk;
+    const at = this.#pending.indexOf(OUTPUT_END);
+    if (at !== -1) {
+      this.#ended = true;
+      const out = this.#pending.slice(0, at);
+      this.#pending = "";
+      return out;
+    }
+    let keep = 0;
+    for (
+      let n = Math.min(OUTPUT_END.length - 1, this.#pending.length);
+      n > 0;
+      n--
+    ) {
+      if (this.#pending.endsWith(OUTPUT_END.slice(0, n))) {
+        keep = n;
+        break;
+      }
+    }
+    const out = this.#pending.slice(0, this.#pending.length - keep);
+    this.#pending = this.#pending.slice(this.#pending.length - keep);
+    return out;
+  }
+  /** The stream ended: anything still held back (no marker seen). */
+  flush(): string {
+    const out = this.#ended ? "" : this.#pending;
+    this.#pending = "";
+    return out;
+  }
 }
 
 const notSupported = (feature: string): SandboxError =>
@@ -525,6 +595,12 @@ export function parseSshCommand(
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Sandbox snapshots can take minutes; the SDK's default wait is 60 s. */
+const SNAPSHOT_TIMEOUT_S = 15 * 60;
+/** How long destroy() retries while the sandbox is mid-transition. */
+const DESTROY_RETRY_MS = 5 * 60_000;
+/** How long one delete waits for the `destroyed` state. */
+const DESTROY_WAIT_S = 60;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -678,6 +754,8 @@ export const daytona = defineProvider<
     const proc = sb.process;
     const { fs } = sb;
     const contexts = new Map<string, InterpreterContext>();
+    /** kill() of each command started from this handle that hasn't finished. */
+    const live = new Map<string, () => Promise<void>>();
 
     /** Run `cmd` in its own session; streams logs, then reports the exit code. */
     const runInSession = (
@@ -704,6 +782,7 @@ export const daytona = defineProvider<
           return;
         }
         settled = true;
+        live.delete(sessionId);
         if (timer) {
           clearTimeout(timer);
         }
@@ -741,27 +820,36 @@ export const daytona = defineProvider<
           cmdId = existing.cmdId;
         } else {
           await proc.createSession(sessionId);
+          if (killed) {
+            // kill() ran before the command started: never start it.
+            throw new SandboxError("Provider", "killed before start", {
+              provider: PROVIDER,
+            });
+          }
           const res = await proc.executeSessionCommand(sessionId, {
-            command: cmd,
+            command: sessionCommand(cmd),
             runAsync: true,
           });
           cmdId = res.cmdId;
         }
         resolveCmd(cmdId);
+        const trim = {
+          stderr: new OutputEndTrimmer(),
+          stdout: new OutputEndTrimmer(),
+        };
+        const emit = (type: "stdout" | "stderr", data: string) => {
+          if (!settled && data) {
+            queue.push({ data, type });
+          }
+        };
         await proc.getSessionCommandLogs(
           sessionId,
           cmdId,
-          (chunk) => {
-            if (!settled && chunk) {
-              queue.push({ data: chunk, type: "stdout" });
-            }
-          },
-          (chunk) => {
-            if (!settled && chunk) {
-              queue.push({ data: chunk, type: "stderr" });
-            }
-          }
+          (chunk) => emit("stdout", trim.stdout.push(chunk)),
+          (chunk) => emit("stderr", trim.stderr.push(chunk))
         );
+        emit("stdout", trim.stdout.flush());
+        emit("stderr", trim.stderr.flush());
         if (killed) {
           finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
           return;
@@ -794,14 +882,21 @@ export const daytona = defineProvider<
         }, ms);
       }
 
+      const kill = async () => {
+        killed = true;
+        finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
+        // Deleting the session kills its process tree, but only once the
+        // command is in it; before that the start path sees `killed`.
+        await cmdIdP.catch(() => undefined);
+        await dropSession();
+      };
+      if (!existing) {
+        live.set(sessionId, kill);
+      }
       return {
         [Symbol.asyncIterator]: () => queue.iterator(),
         id: sessionId,
-        async kill() {
-          killed = true;
-          await dropSession();
-          finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
-        },
+        kill,
         pid: Promise.resolve(sessionId),
         async writeStdin(data: Uint8Array) {
           const cmdId = await cmdIdP;
@@ -856,7 +951,25 @@ export const daytona = defineProvider<
         return sandboxInfo(sb);
       },
       async destroy() {
-        await sb.delete();
+        // Daytona refuses deletes during a transition (e.g. a snapshot in
+        // progress): retry for a while instead of leaking the sandbox.
+        const deadline = Date.now() + DESTROY_RETRY_MS;
+        for (;;) {
+          try {
+            // Wait for `destroyed` so the sandbox is gone from list().
+            await sb.delete(DESTROY_WAIT_S, true);
+            return;
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (
+              !/state change in progress/i.test(msg) ||
+              Date.now() > deadline
+            ) {
+              throw error;
+            }
+            await sleep(5000);
+          }
+        }
       },
       async stop() {
         await sb.stop();
@@ -897,6 +1010,13 @@ export const daytona = defineProvider<
         );
       },
       async killProcess(processId) {
+        // Ours: kill through the handle, so its wait() reports the kill (and
+        // a spawn() that hasn't created its session yet is handled).
+        const local = live.get(processId);
+        if (local) {
+          await local();
+          return;
+        }
         await proc.deleteSession(processId);
       },
       async listProcesses(): Promise<ProcessInfo[]> {
@@ -1094,7 +1214,7 @@ export const daytona = defineProvider<
         }
         const name =
           sopts.name ?? `sbox-snap-${sb.id}-${Date.now().toString(36)}`;
-        await sb.createSnapshot(name);
+        await sb.createSnapshot(name, SNAPSHOT_TIMEOUT_S);
         return {
           createdAt: new Date(),
           id: name,

@@ -32,9 +32,12 @@ import type {
 import {
   AsyncQueue,
   defineProvider,
+  killTreeScript,
+  PROC_DIR,
   parseDockerfile,
   SandboxError,
   shellQuote as sq,
+  trackedArgv,
 } from "../adapter/index.js";
 import type {
   CallContext,
@@ -127,7 +130,7 @@ const PROVIDER = "modal";
 const DEFAULT_APP = "sbox-sdk";
 const DEFAULT_IMAGE = "python:3.13-slim";
 /** Where each exec records its shell pid, so kill() can find the process tree. */
-export const PROC_DIR = "/tmp/.sbox-proc";
+export { PROC_DIR } from "../adapter/index.js";
 /** Query param / cookie Modal's proxy reads a connect token from. */
 export const CONNECT_TOKEN_PARAM = "_modal_connect_token";
 
@@ -344,23 +347,13 @@ function gpuString(spec: ResolvedSandboxSpec): string | undefined {
   return r.gpuCount && r.gpuCount > 1 ? `${r.gpu}:${r.gpuCount}` : r.gpu;
 }
 
-/** Shell wrapper that records the shell pid, runs `$1`, and cleans up. */
-function wrapArgv(id: string, cmd: string): string[] {
-  const pidFile = `${PROC_DIR}/${id}`;
-  return [
-    "sh",
-    "-c",
-    `mkdir -p ${PROC_DIR} 2>/dev/null; echo $$ > ${pidFile} 2>/dev/null; sh -c "$1"; rc=$?; rm -f ${pidFile}; exit $rc`,
-    "sbox-exec",
-    cmd,
-  ];
-}
+/** How long a kill waits for a just-started command to record its pid. */
+const KILL_START_WAIT_MS = 3000;
+/** How long `destroy()` waits for Modal to report the sandbox finished. */
+const TERMINATE_WAIT_MS = 30_000;
 
-/** Kill the process tree recorded under `id` (children first, then the shell). */
-function killScript(id: string): string {
-  const pidFile = `${PROC_DIR}/${id}`;
-  return `kt(){ for c in $(grep -l "^PPid:[[:space:]]*$1\\$" /proc/[0-9]*/status 2>/dev/null | cut -d/ -f3); do kt "$c"; done; kill -9 "$1" 2>/dev/null; }; p=$(cat ${pidFile} 2>/dev/null) && [ -n "$p" ] && kt "$p"; rm -f ${pidFile} ${pidFile}.tty; true`;
-}
+/** gRPC FAILED_PRECONDITION. */
+const FAILED_PRECONDITION = 9;
 
 async function pumpText(
   stream: ReadableStream<string>,
@@ -392,6 +385,29 @@ function mapWatchEvent(ev: FileWatchEvent): FsEvent[] {
           ? "delete"
           : undefined;
   return type ? ev.paths.map((path) => ({ path, type })) : [];
+}
+
+/**
+ * Modal refuses runtime egress changes on a sandbox created with open network
+ * access (FAILED_PRECONDITION). Say how to create one that allows them.
+ */
+export function egressPreconditionError(e: unknown): SandboxError | undefined {
+  const code =
+    e && typeof e === "object" && "code" in e && typeof e.code === "number"
+      ? e.code
+      : undefined;
+  const msg = e instanceof Error ? e.message : String(e);
+  if (
+    code !== FAILED_PRECONDITION &&
+    !/FAILED_PRECONDITION|created with open network access/i.test(msg)
+  ) {
+    return undefined;
+  }
+  return new SandboxError(
+    "Conflict",
+    'Modal can only change egress on a sandbox created with a network policy. Create it with `network` set (e.g. { mode: "allow-all" }) to start open and restrict it later.',
+    { cause: e, provider: PROVIDER, retryable: false }
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -570,18 +586,14 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
         }
         params.volumes = vols;
       }
-      if (spec.network && spec.network.mode !== "allow-all") {
-        if (spec.network.mode === "block-all") {
-          params.blockNetwork = true;
-        } else {
-          const lists = egressToModal(spec.network);
-          params.outboundCidrAllowlist = lists.outboundCidrAllowlist;
-          params.outboundDomainAllowlist = lists.outboundDomainAllowlist;
-        }
-      } else if (spec.network) {
-        egressToModal(spec.network); // validates deny
-      }
       if (spec.network) {
+        // Always as allow lists, never `blockNetwork`: Modal can only change
+        // egress at runtime on a sandbox that was created with allow lists
+        // (`allow-all` = 0.0.0.0/0 + "*").
+        const lists = egressToModal(spec.network);
+        params.outboundCidrAllowlist = lists.outboundCidrAllowlist;
+        params.outboundDomainAllowlist = lists.outboundDomainAllowlist;
+
         const policy = await outboundPolicy(c, spec.network);
         if (policy) {
           params.experimentalOutboundPolicy = policy;
@@ -635,9 +647,14 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
         });
         return { exitCode: await p.wait(), stdout };
       };
-      const killTree = async (id: string): Promise<void> => {
-        await runText(killScript(id));
+      const killTree = async (
+        id: string,
+        kopts: { signal?: string; waitMs?: number } = {}
+      ): Promise<void> => {
+        await runText(killTreeScript(id, kopts));
       };
+      /** Commands started from this handle that haven't finished, by id. */
+      const running = new Map<string, Promise<unknown>>();
 
       const runExec = (cmd: string, eopts: ExecOptions): DriverProcess => {
         const id = globalThis.crypto.randomUUID();
@@ -652,11 +669,13 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           rejectProc = rej;
         });
         procP.catch(() => {});
+        running.set(id, procP);
         const finish = (ev: OutputEvent | Error) => {
           if (settled) {
             return;
           }
           settled = true;
+          running.delete(id);
           if (timer) {
             clearTimeout(timer);
           }
@@ -668,7 +687,7 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           }
         };
         void (async () => {
-          const proc = await sb.exec(wrapArgv(id, cmd), {
+          const proc = await sb.exec(trackedArgv(id, cmd), {
             env: eopts.env,
             mode: "text",
             stderr: "pipe",
@@ -723,9 +742,15 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
         return {
           [Symbol.asyncIterator]: () => queue.iterator(),
           id,
-          async kill() {
+          async kill(signal?: string) {
+            if (settled) {
+              return;
+            }
             finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
-            await killTree(id);
+            // The exec may not have started yet: wait for it, then give the
+            // wrapper a moment to record its pid before walking the tree.
+            await procP.catch(() => undefined);
+            await killTree(id, { signal, waitMs: KILL_START_WAIT_MS });
           },
           pid: Promise.resolve(id),
           async writeStdin(data: Uint8Array) {
@@ -772,7 +797,15 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           };
         },
         async destroy() {
-          await sb.terminate();
+          // Wait until Modal reports the sandbox finished, so it is gone from
+          // `list()` when destroy() returns. Bounded: terminate already landed.
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            sb.terminate({ wait: true }),
+            new Promise<void>((r) => {
+              timer = setTimeout(r, TERMINATE_WAIT_MS);
+            }),
+          ]).finally(() => clearTimeout(timer));
         },
 
         // ---- exec ----
@@ -782,8 +815,9 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
         spawn(cmd, eopts): DriverProcess {
           return runExec(cmd, eopts);
         },
-        async killProcess(processId) {
-          await killTree(processId);
+        async killProcess(processId, signal) {
+          await running.get(processId)?.catch(() => undefined);
+          await killTree(processId, { signal, waitMs: KILL_START_WAIT_MS });
         },
         async listProcesses(): Promise<ProcessInfo[]> {
           const r = await runText(`ls -1 ${PROC_DIR} 2>/dev/null; true`);
@@ -876,13 +910,17 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
         },
         async setEgressPolicy(policy) {
           const lists = egressToModal(policy);
-          if (policy.inject?.length) {
-            const policyObj = await outboundPolicy(await getClient(), policy);
-            if (policyObj) {
-              await sb.experimentalUpdateOutboundPolicy(policyObj);
+          try {
+            if (policy.inject?.length) {
+              const policyObj = await outboundPolicy(await getClient(), policy);
+              if (policyObj) {
+                await sb.experimentalUpdateOutboundPolicy(policyObj);
+              }
             }
+            await sb.updateNetworkPolicy(lists);
+          } catch (error) {
+            throw egressPreconditionError(error) ?? error;
           }
-          await sb.updateNetworkPolicy(lists);
         },
 
         // ---- pty ----
@@ -1174,6 +1212,11 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           filter?.metadata &&
           !Object.entries(filter.metadata).every(([k, v]) => metadata[k] === v)
         ) {
+          continue;
+        }
+        // Modal keeps listing a sandbox for a short while after it finished
+        // (e.g. right after terminate). Only report the ones still running.
+        if ((await sb.poll().catch(() => 0)) !== null) {
           continue;
         }
         n++;

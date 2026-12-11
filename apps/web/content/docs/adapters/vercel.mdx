@@ -81,8 +81,10 @@ const copy = await client.create({ fromSnapshot: snap }); // source: { type: "sn
 await sandbox.snapshots!.list();
 await sandbox.snapshots!.delete(snap);
 
-const [child] = await sandbox.fork(); // Sandbox.fork({ sourceSandbox }), copies config + disk
+const [child] = await sandbox.fork(); // snapshot, then Sandbox.fork({ sourceSandbox })
 ```
+
+Vercel restores a fork from the source's **latest snapshot**, not its live disk. So `fork()` takes a snapshot first, which means children see everything the parent wrote up to the call. Like `snapshots.create()`, that stops the parent's session, and the next call resumes it.
 
 Snapshots capture the **disk only** (`includesMemory: false`). Restoring one boots a new sandbox, so in-place `snapshots.restore()` is not available.
 
@@ -160,14 +162,14 @@ await client.create({ volumes: [{ id: data.id, mountPath: "/data" }] });
 | Capability                    |    Level    | Notes                                                          |
 | ----------------------------- | :---------: | -------------------------------------------------------------- |
 | `streaming` / `background`    |   native    | detached `runCommand` + `logs()`, stderr kept separate         |
-| `killProcess`                 |   native    | `Command.kill(signal)`                                         |
+| `killProcess`                 |   native    | process-tree kill via a pid file under `/tmp/.sbox-proc`       |
 | `stdin`                       |   native    | `spawn()` opens stdin (`writeStdin`); `run()` stdin is closed  |
 | `pty`                         |   native    | `openInteractive()` WebSocket                                  |
 | `list`                        |   native    | `Sandbox.list`, fully paginated                                |
 | `stop`                        |   native    | the filesystem persists (`preservesDiskOnStop`)                |
 | `pause`                       |  emulated   | `stop()` + resume; no memory (`preservesMemoryOnPause: false`) |
 | `setTimeout`                  |   native    | `update({ timeout })`                                          |
-| `snapshot` / `fork`           |   native    | disk only                                                      |
+| `snapshot` / `fork`           |   native    | disk only; `fork()` snapshots the parent first                 |
 | `egressControl`               |   native    | incl. `deny` and `inject`                                      |
 | `exposePort`                  |   native    | public `vercel.run` URLs                                       |
 | `volumes`                     |   native    | Drives                                                         |
@@ -207,3 +209,4 @@ await client.create({ volumes: [{ id: data.id, mountPath: "/data" }] });
 - **Snapshots stop the session.** The next command resumes it.
 - **`pause()` needs a persistent sandbox.** On a sandbox created with `onIdle: "destroy"`, the filesystem is discarded when the session stops.
 - **`commands.list()` is unavailable.** Vercel has no API to list a session's commands. `commands.connect(id)` and `commands.kill(id)` work by command id.
+- **Kill walks the process tree.** `Command.kill` only signals the command's own pid, so the child of a `sh -c` (say, `sleep`) would keep running and hold the output open. Each command therefore runs under a small `sh` wrapper that records its pid under `/tmp/.sbox-proc`. `kill()` signals every descendant, then the wrapper (default `SIGKILL`). This needs `/proc`, `grep` and `cut`, which every Vercel image has.

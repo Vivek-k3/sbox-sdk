@@ -865,7 +865,7 @@ describe("modal: spec mapping", () => {
     ]);
   });
 
-  it("block-all → blockNetwork; fromSnapshot/template ids → images.fromId", async () => {
+  it("block-all → empty allow lists; fromSnapshot/template ids → images.fromId", async () => {
     const p = modal({});
     const a = await p.create({ network: { mode: "block-all" } }, ctx);
     const snap = await a.snapshot!({}, ctx);
@@ -873,7 +873,10 @@ describe("modal: spec mapping", () => {
     expect(snap.includesMemory).toBe(false);
     await a.writeFile("/tmp/m", enc.encode("x"), ctx);
     await p.create({ fromSnapshot: snap.id }, ctx);
-    expect(world.creates[0]!.params.blockNetwork).toBe(true);
+    // Allow lists (not blockNetwork) so egress can still change at runtime.
+    expect(world.creates[0]!.params.blockNetwork).toBeUndefined();
+    expect(world.creates[0]!.params.outboundCidrAllowlist).toEqual([]);
+    expect(world.creates[0]!.params.outboundDomainAllowlist).toEqual([]);
     expect(world.creates[1]!.image.imageId).toBe(snap.id);
   });
 

@@ -145,6 +145,6 @@ Flags: `preservesMemoryOnPause: true`, `preservesDiskOnStop: true`, `perCommandE
 ## Known limitations
 
 - `resources` only apply to image-based creates (`template: "debian:12"`). On snapshot-based creates they throw `Validation`, so set them on the template instead.
-- Commands run in Daytona sessions, so output arrives through the log stream rather than a raw pipe. Exit codes come from `getSessionCommand`.
+- Commands run in Daytona sessions, so output arrives through the log stream rather than a raw pipe. Exit codes come from `getSessionCommand`. Each command runs as `sh -c '<cmd>'` inside its session, so `exit N` ends the command instead of the session's shell (which would leave the log stream open forever).
 - `snapshots.create({ mode: "memory" })` throws (Daytona snapshots are filesystem-only). Restoring always boots a new sandbox, so use `client.create({ fromSnapshot })`.
 - Daytona timeouts are in seconds or minutes. The adapter rounds milliseconds **up**.

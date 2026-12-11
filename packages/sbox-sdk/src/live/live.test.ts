@@ -40,6 +40,7 @@ describe("live conformance", () => {
         const report = await runConformance(provider, {
           ...cfg.conformance,
           live: true,
+          realTime: true,
           onCheck: (c) =>
             console.log(
               `[${cfg.name}] ${c.ok ? "ok  " : "FAIL"} ${c.name} (${c.ms}ms)${c.error ? ` — ${c.error}` : ""}`

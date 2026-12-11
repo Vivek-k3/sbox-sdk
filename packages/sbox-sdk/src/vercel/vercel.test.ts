@@ -195,6 +195,8 @@ vi.mock("@vercel/sandbox", async () => {
     timeout: number;
     createdAt: number;
     commands: Map<string, FakeCommand>;
+    /** Process-tree id (pid file name) → the tracked command. */
+    trees: Map<string, FakeCommand>;
     snapshots: string[];
     networkPolicy?: unknown;
     deleted: boolean;
@@ -279,12 +281,27 @@ vi.mock("@vercel/sandbox", async () => {
       }
       state.runCalls.push({ ...params });
       const r = this.#live();
-      const script =
-        params.cmd === "sh" && params.args?.[0] === "-c"
-          ? params.args[1]!
-          : [params.cmd, ...(params.args ?? [])].join(" ");
-      const exec = r.vm.exec(script, { cwd: params.cwd, env: params.env }, ctx);
+      const args = params.args ?? [];
+      const tracked = params.cmd === "sh" && args[2] === "sbox-exec";
+      const killTree = args[1]?.includes("kt(){");
       const id = `cmd_${++cmdSeq}`;
+      if (killTree) {
+        // Process-tree kill: kill whatever registered that pid file.
+        const target = /cat \S+\/([\w-]+) 2>/.exec(args[1]!)?.[1];
+        const victim = target ? r.trees.get(target) : undefined;
+        if (victim) {
+          await victim.kill();
+        }
+        const done = new FakeCommand(id, r.vm.exec("true", {}, ctx), false);
+        r.commands.set(id, done);
+        return done;
+      }
+      const script = tracked
+        ? args[3]!
+        : params.cmd === "sh" && args[0] === "-c"
+          ? args[1]!
+          : [params.cmd, ...args].join(" ");
+      const exec = r.vm.exec(script, { cwd: params.cwd, env: params.env }, ctx);
       const c = new FakeCommand(
         id,
         exec,
@@ -292,6 +309,12 @@ vi.mock("@vercel/sandbox", async () => {
         params.timeoutMs
       );
       r.commands.set(id, c);
+      const treeId = tracked
+        ? /\/\.sbox-proc\/([\w-]+)/.exec(args[1]!)?.[1]
+        : undefined;
+      if (treeId) {
+        r.trees.set(treeId, c);
+      }
       return c;
     }
     async getCommand(cmdId: string): Promise<FakeCommand> {
@@ -436,6 +459,7 @@ vi.mock("@vercel/sandbox", async () => {
     }
     const r: Rec = {
       commands: new Map(),
+      trees: new Map(),
       createdAt: Date.now(),
       deleted: false,
       name,
@@ -844,8 +868,14 @@ describe("vercel adapter: spec mapping", () => {
     for await (const _ of ex) {
       /* drain */
     }
+    // The command runs as `$1` of the pid-recording wrapper, unquoted.
+    expect(state.runCalls[0]!.args).toEqual([
+      "-c",
+      expect.stringContaining("/tmp/.sbox-proc/"),
+      "sbox-exec",
+      "echo hi",
+    ]);
     expect(state.runCalls[0]).toMatchObject({
-      args: ["-c", "echo hi"],
       cmd: "sh",
       cwd: "/tmp",
       detached: true,
