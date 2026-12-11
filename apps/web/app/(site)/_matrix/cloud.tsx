@@ -467,7 +467,7 @@ export const Guards = () => (
           lines={[
             ["put    E2B_API_KEY", "cmd"],
             ["seal   AES-256-GCM", "dim"],
-            ["wrap   AWS KMS", "dim"],
+            ["wrap   master key", "dim"],
             ["stored ••••7f2a", "ok"],
           ]}
           size="text-[20px]"
@@ -477,8 +477,9 @@ export const Guards = () => (
             Keys go in, never out
           </h3>
           <p className="mt-2 text-[14.5px] leading-[1.6] text-[#868691]">
-            Each provider key is sealed with its own data key under AWS KMS.
-            Only the last four characters are ever shown again.
+            Each provider key is sealed with its own data key, wrapped by a
+            server-held master key. Only the last four characters are ever shown
+            again.
           </p>
         </div>
       </div>
@@ -502,7 +503,7 @@ export const Guards = () => (
 
 const SPEC = [
   ["providers", "16, billed to your own accounts"],
-  ["provider keys", "AES-256-GCM under AWS KMS, write-only"],
+  ["provider keys", "AES-256-GCM envelope, write-only"],
   ["routing", "Priority, cheapest, fastest, round robin"],
   ["failover", "Safe, always or never"],
   ["outage protection", "Health shared by every instance"],

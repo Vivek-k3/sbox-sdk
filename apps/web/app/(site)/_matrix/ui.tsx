@@ -5,6 +5,8 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { LEGAL_FOOTER_LINKS } from "@/lib/legal";
+
 /*
  * The frame around the displays: one ruled column, square corners, plus marks
  * where rules cross, and a strip of unlit dots between sections. Headlines
@@ -313,6 +315,16 @@ export const Foot = ({
     </div>
     <div className="flex flex-wrap justify-between gap-3 border-t border-[#1c1c20] px-6 py-5 font-mono text-[12px] text-[#4a4a52]">
       <span>2026 sbox. MIT licensed.</span>
+      <nav aria-label="Legal" className="flex gap-2">
+        {LEGAL_FOOTER_LINKS.map(([l, h], i) => (
+          <span className="flex gap-2" key={h}>
+            {i > 0 && <span aria-hidden>·</span>}
+            <a className="transition-colors hover:text-[#ededef]" href={h}>
+              {l}
+            </a>
+          </span>
+        ))}
+      </nav>
       <span>Provider names and logos belong to their owners.</span>
     </div>
     <p
