@@ -33,7 +33,7 @@ const dataMono = Martian_Mono({
 });
 
 const description =
-  "Sandbox SDK (sbox-sdk) is one TypeScript API for every code sandbox provider: E2B, Daytona, Vercel, Modal, Docker and 30+ more. Swap providers by changing one import.";
+  "One TypeScript API for every sandbox provider. Swap providers in one line; route and fail over between them. Open source, MIT licensed.";
 
 export const metadata: Metadata = {
   applicationName: SITE_NAME,

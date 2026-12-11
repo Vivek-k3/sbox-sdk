@@ -1,7 +1,7 @@
 {
   "name": "sbox-sdk",
   "version": "0.2.7",
-  "description": "One unified SDK for agent sandbox providers (E2B, Vercel, Daytona, Modal, Fly Sprites, Tensorlake, Superserve, Freestyle, Upstash Box, Boat, Microsandbox, Baseten, Buddy, Luxor, Archil, boxd, Maritime, Agent37, Docker and more) — swap the adapter import, keep your code.",
+  "description": "One TypeScript API for every sandbox provider (E2B, Vercel, Daytona, Modal, Docker and more). Swap providers in one line; route and fail over between them.",
   "keywords": [
     "agent",
     "agent37",
