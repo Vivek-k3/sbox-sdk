@@ -40,6 +40,8 @@ export interface FailoverCell {
   failover: FailoverMode;
   idempotencyKey: boolean;
   iterations: number;
+  /** Unmeasured iterations that ran before the timed ones (per cell). */
+  warmup: number;
   /** Fraction of iterations that succeeded on route B. */
   failoverRate: number;
   /** Outcome tallies: e.g. { "ok:b": 190, "err:Timeout": 10 }. */
@@ -55,6 +57,8 @@ export interface FailoverOptions {
   iterations: number;
   /** How long provider A's create hangs before its Timeout error. */
   hangMs: number;
+  /** Unmeasured iterations per cell before timing starts. [2] */
+  warmup?: number;
   failures?: readonly FailureKind[];
   modes?: readonly FailoverMode[];
   onProgress?: (msg: string) => void;
@@ -93,6 +97,18 @@ export async function runFailover(
           telemetry: false,
         });
         const outcomes: FailoverOutcome[] = [];
+        const warmup = opts.warmup ?? 2;
+        for (let i = 0; i < warmup; i++) {
+          try {
+            const sb = await client.create(
+              useKey ? { idempotencyKey: `bench-warmup-${i}` } : {}
+            );
+            await sb.destroy();
+          } catch {
+            // Warmup only primes JIT and router bookkeeping; `never` cells
+            // fail by design and their errors don't matter here.
+          }
+        }
         for (let i = 0; i < opts.iterations; i++) {
           const before = a.attempts();
           const spec = useKey
@@ -144,6 +160,7 @@ export async function runFailover(
             (outcomes.length || 1),
           outcomes: tally,
           successMs: summarize(successMs),
+          warmup,
         });
       }
     }

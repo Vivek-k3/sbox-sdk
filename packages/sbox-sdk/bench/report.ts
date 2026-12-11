@@ -1,16 +1,19 @@
+import type { RouteStrategy } from "../src/router/index.js";
 /**
  * Assemble the results document (JSON) and render the markdown summary.
  */
 import type { FailoverCell } from "./failover.js";
 import type { BenchEnv, OpStats } from "./harness.js";
 import type { OverheadCell } from "./overhead.js";
-import { OPS } from "./overhead.js";
+import { OPS, STRATEGIES } from "./overhead.js";
 
 export interface BenchResults {
   meta: BenchEnv & {
     iterations: number;
     warmup: number;
     concurrency: number;
+    /** Seed of the per-latency cell-order shuffle. */
+    seed: number;
     failoverIterations: number;
     hangMs: number;
     smoke: boolean;
@@ -45,7 +48,15 @@ function statsCell(s: OpStats | undefined, base?: OpStats): string {
 }
 
 function overheadTable(cells: OverheadCell[], latencyMs: number): string[] {
-  const rows = cells.filter((c) => c.latencyMs === latencyMs);
+  // Execution order is shuffled; display keeps the `direct` baseline first.
+  const rows = cells
+    .filter((c) => c.latencyMs === latencyMs)
+    .toSorted(
+      (a, b) =>
+        a.candidates - b.candidates ||
+        STRATEGIES.indexOf(a.strategy as RouteStrategy) -
+          STRATEGIES.indexOf(b.strategy as RouteStrategy)
+    );
   const direct = rows.find((c) => c.candidates === 0);
   const lines: string[] = [
     `| config | ${OPS.map((o) => `${o} p50/p95/p99 Δµs`).join(" | ")} |`,
@@ -94,6 +105,11 @@ function failoverTable(cells: FailoverCell[]): string[] {
 
 export function renderMarkdown(results: BenchResults): string {
   const { meta } = results;
+  // The requested warmup is capped per cell, so report what actually ran.
+  const warmupByLatency = [
+    ...new Set(results.overhead.map((c) => `${c.latencyMs}ms→${c.warmup}`)),
+  ].join(", ");
+  const failoverWarmup = results.failover[0]?.warmup;
   const lines: string[] = [
     "# sbox-sdk router benchmark results",
     "",
@@ -101,15 +117,21 @@ export function renderMarkdown(results: BenchResults): string {
     `- commit: ${meta.sha}`,
     `- runtime: ${meta.node} (${meta.platform}/${meta.arch}, kernel ${meta.osRelease})`,
     `- machine: ${meta.cpu}, ${meta.cores} cores, ${meta.memoryGB} GB`,
-    `- overhead cells: ${meta.iterations} timed iterations after ${meta.warmup} warmup` +
+    `- overhead cells: ${meta.iterations} timed iterations per cell; warmup` +
+      ` per cell: ${warmupByLatency}` +
       ` (sequential at 0ms; concurrency ${meta.concurrency} when latency > 0)`,
-    `- failover cells: ${meta.failoverIterations} iterations; provider A hang ${meta.hangMs}ms`,
+    `- cell order: shuffled per latency, seed ${meta.seed}`,
+    `- failover cells: ${meta.failoverIterations} iterations` +
+      `${failoverWarmup === undefined ? "" : ` after ${failoverWarmup} warmup`};` +
+      ` provider A hang ${meta.hangMs}ms`,
     meta.smoke ? "- **SMOKE RUN** — tiny iteration counts, do not cite" : "",
     "",
     "Overhead = routed minus direct at the same injected latency, in",
     "microseconds. The `direct` row shows absolute per-op latency in µs.",
-    "Negative deltas at injected latency are event-loop jitter under",
-    "concurrency — the delta is constant, the latency term dominates.",
+    "Read the p50 column first: at 20ms/100ms injected latency under",
+    "concurrency, the p95/p99 deltas are dominated by timer/event-loop",
+    "jitter, so they can go negative or swing either way without meaning",
+    "the router got faster or slower.",
     "",
   ];
   const latencies = [...new Set(results.overhead.map((c) => c.latencyMs))];

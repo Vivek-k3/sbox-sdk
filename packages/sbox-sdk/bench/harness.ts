@@ -61,6 +61,41 @@ export function summarize(samples: readonly number[]): OpStats {
   };
 }
 
+/* oxlint-disable no-bitwise, unicorn/prefer-math-trunc, unicorn/numeric-separators-style -- a PRNG is defined in bit math */
+/** mulberry32 — a small seeded PRNG so cell-order shuffles are reproducible. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/* oxlint-enable no-bitwise, unicorn/prefer-math-trunc, unicorn/numeric-separators-style */
+
+/** Deterministic Fisher–Yates shuffle driven by `rand`. */
+export function shuffled<T>(items: readonly T[], rand: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const a = out[i] as T;
+    out[i] = out[j] as T;
+    out[j] = a;
+  }
+  return out;
+}
+
+/**
+ * Run a GC cycle if `node --expose-gc` exposed `global.gc`; a no-op
+ * otherwise. Called between cells so one cell's allocations don't
+ * bleed into the next cell's samples.
+ */
+export function gcIfAvailable(): void {
+  (globalThis as { gc?: () => void }).gc?.();
+}
+
 /** Run `fn` `iters` times, `concurrency` at a time. */
 export async function runIterations(
   iters: number,

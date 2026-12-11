@@ -11,7 +11,15 @@ import type { SandboxClient } from "../src/internal/types.js";
 import { memory } from "../src/memory/index.js";
 import { router } from "../src/router/index.js";
 import type { RouteStrategy } from "../src/router/index.js";
-import { nowMs, runIterations, summarize, withLatency } from "./harness.js";
+import {
+  gcIfAvailable,
+  mulberry32,
+  nowMs,
+  runIterations,
+  shuffled,
+  summarize,
+  withLatency,
+} from "./harness.js";
 import type { OpStats } from "./harness.js";
 
 export const OPS = [
@@ -41,6 +49,8 @@ export interface OverheadCell {
   strategy: string;
   /** Timed lifecycle iterations in this cell. */
   iterations: number;
+  /** Unmeasured iterations that ran before the timed ones (per cell). */
+  warmup: number;
   concurrency: number;
   ops: Record<Op, OpStats>;
 }
@@ -51,6 +61,11 @@ export interface OverheadOptions {
   warmup: number;
   /** Concurrency for timed iterations (latency > 0 cells). */
   concurrency: number;
+  /**
+   * Seed for the cell-order shuffle (reported so a surprising order can be
+   * reproduced). Fixed `0` default keeps library callers deterministic.
+   */
+  seed?: number;
   strategies?: readonly RouteStrategy[];
   candidateCounts?: readonly number[];
   onProgress?: (msg: string) => void;
@@ -115,17 +130,21 @@ export async function runOverhead(
 ): Promise<OverheadCell[]> {
   const strategies = opts.strategies ?? STRATEGIES;
   const counts = opts.candidateCounts ?? CANDIDATE_COUNTS;
+  const rand = mulberry32(opts.seed ?? 0);
   const cells: OverheadCell[] = [];
   for (const latencyMs of opts.latencies) {
-    const configs: {
-      candidates: number;
-      strategy: RouteStrategy | "direct";
-    }[] = [
-      { candidates: 0, strategy: "direct" },
-      ...counts.flatMap((candidates) =>
-        strategies.map((strategy) => ({ candidates, strategy }))
-      ),
-    ];
+    // Shuffle the cell order: running `direct` (or any config) first every
+    // time biases its samples toward cold-heap/JIT artifacts. The seed is
+    // recorded in the report so an odd-looking order can be reproduced.
+    const configs = shuffled(
+      [
+        { candidates: 0, strategy: "direct" as const },
+        ...counts.flatMap((candidates) =>
+          strategies.map((strategy) => ({ candidates, strategy }))
+        ),
+      ],
+      rand
+    );
     for (const cfg of configs) {
       const label =
         cfg.strategy === "direct"
@@ -135,6 +154,8 @@ export async function runOverhead(
       opts.onProgress?.(
         `overhead: latency=${latencyMs}ms ${label} — warmup ${warmup}, timed ${opts.iterations}`
       );
+      // Collect the previous cell's garbage before timing this one.
+      gcIfAvailable();
       const client = makeClient(latencyMs, cfg.candidates, cfg.strategy);
       const samples: Record<Op, number[]> = {
         create: [],
@@ -156,6 +177,7 @@ export async function runOverhead(
         concurrency,
         iterations: opts.iterations,
         latencyMs,
+        warmup,
         ops: {
           create: summarize(samples.create),
           destroy: summarize(samples.destroy),

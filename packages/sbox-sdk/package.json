@@ -261,7 +261,7 @@
     "prepack": "pnpm run build",
     "test:live": "vitest run -c vitest.live.config.ts",
     "gen:capabilities": "node scripts/gen-capabilities.mjs",
-    "bench": "tsx bench/index.ts",
+    "bench": "node --expose-gc --import tsx bench/index.ts",
     "bench:smoke": "vitest run -c vitest.bench.config.ts"
   },
   "devDependencies": {

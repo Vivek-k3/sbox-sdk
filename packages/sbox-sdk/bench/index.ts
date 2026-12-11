@@ -12,6 +12,8 @@
  *   --hang-ms N        provider-A hang before Timeout (default 50)
  *   --latency a,b,c    injected latencies (default 0,20,100)
  *   --concurrency N    concurrent iterations when latency > 0 (default 32)
+ *   --seed N           cell-order shuffle seed (default: random, printed in
+ *                      the report so a run's ordering can be reproduced)
  *   --out DIR          results directory (default bench/results)
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -32,6 +34,7 @@ export interface BenchCliOptions {
   hangMs: number;
   latencies: number[];
   concurrency: number;
+  seed?: number;
   outDir: string;
   write: boolean;
 }
@@ -75,6 +78,9 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
       case "--concurrency":
         o.concurrency = Number(next());
         break;
+      case "--seed":
+        o.seed = Number(next());
+        break;
       case "--out":
         o.outDir = String(next());
         break;
@@ -100,11 +106,13 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
 
 export async function runBench(o: BenchCliOptions): Promise<BenchResults> {
   const progress = (msg: string) => console.log(`[bench] ${msg}`);
+  const seed = o.seed ?? Math.floor(Math.random() * 2 ** 31);
   const overhead = await runOverhead({
     concurrency: o.concurrency,
     iterations: o.iterations,
     latencies: o.latencies,
     onProgress: progress,
+    seed,
     warmup: o.warmup ?? 100,
   });
   const failover = await runFailover({
@@ -120,6 +128,7 @@ export async function runBench(o: BenchCliOptions): Promise<BenchResults> {
       failoverIterations: o.failoverIterations,
       hangMs: o.hangMs,
       iterations: o.iterations,
+      seed,
       smoke: o.smoke,
       warmup: o.warmup ?? 100,
     },

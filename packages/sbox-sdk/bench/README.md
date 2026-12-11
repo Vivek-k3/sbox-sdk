@@ -13,11 +13,16 @@ pnpm bench -- --smoke      # tiny iteration counts, sanity check only
 pnpm bench:smoke           # CI-safe vitest smoke (not part of `pnpm test`)
 ```
 
+`pnpm bench` runs under `node --expose-gc` so a GC cycle runs between
+cells.
+
 Useful flags: `--iterations N` (default 1500), `--warmup N` (default 100,
 capped at 20 on injected-latency cells), `--latency a,b,c` (default `0,20,100`),
 `--concurrency N` (default 32 for latency > 0 cells; 0ms cells always run
 sequentially), `--fo-iterations N` (failover iterations, default 200),
-`--hang-ms N` (provider-A hang, default 50), `--out DIR`, `--no-write`.
+`--hang-ms N` (provider-A hang, default 50), `--seed N` (cell-order
+shuffle seed; default random, printed in the report), `--out DIR`,
+`--no-write`.
 
 ## What it measures
 
@@ -65,10 +70,16 @@ deliberately do _not_ fail over (`safe` + ambiguous error + no key).
   cells run iterations with `--concurrency` (default 32) so the wall time stays
   sane; under concurrency the event loop adds contention to both sides, so
   small/negative deltas are jitter — the delta is a fixed cost independent of
-  the injected latency.
+  the injected latency. Lead with p50: it is the stable signal at 20/100ms
+  latency under concurrency, where p95/p99 deltas are dominated by
+  timer/event-loop jitter and can go negative without meaning the router
+  got faster.
 - **Warmup**: 100 unmeasured lifecycle iterations per 0ms cell (20 on
-  injected-latency cells) to reach steady JIT state and seed `fastest`'s
-  latency stats before timing.
+  injected-latency cells; actual counts are reported per cell) to reach
+  steady JIT state and seed `fastest`'s latency stats before timing.
+- **Cell order is shuffled** within each latency group by `--seed` (the
+  `direct` baseline does not always run first), and a GC cycle runs
+  between cells when `global.gc` is available.
 - Iterations are per _op_ as well as per cell: each lifecycle iteration yields
   one sample per op, so 1500 iterations = 1500 samples per op per cell.
 - `pnpm bench` runs against `src/` (via tsx), not `dist/` — the router code

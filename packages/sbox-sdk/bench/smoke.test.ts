@@ -92,6 +92,7 @@ describe("bench smoke", () => {
         node: "v0",
         osRelease: "0",
         platform: "test",
+        seed: 1,
         sha: "abc1234",
         smoke: true,
         warmup: 2,
