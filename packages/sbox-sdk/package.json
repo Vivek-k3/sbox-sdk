@@ -260,7 +260,8 @@
     "test:watch": "vitest",
     "prepack": "pnpm run build",
     "test:live": "vitest run -c vitest.live.config.ts",
-    "gen:capabilities": "node scripts/gen-capabilities.mjs"
+    "gen:capabilities": "node scripts/gen-capabilities.mjs",
+    "gen:skill": "node scripts/gen-skill.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.69.0",

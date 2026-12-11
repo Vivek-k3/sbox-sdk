@@ -198,6 +198,25 @@ Cloud Services are not mapped because SDK 0.8.3 cannot bind them to a context.
 Network policies and whole-second idle/max-age limits apply at creation; live
 policy/timeout changes and secrets-vault lookups are unsupported.
 
+## Agent skill
+
+Teach Claude Code, Cursor or Codex how to use sbox-sdk. The skill covers
+choosing a provider and its env vars, create/exec/files/previews/destroy,
+`idempotencyKey` and failover with the router, agent tools with an approval
+policy, and what to do on `QuotaExceeded`, `NotSupported` and `Validation`.
+
+```bash
+npx sbox-sdk skill install                      # Claude Code: ~/.claude/skills/sbox
+npx sbox-sdk skill install --cursor --project   # .cursor/rules/sbox.mdc
+npx sbox-sdk skill install --codex --project    # a marked block in AGENTS.md
+```
+
+The command writes files only, makes no network request, and never overwrites
+without `--force`. Add `--project` to install into the current project, or copy
+the files yourself: see [the skills docs](https://www.sbox-sdk.dev/general/skills).
+The source is [`skills/sbox`](./skills/sbox); the Cursor and Codex versions are
+generated from it, and every code example in it is type-checked in CI.
+
 ## Routing and Sandbox Cloud
 
 - **`router()`** (`sbox-sdk/router`) is itself a provider: it picks among several
@@ -246,6 +265,7 @@ npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native run
 npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
 npx sbox list e2b                            # list live sandboxes
 npx sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
+npx sbox-sdk skill install --claude         # install the agent skill (offline)
 ```
 
 ## License
