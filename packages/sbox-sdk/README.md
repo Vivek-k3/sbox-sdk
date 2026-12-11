@@ -45,6 +45,11 @@ npm install @e2b/code-interpreter
 > pnpm and yarn are not affected. If you use the Cloudflare adapter, install
 > `@cloudflare/sandbox@0.12` (1.x is not supported yet); a bare
 > `npm install @cloudflare/sandbox` next to sbox-sdk picks 0.12 for you.
+>
+> Using the OpenAI adapter next to `@cloudflare/sandbox` (0.12.x)? npm resolves
+> `@openai/agents` to 0.3.x, which `sbox-sdk/openai` can't use (it needs >=0.12).
+> Pin `"@openai/agents": ">=0.12"` and run `npm install @openai/agents@latest --force`;
+> npm will flag Cloudflare's peer as invalid. pnpm needs no flag.
 
 ## Quickstart
 

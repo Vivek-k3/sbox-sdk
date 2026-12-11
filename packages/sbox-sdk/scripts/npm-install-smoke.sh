@@ -44,6 +44,28 @@ scenario openai '
   if (tools.length === 0) throw new Error("no tools");
 ' @openai/agents
 
+# @cloudflare/sandbox 0.12's peer caps @openai/agents at ^0.3.3, so a user on
+# both packages lands on 0.3.x, which rejects our strict schemas. The adapter
+# must surface its friendly upgrade error, not the SDK's raw rejection.
+scenario openai-old-agents '
+  const { createSandboxClient, SandboxError } = await import("sbox-sdk");
+  const { memory } = await import("sbox-sdk/memory");
+  const { toOpenAITools } = await import("sbox-sdk/openai");
+  const sandbox = await createSandboxClient({ provider: memory() }).create();
+  let caught;
+  try {
+    toOpenAITools(sandbox);
+  } catch (error) {
+    caught = error;
+  }
+  if (!(caught instanceof SandboxError) || caught.code !== "Validation") {
+    throw new Error(`expected SandboxError(Validation), got ${caught}`);
+  }
+  if (!caught.message.includes("@openai/agents >=0.12")) {
+    throw new Error(`missing upgrade hint: ${caught.message}`);
+  }
+' @openai/agents@0.3.9
+
 scenario cloudflare '
   await import("sbox-sdk/cloudflare");
   const { readFileSync } = await import("node:fs");
