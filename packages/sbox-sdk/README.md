@@ -187,6 +187,9 @@ const sandbox = await client.create();
 
 Adapters ship for the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic, and
 LangChain. See the [AI docs](https://www.sbox-sdk.dev/ai/overview).
+`sbox-sdk/ai-sdk` supports `ai` v5, v6, and v7 (`^5.0.0 || ^6.0.0 || ^7.0.0`);
+`ai@7` requires Node.js 22+ and ESM, and works with `toolApproval(sandbox)` for
+call-site approvals.
 
 Microsandbox is beta. `microsandbox()` selects local microVMs and
 `microsandboxCloud()` selects a retained cloud context. Both factories are also
