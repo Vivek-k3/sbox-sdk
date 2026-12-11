@@ -53,6 +53,7 @@ import type {
   SnapshotRef,
   TemplateRef,
 } from "../adapter/index.js";
+import { requireOptions } from "../internal/options.js";
 
 type NfModule = typeof import("@northflank/js-client");
 /** The typed Northflank API client (`new ApiClient(...)`). */
@@ -370,7 +371,11 @@ export const northflank = defineProvider<
   NorthflankCaps,
   NorthflankRaw,
   NorthflankOptions
->((opts) => {
+>((opts = {} as NorthflankOptions) => {
+  requireOptions("northflank", opts, {
+    token: "NORTHFLANK_API_TOKEN",
+    projectId: "NORTHFLANK_PROJECT_ID",
+  });
   const { projectId } = opts;
   const team = opts.teamId ? { teamId: opts.teamId } : {};
   const pollMs = opts.pollIntervalMs ?? 2000;

@@ -409,7 +409,7 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Modal sandboxes via the `modal` JS SDK. */
 export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
-  (opts) => {
+  (opts = {}) => {
     const appName = opts.appName ?? DEFAULT_APP;
     let client: ModalClient | null = null;
     let appP: Promise<App> | null = null;

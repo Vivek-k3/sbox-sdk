@@ -546,7 +546,7 @@ export const daytona = defineProvider<
   DaytonaCaps,
   DaytonaSandbox,
   DaytonaOptions
->((opts) => {
+>((opts = {}) => {
   let root: InstanceType<RootModule["Daytona"]> | null = null;
   let client: DaytonaV0Client | null = null;
   const getClient = async (): Promise<DaytonaV0Client> => {

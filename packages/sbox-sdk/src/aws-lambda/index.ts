@@ -426,7 +426,7 @@ export const awsLambda = defineProvider<
   AwsLambdaCaps,
   MicrovmRef,
   AwsLambdaOptions
->((opts) => {
+>((opts = {}) => {
   const port = opts.port ?? 8080;
   const hooksPort = opts.hooksPort ?? 9000;
   const runnerBase = opts.runnerBasePath ?? "";

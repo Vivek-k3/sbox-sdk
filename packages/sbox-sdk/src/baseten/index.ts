@@ -35,6 +35,7 @@ import type {
   TemplateRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { requireOptions } from "../internal/options.js";
 
 type Mod = typeof import("@basetenlabs/sandbox");
 export type BasetenRaw = BasetenSandbox;
@@ -396,7 +397,8 @@ function imageRef(raw: ImageInfo, cacheKey?: string): TemplateRef {
 }
 
 export const baseten = defineProvider<BasetenCaps, BasetenRaw, BasetenOptions>(
-  (opts) => {
+  (opts = {} as BasetenOptions) => {
+    requireOptions("baseten", opts, { apiKey: "BASETEN_API_KEY" });
     let mod: Promise<Mod> | undefined;
     const clients = new WeakMap<typeof fetch, Promise<SandboxClient>>();
     const client = (ctx: CallContext): Promise<SandboxClient> => {

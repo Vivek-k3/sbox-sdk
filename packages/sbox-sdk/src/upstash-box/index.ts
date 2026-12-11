@@ -62,6 +62,7 @@ import type {
   SnapshotRef,
   SshCredentials,
 } from "../adapter/index.js";
+import { requireOptions } from "../internal/options.js";
 
 export interface UpstashBoxOptions {
   /** Use TTL-bound EphemeralBox instances with reduced capabilities. */
@@ -990,8 +991,9 @@ export function upstashBox(
   opts: UpstashBoxOptions
 ): SandboxProvider<AnyCaps, AnyBox>;
 export function upstashBox(
-  opts: UpstashBoxOptions
+  opts: UpstashBoxOptions = {} as UpstashBoxOptions
 ): SandboxProvider<AnyCaps, AnyBox> {
+  requireOptions("upstashBox", opts, { apiKey: "UPSTASH_BOX_API_KEY" });
   {
     const conn: BoxConnectionOptions & { timeout?: number } = {
       apiKey: opts.apiKey,

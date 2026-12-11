@@ -33,12 +33,16 @@ export async function _typeChecks(): Promise<void> {
   expectTypeOf(e2bClient.templates).toEqualTypeOf<TemplatesAPI>();
   expectTypeOf(e2bClient.volumes).toEqualTypeOf<VolumesAPI>();
   // Options: everything optional (falls back to E2B_API_KEY / E2B_DOMAIN).
-  expectTypeOf(e2b).parameter(0).toEqualTypeOf<{
-    apiKey?: string;
-    domain?: string;
-    allowPublicTraffic?: boolean;
-    requestTimeoutMs?: number;
-  }>();
+  // The argument itself is optional too: `e2b()`.
+  expectTypeOf(e2b).parameter(0).toEqualTypeOf<
+    | {
+        apiKey?: string;
+        domain?: string;
+        allowPublicTraffic?: boolean;
+        requestTimeoutMs?: number;
+      }
+    | undefined
+  >();
 
   const memClient = createSandboxClient({ provider: memory() });
   const msb = await memClient.create();

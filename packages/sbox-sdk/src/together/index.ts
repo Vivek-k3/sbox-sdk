@@ -38,6 +38,7 @@ import type {
   TemplateRef,
   TemplateSpec,
 } from "../adapter/index.js";
+import { requireOptions } from "../internal/options.js";
 
 // --------------------------------------------------------------------------
 // SDK types (derived from the installed package, never hand-written)
@@ -613,7 +614,8 @@ export const together = defineProvider<
   TogetherCaps,
   TogetherRaw,
   TogetherOptions
->((opts) => {
+>((opts = {} as TogetherOptions) => {
+  requireOptions("together", opts, { apiKey: "TOGETHER_API_KEY" });
   let sdkPromise: Promise<TClient> | undefined;
   const getSdk = (): Promise<TClient> => {
     sdkPromise ??= import("together-sandbox").then(
