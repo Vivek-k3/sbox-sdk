@@ -207,6 +207,24 @@ policy/timeout changes and secrets-vault lookups are unsupported.
   provider keys and routing held server-side. The hosted gateway is not generally
   available yet; see [www.sbox-sdk.dev/cloud](https://www.sbox-sdk.dev/cloud).
 
+## Examples
+
+Runnable examples under [`examples/`](./examples). Each runs offline with no
+keys, has a vitest suite that runs it in CI, and switches to a real provider
+with one environment variable.
+
+| Example                                             | What it shows                                                                                    | Real provider                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| [`coding-agent`](./examples/coding-agent)           | A Vercel AI SDK agent that writes and runs code in a sandbox, with an approval policy            | `OPENAI_API_KEY=...` or `ANTHROPIC_API_KEY=...` |
+| [`failover`](./examples/failover)                   | `router()` with `failover: "safe"`: route events, `idempotencyKey`, what "safe" refuses to retry | `PRIMARY=e2b BACKUP=daytona`                    |
+| [`provider-swap`](./examples/provider-swap)         | One script on memory and Docker, with an identical result table                                  | `SBOX_PROVIDER=e2b`                             |
+| [`per-customer-caps`](./examples/per-customer-caps) | Per-end-customer spend caps and signed budget webhooks against a local gateway                   | `cloud()` with the hosted gateway               |
+
+```bash
+pnpm install && pnpm --filter sbox-sdk build
+cd examples/failover && pnpm start
+```
+
 ## Telemetry
 
 The SDK sends **anonymous usage events to PostHog by default**: SDK version,
@@ -254,6 +272,7 @@ This is a pnpm + Turborepo monorepo (Node >= 20):
 
 - `packages/sbox-sdk`: the SDK itself (core router, adapters, agent-tools, AI layer, CLI).
 - `packages/config`: shared `tsconfig.base.json`.
+- `examples/*`: runnable examples, each its own workspace package.
 - `apps/web`: the docs + marketing site ([www.sbox-sdk.dev](https://www.sbox-sdk.dev)).
 
 ## Development
