@@ -14,7 +14,7 @@
  * what the gateway can serve. Previews are provider URLs and are not proxied.
  */
 import type { CapabilityName } from "../internal/capabilities.js";
-import { SandboxError } from "../internal/errors.js";
+import { SandboxError, parseRetryAfter } from "../internal/errors.js";
 import { AsyncQueue } from "../internal/stream.js";
 import type {
   CallContext,
@@ -34,6 +34,7 @@ import {
   IDEMPOTENCY_HEADER,
   PROTOCOL_VERSION,
   REQUIRES_HEADER,
+  RETRY_AFTER_HEADER,
   RPC_METHODS,
   decode,
   encode,
@@ -169,10 +170,12 @@ export async function cloud<const Req extends CapabilityName = never>(
       } catch {
         // not a protocol error body
       }
+      const retryAfter = res.headers.get(RETRY_AFTER_HEADER);
       throw wire
-        ? fromWireError(wire)
+        ? fromWireError({ status: res.status, ...wire }, retryAfter)
         : new SandboxError("Provider", `gateway HTTP ${res.status}`, {
             provider: NAME,
+            retryAfterMs: parseRetryAfter(retryAfter),
             status: res.status,
           });
     }

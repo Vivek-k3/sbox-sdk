@@ -7,6 +7,7 @@ const SECTION_TITLES: Record<string, string> = {
   adapters: "Adapters",
   ai: "AI agent tools",
   api: "API reference",
+  cloud: "Sandbox Cloud",
   compare: "Comparisons",
   general: "General",
   guides: "Guides",
@@ -20,6 +21,7 @@ const SECTION_ORDER = [
   "plugins",
   "ai",
   "api",
+  "cloud",
 ];
 
 export const GET = () => {

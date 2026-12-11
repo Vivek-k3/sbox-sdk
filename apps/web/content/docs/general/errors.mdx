@@ -9,14 +9,16 @@ Providers never leak their native SDK errors past the adapter boundary. Everythi
 
 The base class. Key fields:
 
-| Field       | Type               | Meaning                                 |
-| ----------- | ------------------ | --------------------------------------- |
-| `code`      | `SandboxErrorCode` | The normalized category (see below)     |
-| `provider`  | `string?`          | Which adapter raised it                 |
-| `status`    | `number?`          | Underlying HTTP status, if any          |
-| `retryable` | `boolean`          | Whether a retry could plausibly succeed |
-| `timedOut`  | `boolean`          | True for timeout/abort                  |
-| `aborted`   | `boolean`          | True when an `AbortSignal` fired        |
+| Field          | Type               | Meaning                                                      |
+| -------------- | ------------------ | ------------------------------------------------------------ |
+| `code`         | `SandboxErrorCode` | The normalized category (see below)                          |
+| `provider`     | `string?`          | Which adapter raised it                                      |
+| `status`       | `number?`          | Underlying HTTP status, if any                               |
+| `retryable`    | `boolean`          | Whether a retry could plausibly succeed                      |
+| `timedOut`     | `boolean`          | True for timeout/abort                                       |
+| `aborted`      | `boolean`          | True when an `AbortSignal` fired                             |
+| `reason`       | `string?`          | Finer-grained cause within `code`, when the source gives one |
+| `retryAfterMs` | `number?`          | How long the server asked you to wait (`Retry-After`), in ms |
 
 The original error is preserved on `cause`. Use the static `SandboxError.wrap(err, provider?)` to coerce any thrown value into a `SandboxError` (pass-through if it already is one).
 
@@ -38,6 +40,33 @@ type SandboxErrorCode =
 
 `Timeout`, `QuotaExceeded`, and `Provider` are **retryable by default**.
 
+## Budget refusals and rate limits
+
+[Sandbox Cloud](/cloud/budgets) uses `QuotaExceeded` for two different things, and sets `reason` so you can tell them apart:
+
+| `reason`       | Meaning                                        | `retryable` | `retryAfterMs`     |
+| -------------- | ---------------------------------------------- | ----------- | ------------------ |
+| `"budget"`     | A spend cap is reached; the create was refused | `false`     | not set            |
+| `"rate_limit"` | Too many requests for the API key              | `true`      | from `Retry-After` |
+
+```ts
+import { SandboxError } from "sbox-sdk";
+
+try {
+  await client.create();
+} catch (e) {
+  if (e instanceof SandboxError) {
+    if (e.code === "QuotaExceeded" && e.reason === "budget") {
+      // Raise the cap or wait for next month; retrying will not help.
+    } else if (e.code === "QuotaExceeded" && e.reason === "rate_limit") {
+      // Back off for e.retryAfterMs, then try again.
+    }
+  }
+}
+```
+
+`reason` is a plain string and new values may appear, so match the ones you handle and treat anything else like a `QuotaExceeded` without a reason. Errors from providers you call directly usually have no `reason`. `isBudgetError(e)` is a shorthand for the budget check.
+
 ## Specialized classes
 
 | Class                     | When                                                                                  |
@@ -55,7 +84,7 @@ type SandboxErrorCode =
 ## Helpers
 
 ```ts
-import { isRetryableError, isRetryableStatus } from "sbox-sdk";
+import { isBudgetError, isRetryableError, isRetryableStatus } from "sbox-sdk";
 
 try {
   await sandbox.commands.run("...");
@@ -66,6 +95,7 @@ try {
 }
 
 isRetryableStatus(429); // true (408 / 409 / 425 / 429 / >= 500)
+isBudgetError(err); // true for QuotaExceeded with reason "budget"
 ```
 
 See [Retries & fallback](/retries) for how the client uses `retryable` to drive automatic retry and provider fallback.

@@ -24,6 +24,7 @@ export {
   NotSupportedError,
   ProviderNotFoundError,
   AllProvidersFailedError,
+  isBudgetError,
   isRetryableError,
   isRetryableStatus,
 } from "./internal/errors.js";
