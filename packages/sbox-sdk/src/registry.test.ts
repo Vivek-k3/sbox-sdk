@@ -52,7 +52,7 @@ describe("provider factories with no options", () => {
 
       let provider: unknown;
       try {
-        provider = (factory as () => unknown)();
+        provider = factory!();
       } catch (error) {
         expect(error).not.toBeInstanceOf(TypeError);
         expect(error).toBeInstanceOf(SandboxError);
@@ -64,11 +64,62 @@ describe("provider factories with no options", () => {
     });
   }
 
+  // cloudflare's `binding` is required in its types; this is the untyped call.
   it("cloudflare() explains that a binding is required", async () => {
     const { cloudflare } = (await load("cloudflare")) as {
       cloudflare: unknown;
     };
     expect(() => (cloudflare as () => unknown)()).toThrowError(SandboxError);
     expect(() => (cloudflare as () => unknown)()).toThrowError(/binding/i);
+  });
+});
+
+/**
+ * Adapter directories that export a capability map but are deliberately not
+ * in the CLI registry: `memory` is the zero-config in-process default and
+ * `cloud` is the hosted gateway, neither is a provider you verify with keys.
+ */
+const NOT_REGISTERED = new Set(["memory", "cloud"]);
+
+describe("registry completeness", () => {
+  const ids = Object.keys(modules)
+    .map((path) => /^\.\/([^/]+)\/index\.ts$/.exec(path)?.[1])
+    .filter((id): id is string => id !== undefined);
+
+  it("lists every adapter that exports a *_CAPS map", async () => {
+    const missing: string[] = [];
+    for (const id of ids) {
+      if (NOT_REGISTERED.has(id)) {
+        continue;
+      }
+      const mod = await load(id);
+      const exportsCaps = Object.keys(mod).some((k) =>
+        /^[A-Z0-9_]+_CAPS$/.test(k)
+      );
+      if (exportsCaps && !(id in PROVIDERS)) {
+        missing.push(id);
+      }
+    }
+    expect(missing, "add these to PROVIDERS in registry.ts").toEqual([]);
+  });
+
+  it("every registered caps/factory name is a real export", async () => {
+    for (const [id, meta] of Object.entries(PROVIDERS)) {
+      const mod = await load(id);
+      expect(mod[meta.caps], `${id} should export ${meta.caps}`).toBeTypeOf(
+        "object"
+      );
+      expect(
+        mod[meta.factory],
+        `${id} should export ${meta.factory}`
+      ).toBeTypeOf("function");
+    }
+  });
+
+  it("exclusions are real directories and stay out of PROVIDERS", () => {
+    for (const id of NOT_REGISTERED) {
+      expect(ids).toContain(id);
+      expect(PROVIDERS).not.toHaveProperty(id);
+    }
   });
 });

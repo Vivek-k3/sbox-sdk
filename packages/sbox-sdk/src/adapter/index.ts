@@ -7,11 +7,21 @@
 import type { CapabilityMap } from "../internal/capabilities.js";
 import type { SandboxProvider } from "../internal/types.js";
 
+/**
+ * A provider factory: the options argument is optional when every option is
+ * (`daytona()`), required otherwise.
+ */
+export type ProviderFactoryOf<Caps extends CapabilityMap, Raw, Opts> =
+  // An empty object fits `Opts` exactly when every option is optional.
+  Record<never, never> extends Opts
+    ? (opts?: Opts) => SandboxProvider<Caps, Raw>
+    : (opts: Opts) => SandboxProvider<Caps, Raw>;
+
 /** Typed-identity wrapper so a provider factory infers its Caps/Raw/Opts. */
 export function defineProvider<Caps extends CapabilityMap, Raw, Opts>(
   factory: (opts: Opts) => SandboxProvider<Caps, Raw>
-): (opts: Opts) => SandboxProvider<Caps, Raw> {
-  return factory;
+): ProviderFactoryOf<Caps, Raw, Opts> {
+  return factory as ProviderFactoryOf<Caps, Raw, Opts>;
 }
 
 // ---- contract + result/option types ----
