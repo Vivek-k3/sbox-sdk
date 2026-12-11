@@ -3,14 +3,12 @@
 import { useInView } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-import { DOT_FIELD, Readout } from "./readout";
-import type { Line } from "./readout";
-import { Sign } from "./sign";
-import { Band, Body, Btn, Command, DOTO, Label, Title, useReduced } from "./ui";
+import { DOT_FIELD } from "./readout";
+import { DOTO, Label, useReduced } from "./ui";
 
 /*
- * The homepage leads with sbox cloud's per-customer spend tracking and caps.
- * The open-source SDK keeps its own section further down (see ./sdk).
+ * sbox cloud on the homepage: the access link and a sample per-customer spend
+ * board, the visual for the cloud section (see ./sdk).
  */
 
 const PLATFORM = "https://platform.sbox-sdk.dev";
@@ -18,7 +16,7 @@ const PLATFORM = "https://platform.sbox-sdk.dev";
 /** Access is invite-only: the sign-in page is the waitlist. */
 export const REQUEST_ACCESS = `${PLATFORM}/sign-in`;
 
-/* ── hero: a per-customer spend board ─────────────────────────────────── */
+/* ── a per-customer spend board ───────────────────────────────────────── */
 
 const BUDGET = 25;
 
@@ -59,7 +57,7 @@ const Meter = ({ pct, tone }: { pct: number; tone: string }) => (
   </div>
 );
 
-const SpendBoard = () => {
+export const SpendBoard = () => {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { amount: 0.3 });
   const reduce = useReduced();
@@ -127,218 +125,3 @@ const SpendBoard = () => {
     </div>
   );
 };
-
-export const SpendHero = () => (
-  <Band className="border-t-0">
-    <div className="grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <div className="flex flex-col justify-center border-[#1c1c20] px-6 pt-16 pb-12 lg:border-r lg:px-12 lg:py-24">
-        <Title as="h1" lines={["Sandbox spend,", "per customer."]} />
-        <Body className="mt-7 text-[17px]">
-          Your agents start sandboxes for your customers. Tag each create with a
-          customer ID. See estimated spend per customer, and refuse new
-          sandboxes when one hits its budget.
-        </Body>
-        <div className="mt-9 flex flex-wrap gap-3">
-          <Btn href={REQUEST_ACCESS} primary>
-            Request access
-          </Btn>
-          <Btn href="#how">How it works</Btn>
-        </div>
-        <p className="mt-5 text-[13.5px] text-[#8a8a94]">
-          Invite-only for now. Per-customer caps and signed webhooks are on Pro,
-          $29 a month. Sandboxes run in your own provider accounts.
-        </p>
-      </div>
-      <div className="border-t border-[#1c1c20] lg:border-t-0">
-        <SpendBoard />
-      </div>
-    </div>
-    <div className="grid grid-cols-3 border-t border-[#1c1c20]">
-      {(
-        [
-          ["Free", "plan to start"],
-          ["$29", "Pro, per workspace, per month"],
-          ["BYOK", "providers bill you directly"],
-        ] as const
-      ).map(([big, small], i) => (
-        <div
-          className={`px-6 py-7 lg:px-12 ${i ? "border-l border-[#1c1c20]" : ""}`}
-          key={small}
-        >
-          <p
-            className={`${DOTO} text-[clamp(28px,3.4vw,46px)] leading-none font-[800] text-[#ededef]`}
-          >
-            {big}
-          </p>
-          <Label className="mt-3 block">{small}</Label>
-        </div>
-      ))}
-    </div>
-  </Band>
-);
-
-/* ── how it works ─────────────────────────────────────────────────────── */
-
-const STEPS: { title: string; body: string; lines: Line[] }[] = [
-  {
-    body: "Pass your customer's ID to the cloud client. Every sandbox it creates carries that tag.",
-    lines: [
-      ["customerId: org_acme", "cmd"],
-      ["sbox-customer header", "dim"],
-    ],
-    title: "Tag each create",
-  },
-  {
-    body: "The dashboard lists each customer with running sandboxes and estimated spend this month.",
-    lines: [
-      ["org_acme   $12.40", "ok"],
-      ["org_nova    $8.30", "ok"],
-      ["estimated", "dim"],
-    ],
-    title: "See spend per customer",
-  },
-  {
-    body: "Set a monthly budget per customer (Pro). Email alerts at 80% and 100%; signed webhooks on Pro. Past it, new creates fail.",
-    lines: [
-      ["80%  webhook sent", "warn"],
-      ["100% QuotaExceeded", "fault"],
-    ],
-    title: "Cap and alert",
-  },
-];
-
-export const How = () => (
-  <Band id="how">
-    <div className="px-6 py-10 lg:px-12 lg:py-12">
-      <Title lines={["Three steps."]} />
-    </div>
-    <div className="grid border-t border-[#1c1c20] md:grid-cols-3">
-      {STEPS.map((s, i) => (
-        <div
-          className={
-            i ? "border-t border-[#1c1c20] md:border-t-0 md:border-l" : ""
-          }
-          key={s.title}
-        >
-          <Readout className="h-[190px]" lines={s.lines} size="text-[19px]" />
-          <div className="border-t border-[#1c1c20] px-6 py-7 lg:px-8">
-            <h3 className="text-[17px] font-medium tracking-[-0.01em]">
-              {s.title}
-            </h3>
-            <p className="mt-2 text-[14.5px] leading-[1.6] text-[#868691]">
-              {s.body}
-            </p>
-          </div>
-        </div>
-      ))}
-    </div>
-  </Band>
-);
-
-/* ── the code ─────────────────────────────────────────────────────────── */
-
-const CODE: [string, boolean][] = [
-  ['import { createSandboxClient, SandboxError } from "sbox-sdk";', false],
-  ['import { cloud } from "sbox-sdk/cloud";', false],
-  ["", false],
-  ["const client = createSandboxClient({", false],
-  ["  provider: await cloud({ customerId: org.id }),", true],
-  ["});", false],
-  ["", false],
-  ["try {", false],
-  ["  const sandbox = await client.create();", false],
-  ["} catch (err) {", false],
-  [
-    '  if (err instanceof SandboxError && err.code === "QuotaExceeded") {',
-    true,
-  ],
-  ["    // this customer is over budget: tell them, don't retry", false],
-  ["  }", false],
-  ["}", false],
-];
-
-export const Tag = () => (
-  <Band id="code">
-    <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div className="border-[#1c1c20] px-6 py-14 lg:border-r lg:px-12 lg:py-20">
-        <Title lines={["One field", "per customer."]} />
-        <Body className="mt-6">
-          Create one cloud client per customer. A create past that
-          customer&apos;s budget throws QuotaExceeded. Other customers keep
-          working.
-        </Body>
-      </div>
-      <pre className="flex items-center overflow-x-auto border-t border-[#1c1c20] px-6 py-10 font-mono text-[12px] leading-[1.9] sm:text-[13px] lg:border-t-0 lg:px-10 lg:py-16">
-        <code className="block w-max min-w-full">
-          {CODE.map(([line, hot], i) => (
-            <div
-              className={
-                hot
-                  ? "-mx-3 border-l-2 border-[#3d66f5] bg-[#3d66f5]/[0.07] px-3 text-[#ededef]"
-                  : "text-[#8a8a94]"
-              }
-              // biome-ignore lint/suspicious/noArrayIndexKey: fixed snippet
-              key={i}
-            >
-              {line || " "}
-            </div>
-          ))}
-        </code>
-      </pre>
-    </div>
-  </Band>
-);
-
-/* ── what a budget does, exactly ──────────────────────────────────────── */
-
-const FACTS = [
-  ["checked", "When a sandbox is created"],
-  ["spend", "Estimated from run time and hourly rates"],
-  ["freshness", "Can lag up to about 60 seconds"],
-  ["running sandboxes", "Keep running and keep accruing"],
-  ["budgets", "Customer, API key, project or workspace"],
-  ["alerts", "Email; signed webhook on Pro"],
-  ["free", "Spend per customer; key, project and workspace caps"],
-  ["pro, $29 a month", "Per-customer caps and signed webhooks"],
-] as const;
-
-export const Limits = () => (
-  <Band id="limits">
-    <div className="grid gap-6 px-6 py-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-end lg:px-12 lg:py-16">
-      <Title lines={["A budget stops", "new work."]} />
-      <Body className="lg:justify-self-end">
-        A budget is a check on estimated spend when a sandbox is created. It
-        does not stop sandboxes that are already running. Use it to stop
-        starting new work, not as an invoice.
-      </Body>
-    </div>
-    <dl className="grid border-t border-[#1c1c20] lg:grid-cols-2">
-      {FACTS.map(([k, v], i) => (
-        <div
-          className={`flex items-baseline justify-between gap-6 border-b border-[#1c1c20] px-6 py-5 lg:px-12 ${i % 2 ? "lg:border-l" : ""}`}
-          key={k}
-        >
-          <dt className="shrink-0">
-            <Label className="whitespace-nowrap">{k}</Label>
-          </dt>
-          <dd className="text-right text-[15px] text-[#d4d4da]">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  </Band>
-);
-
-/* ── closing call to action ───────────────────────────────────────────── */
-
-export const HomeCta = () => (
-  <Band>
-    <Sign msg="request access" />
-    <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[#1c1c20] px-6 py-10">
-      <Btn href={REQUEST_ACCESS} primary>
-        Request access
-      </Btn>
-      <Command cmd="npm i sbox-sdk" />
-      <Btn href="/general/overview">Read the docs</Btn>
-    </div>
-  </Band>
-);

@@ -33,7 +33,7 @@ const dataMono = Martian_Mono({
 });
 
 const description =
-  "Track and cap sandbox spend for each of your customers. Tag each create with a customer ID, see estimated spend per customer, and refuse new sandboxes past a budget. Built on sbox-sdk, the open-source TypeScript sandbox SDK.";
+  "One TypeScript API for every sandbox provider. Swap providers in one line; route and fail over between them. Open source, MIT licensed.";
 
 export const metadata: Metadata = {
   applicationName: SITE_NAME,
@@ -46,7 +46,7 @@ export const metadata: Metadata = {
     description,
     images: [
       {
-        alt: "Sandbox SDK: sandbox spend per customer",
+        alt: "Sandbox SDK: one API, every sandbox",
         height: 630,
         url: "/og/home.png",
         width: 1200,
@@ -58,7 +58,7 @@ export const metadata: Metadata = {
   },
   robots: { follow: true, index: true },
   title: {
-    default: "Sandbox SDK: track and cap sandbox spend per customer",
+    default: "Sandbox SDK: one TypeScript API for every sandbox provider",
     template: `%s | ${SITE_NAME}`,
   },
   twitter: {

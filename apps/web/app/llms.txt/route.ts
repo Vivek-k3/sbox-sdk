@@ -33,11 +33,9 @@ export const GET = () => {
   const body = [
     "# Sandbox SDK (sbox)",
     "",
-    "> Track and cap sandbox spend for each of your end-customers. Coding agents, app builders and data agents start sandboxes in your own provider accounts on behalf of paying customers. With sbox Cloud you tag each create with your customer ID (`cloud({ customerId })`, sent as the `sbox-customer` header), see estimated spend per customer, refuse new creates when a customer hits a budget (`QuotaExceeded`), and get email and signed webhook alerts at 80% and 100%.",
+    "> One TypeScript API for every sandbox provider. Swap providers in one line; route and fail over between them. `sbox-sdk` (MIT) puts every provider behind one `Sandbox` / `SandboxClient` interface, and every adapter passes a shared conformance suite. `router()` picks a provider by capability, cost or a custom strategy, and fails over only when a retry is safe (the error proves no sandbox was created, or the caller passed an idempotency key). Typed tool sets cover the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic and LangChain, with an approval policy.",
     "",
-    "Budgets are checks against estimated spend (run time times hourly rates) when a sandbox is created. Sandboxes that are already running keep running and keep accruing, and estimates can lag by up to about 60 seconds. sbox Cloud is invite-only for now; there is a Free plan, and Pro is $29 a month per workspace (per-customer caps and signed webhooks are on Pro).",
-    "",
-    "The open-source SDK, `sbox-sdk` (MIT), is the free way in: one TypeScript API across sandbox providers, with routing and failover between them, typed capability gating, one error taxonomy and tools for AI agent frameworks. Bring your own provider keys; each provider bills you directly. The docs below cover the SDK.",
+    "sbox Cloud is the hosted gateway: one sbox API key, provider keys encrypted server-side, routing and failover on the server, and usage and spend controls per workspace, project, key and end-customer (`cloud({ customerId })`). It is invite-only for now; there is a Free plan, and Pro is $29 a month per workspace (per-customer caps and signed webhooks are on Pro). Bring your own provider keys; each provider bills you directly. The docs below cover the SDK.",
     "",
     ...sections.flatMap((section) => [
       `## ${SECTION_TITLES[section] ?? section}`,

@@ -1,34 +1,25 @@
 # sbox-sdk ![status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
-**Track and cap sandbox spend for each of your customers.** If your coding
-agents, app builders or data agents start sandboxes for paying customers, tag
-each create with your customer ID. [sbox Cloud](https://www.sbox-sdk.dev/cloud)
-shows estimated spend per customer, refuses new creates when a customer hits a
-budget, and alerts you by email and, on Pro, signed webhook. Sandboxes run in
-your own provider accounts.
+**One TypeScript API for every sandbox provider.** Swap providers in one line;
+route and fail over between them.
 
-```ts
-import { createSandboxClient } from "sbox-sdk";
-import { cloud } from "sbox-sdk/cloud";
+- **Portable.** Every provider in the [table below](#providers) behind one
+  `Sandbox` / `SandboxClient` interface. Every adapter passes a shared
+  conformance suite. No lock-in.
+- **Reliable.** [`router()`](#routing-and-sandbox-cloud) picks a provider by
+  capability, cost or your own strategy. It fails over only when a retry is
+  safe: the error proves no sandbox was created, or you passed an
+  idempotency key.
+- **Agent-ready.** Typed [tool sets](#ai-agent-tools) for the Vercel AI SDK,
+  Mastra, OpenAI Agents, Anthropic and LangChain, with an approval policy. An
+  MCP server for Claude Code, Cursor and Codex is coming.
+- **Production.** [sbox Cloud](https://www.sbox-sdk.dev/cloud) gives your code
+  one key. Provider keys are encrypted server-side, routing and failover run on
+  the server, and usage and spend controls work per workspace, project, key and
+  end-customer. Invite-only for now:
+  [request access](https://platform.sbox-sdk.dev/sign-in).
 
-const client = createSandboxClient({
-  provider: await cloud({ customerId: org.id }), // SBOX_API_KEY from env
-});
-// Past this customer's budget, create() throws SandboxError "QuotaExceeded".
-const sandbox = await client.create();
-```
-
-Budgets are checks against **estimated** spend when a sandbox is created.
-Sandboxes that are already running keep running and keep accruing, and
-estimates can lag by up to about 60 seconds. sbox Cloud is invite-only for now:
-[request access](https://platform.sbox-sdk.dev/sign-in). Free plan to start;
-Pro is $29 a month per workspace and adds per-customer caps and signed webhooks.
-
-**This package is the free, open-source SDK underneath.** One TypeScript API
-across sandbox providers, with [routing and failover](#routing-and-sandbox-cloud)
-between them. Write your code against a stable `Sandbox` / `SandboxClient`
-interface; swap the adapter import to change provider. Bring your own
-provider keys; each provider bills you directly.
+Bring your own provider keys; each provider bills you directly.
 
 > Status: **alpha** (`0.x`). Adapters for every provider in the
 > [table below](#providers), plus a built-in in-memory provider. Every adapter
