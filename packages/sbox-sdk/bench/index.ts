@@ -53,6 +53,16 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => argv[++i];
+    const intArg = (min: number) => {
+      const raw = next();
+      const n = Number(raw);
+      if (raw === undefined || !Number.isInteger(n) || n < min) {
+        throw new Error(
+          `${arg} expects an integer >= ${min}, got ${raw ?? "(missing)"}`
+        );
+      }
+      return n;
+    };
     if (arg === "--") {
       continue;
     }
@@ -61,25 +71,35 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
         o.smoke = true;
         break;
       case "--iterations":
-        o.iterations = Number(next());
+        o.iterations = intArg(1);
         break;
       case "--warmup":
-        o.warmup = Number(next());
+        o.warmup = intArg(0);
         break;
       case "--fo-iterations":
-        o.failoverIterations = Number(next());
+        o.failoverIterations = intArg(1);
         break;
       case "--hang-ms":
-        o.hangMs = Number(next());
+        o.hangMs = intArg(0);
         break;
-      case "--latency":
-        o.latencies = String(next()).split(",").map(Number);
+      case "--latency": {
+        const raw = next();
+        const latencies = String(raw).split(",").map(Number);
+        if (
+          raw === undefined ||
+          raw === "" ||
+          latencies.some((l) => !Number.isFinite(l) || l < 0)
+        ) {
+          throw new Error(`--latency expects numbers >= 0, got ${raw}`);
+        }
+        o.latencies = latencies;
         break;
+      }
       case "--concurrency":
-        o.concurrency = Number(next());
+        o.concurrency = intArg(1);
         break;
       case "--seed":
-        o.seed = Number(next());
+        o.seed = intArg(0);
         break;
       case "--out":
         o.outDir = String(next());
@@ -153,8 +173,12 @@ async function main(): Promise<void> {
   console.log(md);
 }
 
+// import.meta.filename needs Node 20.11+; engines allow 20.10, so go
+// through fileURLToPath for the entry-point comparison.
 const isMain =
-  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
+  process.argv[1] &&
+  // oxlint-disable-next-line unicorn/prefer-import-meta-properties -- import.meta.filename needs Node 20.11+; engines allow 20.10
+  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 if (isMain) {
   await main();
 }

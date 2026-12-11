@@ -86,8 +86,8 @@ function overheadTable(cells: OverheadCell[], latencyMs: number): string[] {
 
 function failoverTable(cells: FailoverCell[]): string[] {
   const lines: string[] = [
-    "| failure | failover | idempotencyKey | fails over to B | p50 create | outcome |",
-    "| --- | --- | --- | --- | --- | --- |",
+    "| failure | failover | idempotencyKey | fails over to B | p50 create | p50 error | outcome |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const c of cells) {
     const rate = Number.isFinite(c.failoverRate)
@@ -97,7 +97,7 @@ function failoverTable(cells: FailoverCell[]): string[] {
       .map(([k, v]) => `${k}×${v}`)
       .join(", ");
     lines.push(
-      `| ${c.failure} | ${c.failover} | ${c.idempotencyKey ? "yes" : "no"} | ${rate} | ${fmtMs(c.successMs.n ? c.successMs.p50 : c.failureMs.p50)} | ${outcome} |`
+      `| ${c.failure} | ${c.failover} | ${c.idempotencyKey ? "yes" : "no"} | ${rate} | ${c.successMs.n ? fmtMs(c.successMs.p50) : "—"} | ${c.failureMs.n ? fmtMs(c.failureMs.p50) : "—"} | ${outcome} |`
     );
   }
   return lines;

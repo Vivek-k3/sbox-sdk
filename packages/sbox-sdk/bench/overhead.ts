@@ -168,7 +168,18 @@ export async function runOverhead(
       // Unmeasured warmup of the full op path: JIT warm-up plus seeded
       // `fastest` latency stats. Capped on injected-latency cells where each
       // warmup iteration costs real wall time.
-      await runIterations(warmup, concurrency, () => iteration(client));
+      // `fastest` ranks unmeasured routes first, so under concurrency the
+      // whole warmup would pile onto one unmeasured route and leave the rest
+      // unmeasured into the timed phase. Measure each route once
+      // sequentially before warming up concurrently.
+      const seedIters =
+        cfg.strategy === "fastest" && concurrency > 1
+          ? Math.min(warmup, cfg.candidates)
+          : 0;
+      await runIterations(seedIters, 1, () => iteration(client));
+      await runIterations(warmup - seedIters, concurrency, () =>
+        iteration(client)
+      );
       await runIterations(opts.iterations, concurrency, () =>
         iteration(client, samples)
       );
