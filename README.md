@@ -213,12 +213,11 @@ Runnable examples under [`examples/`](./examples). Each runs offline with no
 keys, has a vitest suite that runs it in CI, and switches to a real provider
 with one environment variable.
 
-| Example                                             | What it shows                                                                                    | Real provider                                   |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| [`coding-agent`](./examples/coding-agent)           | A Vercel AI SDK agent that writes and runs code in a sandbox, with an approval policy            | `OPENAI_API_KEY=...` or `ANTHROPIC_API_KEY=...` |
-| [`failover`](./examples/failover)                   | `router()` with `failover: "safe"`: route events, `idempotencyKey`, what "safe" refuses to retry | `PRIMARY=e2b BACKUP=daytona`                    |
-| [`provider-swap`](./examples/provider-swap)         | One script on memory and Docker, with an identical result table                                  | `SBOX_PROVIDER=e2b`                             |
-| [`per-customer-caps`](./examples/per-customer-caps) | Per-end-customer spend caps and signed budget webhooks against a local gateway                   | `cloud()` with the hosted gateway               |
+| Example                                     | What it shows                                                                                    | Real provider                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| [`coding-agent`](./examples/coding-agent)   | A Vercel AI SDK agent that writes and runs code in a sandbox, with an approval policy            | `OPENAI_API_KEY=...` or `ANTHROPIC_API_KEY=...` |
+| [`failover`](./examples/failover)           | `router()` with `failover: "safe"`: route events, `idempotencyKey`, what "safe" refuses to retry | `PRIMARY=e2b BACKUP=daytona`                    |
+| [`provider-swap`](./examples/provider-swap) | One script on memory and Docker, with an identical result table                                  | `SBOX_PROVIDER=e2b`                             |
 
 ```bash
 pnpm install && pnpm --filter sbox-sdk build

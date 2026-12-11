@@ -88,7 +88,7 @@ serves 2 and 4. The outages in 2 to 4 are still simulated with `failing()`.
 In your own code the swap is the candidate list:
 
 ```ts
-router({ candidates: [e2b(), daytona()], failover: "safe" });
+router({ candidates: [e2b(), daytona({})], failover: "safe" });
 ```
 
 ## Files

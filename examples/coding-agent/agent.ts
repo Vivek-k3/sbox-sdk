@@ -4,8 +4,7 @@
  * produced, then tries to delete its work dir. An approval policy stops that
  * last step: in a terminal it asks you, otherwise it says no.
  *
- * Offline by default: a scripted model (`MockLanguageModelV2` from `ai/test`)
- * plays the agent and the sandbox is `memory()`. Set `OPENAI_API_KEY` or
+ * Offline by default: a scripted model (`./scripted-model.ts`) plays the agent and the sandbox is `memory()`. Set `OPENAI_API_KEY` or
  * `ANTHROPIC_API_KEY` for a real model, and `SBOX_PROVIDER=docker` (or
  * `e2b`, `daytona`, ...) for a real sandbox.
  */
