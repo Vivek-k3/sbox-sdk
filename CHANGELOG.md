@@ -14,6 +14,10 @@ minor versions may contain breaking changes.
 - Added CONTRIBUTING, SECURITY, a code of conduct, issue and PR templates.
 - Fixed tail-streamed `kill()` (by run id, on the handle, and after `spawn()`) being silently dropped when it arrived before the in-sandbox wrapper had recorded its pid; it now waits for the wrapper to boot, then signals it.
 - Runloop and CodeSandbox deprecation notices now say the adapters "will be removed in a future minor release" instead of naming 0.2.0.
+- Runloop deprecation re-verified against Runloop's own docs banner and DNS (`api.runloop.ai` no longer resolves). The docs page now links Runloop's transition guides, and the docs overview no longer lists Runloop as a supported provider.
+- Vercel: the `python3.13` template now maps to the `vercel/sandbox/python:al-3.13.1` image instead of the `runtime` option that `@vercel/sandbox` 5 removed, so it works on SDK 4 and 5. Not yet verified against live Vercel.
+- Baseten: the `@basetenlabs/sandbox` peer range now includes 0.6.x.
+- The offline adapter tests now run against the latest `@vercel/sandbox` (5.x), `modal` (0.12), `@daytona/sdk` (2.12), `@basetenlabs/sandbox` (0.6), `@superserve/sdk` (0.14), `e2b` (2.67), `@upstash/box`, `@northflank/js-client`, `freestyle`, `@blaxel/core` and `microsandbox` (0.8.5).
 
 ## 0.2.4 (2026-12-05)
 

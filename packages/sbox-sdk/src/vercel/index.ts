@@ -144,6 +144,9 @@ const LEGACY_RUNTIME_IMAGES: Readonly<Record<string, string>> = {
   node22: "vercel/sandbox/node:22",
   node24: "vercel/sandbox/node:24",
   node26: "vercel/sandbox/node:26",
+  // `@vercel/sandbox` 5 removed the `runtime` option. Its release notes map
+  // `python3.13` to this Amazon Linux image (the only one that pins 3.13).
+  "python3.13": "vercel/sandbox/python:al-3.13.1",
 };
 
 let cached: VercelModule | null = null;
@@ -448,10 +451,6 @@ export function toCreateParams(
   }
   if (spec.template) {
     const legacy = LEGACY_RUNTIME_IMAGES[spec.template];
-    if (spec.template === "python3.13") {
-      // No managed image pins 3.13; keep the deprecated runtime selector.
-      return { ...base, runtime: "python3.13" };
-    }
     return { ...base, image: legacy ?? spec.template };
   }
   return base;

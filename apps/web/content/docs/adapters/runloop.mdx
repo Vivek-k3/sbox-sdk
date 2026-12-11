@@ -16,6 +16,13 @@ description: "Deprecated: a sandbox per Runloop devbox, via @runloop/api-client.
   Calling `runloop()` logs a one-time deprecation warning. Move your workloads
   to another [adapter](/adapters). Your code shouldn't need changes beyond the
   import and the factory call.
+
+On 2026-12-12, `api.runloop.ai` (the SDK's default API host) no longer
+resolved in DNS, so requests fail with a connection error. Runloop's own
+[transition guides](https://docs.runloop.ai/docs/transitions/overview) point
+to [Tensorlake](/adapters/tensorlake), [Modal](/adapters/modal) and
+[Freestyle](/adapters/freestyle), which all have sbox adapters.
+
 </Callout>
 
 ## Installation

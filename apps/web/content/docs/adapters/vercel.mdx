@@ -72,7 +72,7 @@ const ws = await client.getOrCreate({ name: "workspace-42" });
 
 Vercel has **no programmatic build API**. Images come from `docker build` and a push to the [Vercel Container Registry](https://vercel.com/docs/container-registry). So `templateBuild` is **unsupported** and `client.templates` is `undefined`.
 
-`template` maps to the SDK's `image`: a managed image (`vercel/sandbox/universal`, `vercel/sandbox/node:24`, …), a repository in your project (`my-repo:v1`), or a fully qualified VCR URL. The legacy runtime names `node22`, `node24` and `node26` map to the matching managed images. `python3.13` still uses the deprecated `runtime` selector, because no managed image pins 3.13.
+`template` maps to the SDK's `image`: a managed image (`vercel/sandbox/universal`, `vercel/sandbox/node:24`, …), a repository in your project (`my-repo:v1`), or a fully qualified VCR URL. The legacy runtime names `node22`, `node24` and `node26` map to the matching managed images. `python3.13` maps to `vercel/sandbox/python:al-3.13.1`, the Amazon Linux image that pins 3.13 (`@vercel/sandbox` 5 removed the `runtime` option). Its `al-` images are `linux/amd64` only and use `dnf`, not `apt-get`.
 
 ## Snapshots and forks
 

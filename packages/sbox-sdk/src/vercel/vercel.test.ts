@@ -804,9 +804,9 @@ describe("vercel adapter: spec mapping", () => {
     expect(toCreateParams({ template: "node22" })).toMatchObject({
       image: "vercel/sandbox/node:22",
     });
-    expect(toCreateParams({ template: "python3.13" })).toMatchObject({
-      runtime: "python3.13",
-    });
+    const python = toCreateParams({ template: "python3.13" });
+    expect(python).toMatchObject({ image: "vercel/sandbox/python:al-3.13.1" });
+    expect("runtime" in python).toBe(false);
   });
 
   it("rejects more than 5 tags and GPUs", () => {
