@@ -1,0 +1,144 @@
+---
+title: Get started
+description: Go from zero to a first routed sandbox on Sandbox Cloud in about 5 minutes. Add a provider key, create an sbox API key, set routing and run code through the gateway.
+---
+
+Sandbox Cloud is a hosted gateway for sandbox providers, like OpenRouter for sandboxes. Your code holds one sbox API key. Your provider keys are stored encrypted in your workspace. sbox picks a provider for each new sandbox, fails over when one is down, and tracks usage and estimated spend per workspace, project, API key and end-customer.
+
+You bring your own provider accounts, and each provider bills you directly. Sandbox Cloud has a Free plan and a Pro plan ($29 per workspace per month). Per-customer caps and signed webhooks are on Pro.
+
+This guide takes about 5 minutes. You need a key for at least one supported provider and Node 20 or later.
+
+## 1. Sign in
+
+{/* GATING: the callout below is the only place that says sign-up is limited. Edit or delete it when sign-up opens. */}
+
+<Callout type="info">
+  Sign-up is invite-only right now. If you don't have access yet, [request
+  it](https://platform.sbox-sdk.dev/sign-in).
+</Callout>
+
+Go to [platform.sbox-sdk.dev](https://platform.sbox-sdk.dev) and choose **Continue with GitHub**. Your first sign-in creates your account and a personal workspace with a project named Default.
+
+To sign in with a passkey next time, add one on the **Authentication** page in your account settings, then use **Sign in with a passkey**.
+
+## 2. Add a provider key
+
+Open **Providers** in the sidebar. Under **Add a provider**, pick your provider and fill in the fields it asks for. Leave the route name as suggested, or change it. It prefixes your sandbox ids, like `e2b:abc123`.
+
+Optionally set a **Cost per sandbox-hour**. sbox uses it for [spend estimates](/cloud/spend-estimates) and for the Cheapest strategy in step 4.
+
+Click **Connect** followed by the provider's name. The key is encrypted before it is stored and is never shown again. Only the last 4 characters stay visible. sbox tests the key right after saving it.
+
+The provider's row shows the result as a badge:
+
+- **Connected**: the key works.
+- **Failing**: the provider rejected the key. Use **Replace key** from the row's menu.
+- **Not tested** or **Test unavailable**: press **Test** on the row to try again.
+
+You can add the same provider more than once, for example one key per region or team. Add a second provider now if you want failover.
+
+## 3. Create an sbox API key
+
+API keys belong to a project. Open your project from the project switcher (Default, to start), then open **API keys** and click **Create key**.
+
+Give it a name, such as `production` or `ci`. A **Monthly budget** is optional. Click **Create key** and copy the key straight away. It is shown once and stored as a hash, so if you lose it, revoke it and create another.
+
+The dialog also has a line you can paste into your `.env` file:
+
+```bash
+SBOX_API_KEY=sbox_live_...
+```
+
+Use one key per app or environment, so you can revoke one without touching the others.
+
+## 4. Set routing
+
+Open **Routing** in the sidebar. These settings apply to every API key in the workspace from the next request. You don't redeploy anything.
+
+**Strategy** decides which provider gets each new sandbox:
+
+| Strategy    | What it does                                                     |
+| ----------- | ---------------------------------------------------------------- |
+| Priority    | Uses the top provider. Moves down the list only when it fails.   |
+| Cheapest    | Lowest cost per sandbox-hour first. Set a cost on each provider. |
+| Fastest     | Fastest recent sandbox create time first.                        |
+| Round robin | Spreads new sandboxes evenly across providers.                   |
+
+Priority is the default. Change the order on the **Providers** page with **Move up** and **Move down** in each row's menu, or by dragging on the Routing page. Calls to an existing sandbox always go to the provider that created it.
+
+**Failover** decides what happens when a provider fails to create a sandbox:
+
+| Failover | What it does                                                                                                          |
+| -------- | --------------------------------------------------------------------------------------------------------------------- |
+| Safe     | Tries another provider only when no sandbox was created for sure: a bad key, a quota error or an unsupported request. |
+| Always   | Retries on any error. A timeout can occasionally leave a duplicate sandbox behind.                                    |
+| Never    | Never tries another provider.                                                                                         |
+
+Safe is the default. Click **Save routing**.
+
+### What `idempotencyKey` does
+
+Some failures leave you not knowing whether the provider created a sandbox, such as a timeout or a 5xx. Under Safe, sbox does not move to another provider after one of those, because it might pay for two sandboxes.
+
+If you pass an `idempotencyKey` on create, you are saying the retry is the same job. sbox then also fails over after those ambiguous errors. Use a stable value for each unit of work, such as a job id, and reuse it when you retry that job.
+
+```ts
+const sandbox = await client.create({ idempotencyKey: "job-42" });
+```
+
+The client itself retries retryable create errors with the same key. See [Retries & fallback](/general/retries) for the details.
+
+## 5. Use it from code
+
+Install the SDK:
+
+```package-install
+sbox-sdk
+```
+
+Put the key from step 3 in your environment as `SBOX_API_KEY`. Then create a client with `cloud()`, run a command and destroy the sandbox:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { cloud } from "sbox-sdk/cloud";
+
+const client = createSandboxClient({
+  provider: await cloud({
+    apiKey: process.env.SBOX_API_KEY,
+    customerId: "org_123", // optional: your own id for the end-customer
+  }),
+});
+
+const sandbox = await client.create({ idempotencyKey: "job-42" });
+try {
+  const { stdout } = await sandbox.commands.run("echo hello");
+  console.log(stdout);
+} finally {
+  await sandbox.destroy();
+}
+```
+
+`cloud()` reads `SBOX_API_KEY` when you leave out `apiKey`. It asks the gateway what your providers can do, so `sandbox.commands`, `sandbox.files` and the other namespaces work as they do with a direct adapter. Previews are provider URLs and are not proxied through the gateway.
+
+`customerId` is optional. It tags every sandbox the client creates, so you can see and cap spend per end-customer. It can be up to 128 printable ASCII characters. Create one client per customer. See [Budgets](/cloud/budgets#per-customer-caps).
+
+If `cloud()` throws `Unauthorized`, the key is missing or revoked. If a create throws `QuotaExceeded`, check `reason` to tell a spend cap from a rate limit. See [Budgets](/cloud/budgets#handling-a-refusal).
+
+## 6. See it in the dashboard
+
+Your first sandbox now shows up in the project.
+
+- **Sandboxes** lists the project's sandboxes and which provider created each one.
+- **Usage** shows sandboxes created, sandbox-hours, estimated cost, requests, error rate and create time. It breaks them down by provider, by customer and by API key.
+- **Customers** lists each `customerId` you have used, with its last sandbox, running count, sandboxes this month and spend this month. Click a customer to see its daily spend and set its cap.
+- **Providers** and **Routing**, in the workspace section of the sidebar, show provider health and which route gets the next sandbox.
+
+All spend figures are estimates. See [How spend estimates work](/cloud/spend-estimates).
+
+## 7. Next steps
+
+- **Budgets and alerts.** Set a workspace budget and a per-customer default on **Routing**. Projects and API keys have their own budgets on their pages. Alerts at 80% and 100% are configured under **Settings**, then **Budget alerts**. See [Budgets](/cloud/budgets).
+- **Spend estimates.** How the numbers are calculated and how far behind they can be: [How spend estimates work](/cloud/spend-estimates).
+- **Webhooks (Pro).** Add a webhook URL on **Budget alerts** and sbox sends a signed `budget.threshold` event. Save the signing secret when it is shown, then [verify the signature](/guides/per-customer-spend-caps#alerts-at-80-and-100).
+- **Failover in depth.** [Sandbox failover from E2B to Daytona](/guides/sandbox-failover).
