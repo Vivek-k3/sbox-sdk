@@ -135,7 +135,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Daytona            | `sbox-sdk/daytona`            | `@daytona/sdk`                            | ✅                           | ✅                            |
 | Vercel             | `sbox-sdk/vercel`             | `@vercel/sandbox`                         | ❌                           | ❌ (public only)              |
 | Modal              | `sbox-sdk/modal`              | `modal`                                   | ✅                           | ✅                            |
-| Tensorlake         | `sbox-sdk/tensorlake`         | _none_ (`tensorlake` for builds)          | ✅                           | ❌ (header token)             |
+| Tensorlake         | `sbox-sdk/tensorlake`         | _none_ (`tensorlake` builds, see note)    | ✅                           | ❌ (header token)             |
 | Superserve         | `sbox-sdk/superserve`         | `@superserve/sdk`                         | ✅                           | ✅                            |
 | Fly Sprites        | `sbox-sdk/sprites`            | `@fly/sprites`                            | ❌                           | ❌                            |
 | Freestyle          | `sbox-sdk/freestyle`          | `freestyle`                               | ✅                           | ❌                            |
@@ -163,6 +163,8 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Cloudflare ⛔      | `sbox-sdk/cloudflare`         | `@cloudflare/sandbox` ~0.12               | ❌                           | n/a                           |
 | CodeSandbox ⛔     | `sbox-sdk/codesandbox`        | `@codesandbox/sdk`                        | ❌                           | ❌                            |
 | Runloop ⛔         | `sbox-sdk/runloop`            | `@runloop/api-client`                     | ❌                           | n/a                           |
+
+> **Tensorlake npm package advisory.** The `tensorlake` npm package is flagged by GitHub advisory [GHSA-rqxj-g25x-4v9v](https://github.com/advisories/GHSA-rqxj-g25x-4v9v) (version 0.5.144 was unpublished; the current release has no install scripts). `sbox-sdk/tensorlake` does not need it to create or drive sandboxes (HTTP API only). It is an optional peer, loaded only for `templates.*`; sbox-sdk does not install it, and the adapter logs a one-time warning when created. Skip `templates.*` until the advisory is resolved.
 
 ⚠️ maintenance-only (unmaintained upstream TS SDK) · ⛔ deprecated: still shipped, but they log a deprecation warning and will be removed in a future release.
 Full capability matrix: [www.sbox-sdk.dev/general/capabilities](https://www.sbox-sdk.dev/general/capabilities).

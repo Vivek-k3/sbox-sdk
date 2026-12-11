@@ -302,7 +302,6 @@
     "modal": "^0.11.2",
     "morphcloud": "*",
     "railway": "^3.17.0",
-    "tensorlake": "^0.5.165",
     "together-sandbox": "^4.1.1",
     "typescript": "5.9.2",
     "undici": "8.11.2",
