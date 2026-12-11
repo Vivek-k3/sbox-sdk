@@ -3,10 +3,14 @@
 A fully local, offline demo of per-end-customer spend tracking and caps: tag
 each sandbox with your app's customer id, estimate its spend, refuse new
 sandboxes past a monthly cap, and get a signed webhook when a customer crosses
-80% / 100% of that cap. No accounts, no keys — `pnpm start` and it runs in
+80% / 100% of that cap. No accounts, no keys: `pnpm start` runs it in
 about a second.
 
+From a fresh clone, install and build the SDK once, then run the example:
+
 ```bash
+pnpm install
+pnpm --filter sbox-sdk build
 cd examples/per-customer-caps
 pnpm start
 ```
