@@ -2,7 +2,7 @@
  * `sbox-sdk/agent-tools` — the framework-agnostic agent-tooling core. Build a
  * provider-neutral tool set from any sandbox, then project it into a framework
  * with one of the adapter subpaths (`sbox-sdk/ai-sdk`, `/openai`, …) or feed it
- * to the (future) MCP server. Depends only on the core SDK + `zod`.
+ * to the MCP server (`sbox-sdk/mcp`). Depends only on the core SDK + `zod`.
  */
 export { createSandboxTools } from "./registry.js";
 

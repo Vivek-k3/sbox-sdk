@@ -198,6 +198,28 @@ Cloud Services are not mapped because SDK 0.8.3 cannot bind them to a context.
 Network policies and whole-second idle/max-age limits apply at creation; live
 policy/timeout changes and secrets-vault lookups are unsupported.
 
+## MCP server
+
+`sbox mcp` serves sandbox tools to Claude Code, Cursor, Codex and any other MCP
+client over stdio: create a sandbox, run commands, read and write files, run a
+dev server in the background, open a public preview URL. The session's sandboxes
+are destroyed when the client disconnects.
+
+```bash
+# your own provider account: name it and pass its credentials
+claude mcp add --transport stdio --env E2B_API_KEY=e2b_... sbox -- \
+  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p @e2b/code-interpreter sbox mcp e2b
+
+# or sbox cloud: no provider argument, just SBOX_API_KEY (optional SBOX_CUSTOMER_ID)
+claude mcp add --transport stdio --env SBOX_API_KEY=sk_... sbox -- \
+  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk sbox mcp
+```
+
+Embed it in your own server with `createMcpServer({ provider })` from
+`sbox-sdk/mcp` (`@modelcontextprotocol/sdk` is an optional peer dependency).
+Cursor and Codex config, the tool list and the safety limits:
+[www.sbox-sdk.dev/plugins/catalog/mcp](https://www.sbox-sdk.dev/plugins/catalog/mcp).
+
 ## Routing and Sandbox Cloud
 
 - **`router()`** (`sbox-sdk/router`) is itself a provider: it picks among several
@@ -246,6 +268,7 @@ npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native run
 npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
 npx sbox list e2b                            # list live sandboxes
 npx sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
+npx sbox mcp e2b                             # MCP server over stdio (needs @modelcontextprotocol/sdk)
 ```
 
 ## Monorepo layout

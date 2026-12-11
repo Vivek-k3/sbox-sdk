@@ -1,6 +1,6 @@
 ---
 title: Catalog
-description: Every plugin that ships with sbox SDK, and what's on the roadmap. AI tool providers are available today; middleware, lifecycle, and MCP plugins are next.
+description: Every plugin that ships with sbox SDK, and what's on the roadmap. AI tool providers and the MCP server are available today; middleware and lifecycle plugins are next.
 ---
 
 ## Available
@@ -29,6 +29,14 @@ const client = createSandboxClient({
 });
 ```
 
+### MCP server
+
+[`sbox mcp`](/plugins/catalog/mcp) serves the sandbox tools to MCP clients such as Claude Code, Cursor and Codex, on any provider or on sbox cloud. It is a standalone server (`sbox-sdk/mcp`), not a client plugin.
+
+```bash
+npx -y -p sbox-sdk -p @modelcontextprotocol/sdk sbox mcp memory
+```
+
 ## Coming soon
 
 The plugin interface reserves these kinds. They aren't shipped yet — they're where the system is headed, and you can build any of them today with [a custom plugin](/plugins/authoring).
@@ -37,6 +45,5 @@ The plugin interface reserves these kinds. They aren't shipped yet — they're w
 | ----------------------------------------- | ------------ | ---------------------------------------------------------------------- |
 | [Middleware](/plugins/catalog/middleware) | `middleware` | Wrap tool and command calls — audit, redaction, metrics.               |
 | [Lifecycle](/plugins/catalog/lifecycle)   | `lifecycle`  | Bootstrap a sandbox on `create()` — seed files, install deps, warm up. |
-| [MCP server](/plugins/catalog/mcp)        | `mcp`        | Expose the sandbox's tools over the Model Context Protocol.            |
 
 Have a plugin idea? [Open an issue](https://github.com/vivek-k3/sbox-sdk/issues), or write it yourself — the interface is small and stable.
