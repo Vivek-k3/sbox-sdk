@@ -5,7 +5,7 @@ description: Route sandbox creates across several providers with a strategy, hea
 
 `router()` from `sbox-sdk/router` picks a provider for each `create()` and moves to the next one when a create fails. The router is itself a provider, so it plugs into `createSandboxClient` like any adapter.
 
-For a walkthrough, see [Sandbox failover](/guides/sandbox-failover).
+For the client's own retries and `fallback`, see [Retries & fallback](/general/retries).
 
 ```ts
 import { createSandboxClient } from "sbox-sdk";
@@ -83,7 +83,7 @@ console.log(r.routes); // ["memory"]
 console.log(r.capabilities.snapshot); // "native"
 ```
 
-`templateBuild` and `volumes` cannot be required. Behavioural flags, idempotency, spec support and limits are also merged to the weakest value across routes.
+`templateBuild` and `volumes` cannot be required. Behavioural flags, `idempotency`, `specSupport` and `limits` are merged conservatively across routes. `sizes` is the union of the routes' presets, and `previewModel` comes from the first route.
 
 ### The returned provider
 
@@ -201,7 +201,7 @@ console.log(sandbox.id); // "backup:b_1"
 
 ### `idempotencyKey`
 
-Pass `idempotencyKey` on the create spec to allow failover on any error. The key tells the router you can tolerate a retry of the same logical create:
+In `"safe"` mode, pass `idempotencyKey` on the create spec to allow failover on any error that wasn't an abort. With `failover: "never"` there is no failover at all. The key tells the router you can tolerate a retry of the same logical create:
 
 ```ts
 await client.create({ idempotencyKey: "build-job-42" });
@@ -209,7 +209,7 @@ await client.create({ idempotencyKey: "build-job-42" });
 
 Only a key you set on the spec enables failover. The key that `createSandboxClient` generates for its own retries does not.
 
-The key also keeps retries on one route. When a create fails with an ambiguous error and the router does not fail over, it remembers the route for that key (up to 1024 keys, per router instance). A later create with the same key goes straight to that route, so it cannot make a second VM somewhere else. A router that is rebuilt for each request does not see earlier attempts, and then retries follow the strategy again.
+Either key, yours or the client's, also keeps retries on one route. When a create fails with an ambiguous error and the router does not fail over, it remembers the route for that key (up to 1024 keys, per router instance). A later create with the same key goes straight to that route, so it cannot make a second VM somewhere else. A router that is rebuilt for each request does not see earlier attempts, and then retries follow the strategy again.
 
 The client's own `fallback` option, which is separate from the router, also needs an `idempotencyKey`. See [Retries & fallback](/general/retries).
 
@@ -239,11 +239,12 @@ interface RouteStatsStore {
 
 `memoryStatsStore()` is the default implementation. Writes are read-modify-write, so concurrent updates can race. That is acceptable for a routing heuristic. A store that throws never fails a create. The router falls back to unranked health.
 
-`router.stats()` returns the current numbers:
+`r.stats()` returns the current numbers:
 
 ```ts
-const [first] = await r.stats();
-console.log(first.name, first.latencyMs, first.failures, first.unhealthy);
+for (const route of await r.stats()) {
+  console.log(route.name, route.latencyMs, route.failures, route.unhealthy);
+}
 ```
 
 ## Events
