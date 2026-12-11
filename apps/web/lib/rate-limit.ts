@@ -27,6 +27,12 @@ export interface RateLimitResult {
 
 /** Best identifier we have for an anonymous client: the forwarded IP. */
 export const getClientId = (req: Request): string => {
+  // On Cloudflare Workers the edge sets `cf-connecting-ip` and a client can't
+  // override it. Ignore it on Vercel, where any client could send the header.
+  const cfIp = process.env.VERCEL ? null : req.headers.get("cf-connecting-ip");
+  if (cfIp) {
+    return cfIp;
+  }
   const forwarded = req.headers.get("x-forwarded-for");
   if (forwarded) {
     return forwarded.split(",")[0]?.trim() || "unknown";

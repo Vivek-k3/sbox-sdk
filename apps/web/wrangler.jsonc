@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Cloudflare Workers deployment via @opennextjs/cloudflare.
+  // Build + run locally: `pnpm run preview`; deploy: `pnpm run deploy`
+  // (plain `pnpm deploy` is a pnpm built-in, not this script).
+  "name": "sbox-sdk-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-11",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  "services": [
+    {
+      // Lets the worker call itself (OpenNext uses it for cache/revalidation).
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "sbox-sdk-web",
+    },
+  ],
+  // workers.dev stays on until the custom-domain cutover; no routes or
+  // custom domains are declared here on purpose.
+  "workers_dev": true,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+}

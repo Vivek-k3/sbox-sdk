@@ -11,13 +11,14 @@ import { PageActions } from "@/components/page-actions";
 import { BETA_PROVIDERS } from "@/lib/capabilities";
 import { getLLMText } from "@/lib/get-llm-text";
 import { PROVIDER_ICONS } from "@/lib/icons";
-import { SITE_NAME } from "@/lib/site";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { source } from "@/lib/source";
 import { getMDXComponents } from "@/mdx-components";
 
-const protocol = process.env.NODE_ENV === "production" ? "https" : "http";
-const origin = process.env.VERCEL_PROJECT_PRODUCTION_URL ?? "localhost:3000";
-const baseUrl = `${protocol}://${origin}`;
+// Host-agnostic (Vercel and Cloudflare Workers): the canonical origin in
+// production, the dev server otherwise.
+const baseUrl =
+  process.env.NODE_ENV === "production" ? SITE_URL : "http://localhost:3000";
 
 const githubContentBase =
   "https://github.com/sbox-sdk/sbox-sdk/blob/main/apps/web/content/docs";
