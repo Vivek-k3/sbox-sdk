@@ -1,6 +1,6 @@
 {
   "name": "sbox-sdk",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "One TypeScript API for every sandbox provider (E2B, Vercel, Daytona, Modal, Docker and more). Swap providers in one line; route and fail over between them.",
   "keywords": [
     "agent",
