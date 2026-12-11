@@ -1,8 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSandboxClient } from "../internal/client.js";
+import type {
+  CallContext,
+  DriverProcess,
+  ExecOptions,
+} from "../internal/types.js";
 import { memory } from "../memory/index.js";
 import { failing } from "../testing/index.js";
 import {
@@ -375,6 +380,33 @@ describe("shutdown", () => {
     expect((await sandbox.getInfo()).state).toBe("running");
   });
 
+  it("gives up on a wedged destroy and names the sandbox that may still run", async () => {
+    const provider = memory();
+    const baseCreate = provider.create.bind(provider);
+    provider.create = async (spec, ctx) => {
+      const handle = await baseCreate(spec, ctx);
+      return {
+        ...handle,
+        destroy: () => new Promise<void>(() => {}),
+      };
+    };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { client, mcp } = await connect({
+        limits: { shutdownTimeoutMs: 30 },
+        provider,
+      });
+      const id = await create(client);
+      await mcp.close();
+      expect(spy).toHaveBeenCalledWith(
+        expect.stringContaining("may still be running")
+      );
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining(id));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("does not dispose a client it was handed", async () => {
     const sandboxClient = createSandboxClient({ provider: memory() });
     let disposed = false;
@@ -389,6 +421,95 @@ describe("shutdown", () => {
     });
     await mcp.close();
     expect(disposed).toBe(false);
+  });
+});
+
+describe("cancellation", () => {
+  it("threads the request's abort signal into exec and kills on cancel", async () => {
+    const provider = memory();
+    const baseCreate = provider.create.bind(provider);
+    let seen: AbortSignal | undefined;
+    let kills = 0;
+    provider.create = async (spec, ctx) => {
+      const handle = await baseCreate(spec, ctx);
+      return {
+        ...handle,
+        exec: (cmd: string, o: ExecOptions, c: CallContext) => {
+          seen = c.signal;
+          const inner = handle.exec(cmd, o, c);
+          return {
+            ...inner,
+            kill: async () => {
+              kills++;
+              await inner.kill();
+            },
+          };
+        },
+      };
+    };
+    const { client } = await connect({ provider });
+    const id = await create(client);
+    const ac = new AbortController();
+    const req = client.callTool(
+      {
+        arguments: { command: "sleep 60", sandboxId: id },
+        name: "sbox_exec",
+      },
+      undefined,
+      { signal: ac.signal }
+    );
+    await expect.poll(() => seen).toBeDefined();
+    ac.abort();
+    await expect(req).rejects.toThrow();
+    await expect.poll(() => kills).toBe(1);
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it("kills the process when sbox_process_start is cancelled mid-spawn", async () => {
+    const provider = memory();
+    const baseCreate = provider.create.bind(provider);
+    let spawnSeen = false;
+    let kills = 0;
+    provider.create = async (spec, ctx) => {
+      const handle = await baseCreate(spec, ctx);
+      return {
+        ...handle,
+        // A provider that ignores ExecOptions.signal and resolves late:
+        // the request signal must still stop the returned process.
+        spawn: (cmd: string, o: ExecOptions, c: CallContext) =>
+          new Promise<DriverProcess>((resolve) => {
+            spawnSeen = true;
+            c.signal?.addEventListener(
+              "abort",
+              () => {
+                const inner = handle.spawn?.(cmd, o, c) as DriverProcess;
+                resolve({
+                  ...inner,
+                  kill: async () => {
+                    kills++;
+                  },
+                });
+              },
+              { once: true }
+            );
+          }),
+      };
+    };
+    const { client } = await connect({ provider });
+    const id = await create(client);
+    const ac = new AbortController();
+    const req = client.callTool(
+      {
+        arguments: { command: "sleep 60", sandboxId: id },
+        name: "sbox_process_start",
+      },
+      undefined,
+      { signal: ac.signal }
+    );
+    await expect.poll(() => spawnSeen).toBe(true);
+    ac.abort();
+    await expect(req).rejects.toThrow();
+    await expect.poll(() => kills).toBe(1);
   });
 });
 

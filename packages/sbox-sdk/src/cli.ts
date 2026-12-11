@@ -515,14 +515,6 @@ async function cmdTemplatesBuild(rest: string[]): Promise<number> {
   });
 }
 
-/** Env var names whose values are credentials, scrubbed from MCP tool output. */
-const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD/;
-
-function flagValue(rest: string[], flag: string): string | undefined {
-  const i = rest.indexOf(flag);
-  return i === -1 ? undefined : rest[i + 1];
-}
-
 function truthy(value: string | undefined): boolean {
   return value !== undefined && /^(1|true|yes)$/i.test(value);
 }
@@ -534,9 +526,16 @@ function truthy(value: string | undefined): boolean {
  */
 async function cmdMcp(rest: string[]): Promise<number> {
   const env = process.env;
-  const positional = rest[0]?.startsWith("-") ? undefined : rest[0];
+  const { parseMcpArgs, secretEnvValues } = await import("./mcp/args.js");
+  let args: import("./mcp/args.js").McpArgs;
+  try {
+    args = parseMcpArgs(rest);
+  } catch (error) {
+    writeErr(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
   const id =
-    positional ??
+    args.provider ??
     (env.SBOX_PROVIDER || (env.SBOX_API_KEY ? "cloud" : undefined));
   if (!id) {
     writeErr(
@@ -563,7 +562,10 @@ async function cmdMcp(rest: string[]): Promise<number> {
   }
 
   const customerId = env.SBOX_CUSTOMER_ID || undefined;
-  const redact = env.SBOX_API_KEY ? [env.SBOX_API_KEY] : [];
+  // Scrub every credential-looking env value from tool output, not just the
+  // provider's own options — a stray AWS_SECRET_ACCESS_KEY in the server's
+  // environment must never reach an MCP client either.
+  const redact = secretEnvValues(env);
   let provider: SandboxProvider;
   if (id === "cloud") {
     const { cloud } = await import("./cloud/index.js");
@@ -589,16 +591,10 @@ async function cmdMcp(rest: string[]): Promise<number> {
         return 1;
       }
       provider = factory(optionsFromEnv(id));
-      for (const name of Object.values(ENV_OPTIONS[id] ?? {})) {
-        const value = env[name];
-        if (value && SECRET_ENV.test(name)) {
-          redact.push(value);
-        }
-      }
     }
   }
 
-  const toolsArg = flagValue(rest, "--tools") ?? env.SBOX_MCP_TOOLS;
+  const toolsArg = args.tools ?? env.SBOX_MCP_TOOLS;
   const tools = toolsArg
     ?.split(",")
     .map((t) => t.trim())
@@ -614,10 +610,9 @@ async function cmdMcp(rest: string[]): Promise<number> {
   const mcp = mcpModule.createMcpServer({
     allow: {
       existingSandboxes:
-        rest.includes("--allow-existing") ||
-        truthy(env.SBOX_MCP_ALLOW_EXISTING),
+        args.allowExisting || truthy(env.SBOX_MCP_ALLOW_EXISTING),
     },
-    keepAlive: rest.includes("--keep-alive") || truthy(env.SBOX_MCP_KEEP_ALIVE),
+    keepAlive: args.keepAlive || truthy(env.SBOX_MCP_KEEP_ALIVE),
     provider,
     redact,
     tools,

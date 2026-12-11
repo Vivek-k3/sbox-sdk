@@ -100,6 +100,11 @@ export interface McpLimits {
   ttlMs?: number;
   /** Longest sandbox lifetime the agent may ask for. [86 400 000 ms] */
   maxTtlMs?: number;
+  /**
+   * How long close() waits for sandbox destroys before giving up and
+   * reporting the ids that may still be running. [10 000 ms]
+   */
+  shutdownTimeoutMs?: number;
 }
 
 interface BaseOptions {
@@ -159,6 +164,7 @@ const DEFAULTS: Required<McpLimits> = {
   maxTtlMs: 86_400_000,
   outputChars: 20_000,
   sandboxes: 5,
+  shutdownTimeoutMs: 10_000,
   ttlMs: 3_600_000,
 };
 
@@ -343,7 +349,7 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       shape: S;
       annotations: ToolAnnotations;
     },
-    run: (args: z.infer<z.ZodObject<S>>) => Promise<Reply>
+    run: (args: z.infer<z.ZodObject<S>>, signal: AbortSignal) => Promise<Reply>
   ): void {
     if (!(wanted.has(name) && available(name))) {
       return;
@@ -351,7 +357,10 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
     registered.push(name);
     const inputSchema = z.object(def.shape).strict();
     // The SDK's generic callback type is too deep to infer through `S`.
-    const handler = async (args: unknown): Promise<CallToolResult> => {
+    const handler = async (
+      args: unknown,
+      extra: { signal: AbortSignal }
+    ): Promise<CallToolResult> => {
       if (closed) {
         return reply({
           isError: true,
@@ -359,7 +368,7 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
         });
       }
       try {
-        return reply(await run(args as z.infer<z.ZodObject<S>>));
+        return reply(await run(args as z.infer<z.ZodObject<S>>, extra.signal));
       } catch (error) {
         return reply({
           isError: true,
@@ -382,7 +391,7 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
     );
   }
 
-  const get = async (id: string): Promise<Held> => {
+  const get = async (id: string, signal?: AbortSignal): Promise<Held> => {
     const h = held.get(id);
     if (h) {
       return h;
@@ -392,7 +401,7 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
         `Unknown sandbox "${id}". Create one with sbox_create; this server only reaches sandboxes created in this session.`
       );
     }
-    const sandbox = await client.connect(id);
+    const sandbox = await client.connect(id, { signal });
     const entry: Held = { owned: false, processes: new Map(), sandbox };
     held.set(id, entry);
     return entry;
@@ -402,13 +411,30 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
   const runShared = async (
     sandbox: Sandbox,
     name: ToolName,
-    input: Record<string, unknown>
+    input: Record<string, unknown>,
+    signal: AbortSignal
   ) => {
     const [spec] = createSandboxTools(sandbox, { only: [name] });
     if (!spec) {
       throw new ToolError(`${name} is not available on ${sandbox.provider}`);
     }
-    return await spec.execute(input, { sandbox });
+    return await spec.execute(input, { sandbox, signal });
+  };
+
+  /** Kill `proc` when `signal` fires; returns a detacher. */
+  const killOnAbort = (
+    proc: { kill(): Promise<void> },
+    signal: AbortSignal
+  ): (() => void) => {
+    const onAbort = () => {
+      void proc.kill().catch(() => {});
+    };
+    if (signal.aborted) {
+      onAbort();
+      return () => {};
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+    return () => signal.removeEventListener("abort", onAbort);
   };
 
   // ---- sbox_create ---------------------------------------------------------
@@ -460,7 +486,7 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       shape: createShape,
       title: "Create sandbox",
     },
-    async (args) => {
+    async (args, signal) => {
       const a = args as {
         env?: Record<string, string>;
         template?: string;
@@ -475,6 +501,7 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       }
       const spec: SandboxSpec = {
         env: a.env,
+        signal,
         size: a.size,
         template: a.template,
       };
@@ -583,8 +610,8 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       shape: { sandboxId: sandboxIdField },
       title: "Destroy sandbox",
     },
-    async ({ sandboxId }) => {
-      const h = await get(sandboxId);
+    async ({ sandboxId }, signal) => {
+      const h = await get(sandboxId, signal);
       await h.sandbox.destroy();
       held.delete(sandboxId);
       return { text: `Destroyed sandbox ${sandboxId}.` };
@@ -605,24 +632,24 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: TOOL_META.sbox_exec.title,
     },
-    async ({ sandboxId, command, cwd, timeoutMs }) => {
-      const { sandbox } = await get(sandboxId);
-      const res = await runShared(sandbox, "sbox_exec", {
-        command,
+    async ({ sandboxId, command, cwd, timeoutMs }, signal) => {
+      const { sandbox } = await get(sandboxId, signal);
+      const handle = sandbox.commands.run(command, {
         cwd,
+        signal,
         timeoutMs: Math.min(
           timeoutMs ?? limits.commandTimeoutMs,
           limits.maxCommandTimeoutMs
         ),
       });
-      if (!res.ok) {
-        return { isError: true, text: res.text };
+      // Providers that ignore ExecOptions.signal still get killed on abort.
+      const detach = killOnAbort(handle, signal);
+      let out: { exitCode: number; stdout: string; stderr: string };
+      try {
+        out = await handle;
+      } finally {
+        detach();
       }
-      const out = res.output as {
-        exitCode: number;
-        stdout: string;
-        stderr: string;
-      };
       const parts = [`exit code: ${out.exitCode}`];
       if (out.stdout) {
         parts.push(
@@ -651,9 +678,14 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: TOOL_META.sbox_fs_write.title,
     },
-    async ({ sandboxId, path, content }) => {
-      const { sandbox } = await get(sandboxId);
-      const res = await runShared(sandbox, "sbox_fs_write", { content, path });
+    async ({ sandboxId, path, content }, signal) => {
+      const { sandbox } = await get(sandboxId, signal);
+      const res = await runShared(
+        sandbox,
+        "sbox_fs_write",
+        { content, path },
+        signal
+      );
       return { isError: !res.ok, text: res.text };
     }
   );
@@ -669,9 +701,9 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: TOOL_META.sbox_fs_read.title,
     },
-    async ({ sandboxId, path }) => {
-      const { sandbox } = await get(sandboxId);
-      const res = await runShared(sandbox, "sbox_fs_read", { path });
+    async ({ sandboxId, path }, signal) => {
+      const { sandbox } = await get(sandboxId, signal);
+      const res = await runShared(sandbox, "sbox_fs_read", { path }, signal);
       return {
         isError: !res.ok,
         text: res.ok
@@ -692,9 +724,9 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: TOOL_META.sbox_fs_list.title,
     },
-    async ({ sandboxId, path }) => {
-      const { sandbox } = await get(sandboxId);
-      const res = await runShared(sandbox, "sbox_fs_list", { path });
+    async ({ sandboxId, path }, signal) => {
+      const { sandbox } = await get(sandboxId, signal);
+      const res = await runShared(sandbox, "sbox_fs_list", { path }, signal);
       return {
         isError: !res.ok,
         text: res.ok
@@ -725,9 +757,15 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: "Start background process",
     },
-    async ({ sandboxId, command, cwd }) => {
-      const h = await get(sandboxId);
-      const proc = await h.sandbox.commands.spawn(command, { cwd });
+    async ({ sandboxId, command, cwd }, signal) => {
+      const h = await get(sandboxId, signal);
+      const proc = await h.sandbox.commands.spawn(command, { cwd, signal });
+      if (signal.aborted) {
+        // The request was cancelled while spawn was in flight and this
+        // provider ignores ExecOptions.signal — don't leave a stray process.
+        await proc.kill().catch(() => {});
+        throw new ToolError("sbox: the request was cancelled");
+      }
       const stdout = new TailBuffer(limits.outputChars);
       const stderr = new TailBuffer(limits.outputChars);
       const drain = async (src: AsyncIterable<string>, into: TailBuffer) => {
@@ -793,8 +831,8 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: "Read process output",
     },
-    async ({ sandboxId, processId, waitMs }) => {
-      const p = findProcess(await get(sandboxId), processId);
+    async ({ sandboxId, processId, waitMs }, signal) => {
+      const p = findProcess(await get(sandboxId, signal), processId);
       if (waitMs) {
         await Promise.race([p.settled, sleep(waitMs)]);
       }
@@ -834,8 +872,8 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: "Stop background process",
     },
-    async ({ sandboxId, processId }) => {
-      const p = findProcess(await get(sandboxId), processId);
+    async ({ sandboxId, processId }, signal) => {
+      const p = findProcess(await get(sandboxId, signal), processId);
       if (p.exitCode !== undefined) {
         return {
           text: `Process ${processId} already exited with code ${p.exitCode}.`,
@@ -860,8 +898,8 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       },
       title: TOOL_META.sbox_expose_port.title,
     },
-    async ({ sandboxId, port }) => {
-      const { sandbox } = await get(sandboxId);
+    async ({ sandboxId, port }, signal) => {
+      const { sandbox } = await get(sandboxId, signal);
       if (!sandbox.ports) {
         throw new ToolError(`${sandbox.provider} cannot expose ports`);
       }
@@ -888,8 +926,29 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       closed = true;
       const mine = [...held.values()].filter((h) => h.owned);
       held.clear();
-      if (!keepAlive) {
-        await Promise.allSettled(mine.map((h) => h.sandbox.destroy()));
+      if (!keepAlive && mine.length > 0) {
+        // A wedged provider must not hang shutdown: bound the destroys and
+        // say which sandboxes may still be running.
+        const settled = new Set<string>();
+        const destroys = mine.map((h) =>
+          Promise.resolve()
+            .then(() => h.sandbox.destroy())
+            .finally(() => settled.add(h.sandbox.id))
+        );
+        const timedOut = await Promise.race([
+          Promise.allSettled(destroys).then(() => false),
+          sleep(limits.shutdownTimeoutMs).then(() => true),
+        ]);
+        if (timedOut) {
+          const stuck = mine
+            .filter((h) => !settled.has(h.sandbox.id))
+            .map((h) => h.sandbox.id);
+          console.error(
+            `sbox: shutdown timed out after ${Math.round(
+              limits.shutdownTimeoutMs / 1000
+            )}s; ${stuck.length} sandbox(es) may still be running: ${stuck.join(", ")}`
+          );
+        }
       }
       if (ownsClient) {
         await client.dispose().catch(() => {});
