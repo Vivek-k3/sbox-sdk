@@ -354,6 +354,7 @@ vi.mock("@luxorai/sandbox", async (importOriginal) => {
         cpuCores: 2,
         createdAt: new Date(),
         diskSizeGb: 5,
+        durabilityState: "DURABLE",
         hasRuntimeSecrets: false,
         id: `snap-${++seq}`,
         memoryBytes: 4096,

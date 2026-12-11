@@ -499,7 +499,7 @@ class FakeArchil {
       const id = String(state.images.size + 1).padStart(64, "0");
       const image: Image = {
         imageId: id,
-        source: request.source,
+        source: request.source ?? "",
         private: !!request.registryAuth,
         status: "ready",
         vcpuCount: request.vcpuCount ?? 1,
@@ -628,6 +628,7 @@ describe("Archil", () => {
         PATCH: vi.fn(),
         DELETE: vi.fn(),
         raw: vi.fn(),
+        maxThrottleWait: 0,
       };
       const result = await new actual.Sandboxes(api).list({
         labels: { team: "ours" },
