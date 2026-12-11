@@ -27,13 +27,14 @@ import {
   toTensorlakeNetwork,
 } from "./index.js";
 import type {
+  TensorlakeModule,
   TensorlakeWebSocket,
   TensorlakeWebSocketCtor,
   TlCreateRequest,
   TlSandboxInfo,
 } from "./index.js";
 
-type TlModule = typeof import("tensorlake");
+type TlModule = TensorlakeModule;
 
 // --------------------------------------------------------------------------
 // in-memory filesystem
@@ -1412,5 +1413,21 @@ describe("volumes, snapshots, fork, getOrCreate", () => {
     expect(m.cpuPercent).toBeCloseTo(25);
     expect(m.memoryUsedMB).toBe(256);
     expect(m.memoryTotalMB).toBe(1024);
+  });
+});
+
+describe("npm advisory warning", () => {
+  it("warns once per process, naming GHSA-rqxj-g25x-4v9v", async () => {
+    vi.resetModules();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const fresh = await import("./index.js");
+      fresh.tensorlake({ apiKey: KEY, fetch: backend.fetch });
+      fresh.tensorlake({ apiKey: KEY, fetch: backend.fetch });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain("GHSA-rqxj-g25x-4v9v");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -6,9 +6,13 @@ description: Firecracker / Cloud Hypervisor microVMs with streamed exec, PTYs, m
 
 <ProviderLinks provider="tensorlake" />
 
+<Callout type="warn">
+  **npm advisory on the `tensorlake` package.** GitHub advisory [GHSA-rqxj-g25x-4v9v](https://github.com/advisories/GHSA-rqxj-g25x-4v9v) flags the `tensorlake` npm package (all versions, `>= 0`). Version 0.5.144 was unpublished, and the current release has no install scripts. This adapter doesn't need the package to create or drive sandboxes: lifecycle, exec, files, PTYs, previews and volumes all use Tensorlake's HTTP API. The package is an optional peer used only by `client.templates` (`build`, `list`, `lookup` and `delete`). sbox-sdk doesn't install it, and the adapter logs a one-time warning naming the advisory when it is created. If you don't need templates, don't install `tensorlake`.
+</Callout>
+
 ## Installation
 
-The runtime talks to Tensorlake's HTTP API directly, so **no SDK is needed** to create and drive sandboxes. Template builds are the exception: Tensorlake has no HTTP build API, so `client.templates` lazily imports the optional `tensorlake` package.
+The runtime talks to Tensorlake's HTTP API directly, so **no SDK is needed** to create and drive sandboxes. Template builds are the exception: Tensorlake has no HTTP build API, so `client.templates` lazily imports the optional `tensorlake` package (see the advisory above before installing it).
 
 ```package-install
 sbox-sdk

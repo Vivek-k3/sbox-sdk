@@ -9,9 +9,13 @@
  * thin shim over a required native Rust binding (no darwin-x64 build, Node
  * only), so it is NOT used for the runtime.
  *
- * The one exception is `templates.build()`: Tensorlake publishes no HTTP API
- * for image builds, so template builds lazily import the optional `tensorlake`
- * peer and call its `createSandboxImage` / `importSandboxImage`.
+ * The one exception is `templates.*`: Tensorlake publishes no HTTP API for
+ * image builds, so `build` / `list` / `lookup` / `delete` lazily import the
+ * optional `tensorlake` peer (`createSandboxImage`, `importSandboxImage`,
+ * `CloudClient`). That npm package is flagged by GitHub advisory
+ * GHSA-rqxj-g25x-4v9v (version 0.5.144 was unpublished; later versions have no
+ * install scripts), so the adapter logs a one-time warning when it is created
+ * and the peer is never installed in this repo.
  */
 import {
   AsyncQueue,
@@ -742,12 +746,65 @@ async function httpError(res: Response): Promise<TensorlakeHttpError> {
 // lazy SDK (template builds only)
 // --------------------------------------------------------------------------
 
-type TensorlakeModule = typeof import("tensorlake");
+const ADVISORY = "GHSA-rqxj-g25x-4v9v";
+
+let warnedAdvisory = false;
+function warnAdvisory(): void {
+  if (!warnedAdvisory) {
+    warnedAdvisory = true;
+    console.warn(
+      `[sbox] the 'tensorlake' npm package is flagged by GitHub advisory ${ADVISORY} (version 0.5.144 was unpublished). The Tensorlake adapter only loads it for templates.*; sandbox lifecycle, exec, files, PTY and volumes use the HTTP API directly. Avoid templates.* until the advisory is withdrawn.`
+    );
+  }
+}
+
+/**
+ * The slice of the `tensorlake` npm package the adapter calls. Declared here
+ * (rather than `typeof import("tensorlake")`) so the package never has to be
+ * installed to build or test sbox-sdk.
+ */
+export interface TensorlakeImageInfo {
+  id?: string;
+  name?: string;
+  createdAt?: string;
+}
+export interface TensorlakeImageOptions {
+  isPublic?: boolean;
+  registeredName?: string;
+  diskMb?: number;
+  signal?: AbortSignal;
+  dockerConfigJson?: string;
+}
+export interface TensorlakeImageDeps {
+  emit?: (event: Record<string, unknown>) => void;
+}
+export interface TensorlakeModule {
+  CloudClient: new (options: { apiKey?: string; apiUrl?: string }) => {
+    deleteSandboxImage(idOrName: string): Promise<unknown>;
+    findSandboxImageByName(
+      name: string
+    ): Promise<TensorlakeImageInfo | null | undefined>;
+    listSandboxImages(): Promise<TensorlakeImageInfo[]>;
+  };
+  createSandboxImage(
+    dockerfilePath: string,
+    options?: TensorlakeImageOptions,
+    deps?: TensorlakeImageDeps
+  ): Promise<Record<string, unknown>>;
+  importSandboxImage(
+    image: string,
+    options?: TensorlakeImageOptions,
+    deps?: TensorlakeImageDeps
+  ): Promise<Record<string, unknown>>;
+}
+
+// A variable specifier keeps tsc and bundlers from resolving the package.
+const SDK_SPECIFIER = "tensorlake";
 let sdkModule: TensorlakeModule | null = null;
 async function loadSdk(): Promise<TensorlakeModule> {
   if (!sdkModule) {
     try {
-      sdkModule = await import("tensorlake");
+      sdkModule = (await import(SDK_SPECIFIER)) as TensorlakeModule;
     } catch (error) {
       throw new SandboxError(
         "Validation",
@@ -839,6 +896,7 @@ export const tensorlake = defineProvider(
         { provider: PROVIDER }
       );
     }
+    warnAdvisory();
     const apiUrl = (opts.apiUrl ?? DEFAULT_API).replace(/\/$/, "");
     const volumesUrl = (opts.volumesUrl ?? DEFAULT_VOLUMES).replace(/\/$/, "");
     const readyTimeoutMs = opts.readyTimeoutMs ?? 300_000;
