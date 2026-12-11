@@ -42,13 +42,13 @@ const InviteLink = ({ className = "" }: { className?: string }) => (
 
 export const CloudHero = () => (
   <Band className="border-t-0">
-    <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
       <div className="flex flex-col justify-center border-[#1c1c20] px-6 pt-16 pb-12 lg:border-r lg:px-12 lg:py-24">
-        <Title as="h1" lines={["One key.", "Every sandbox."]} />
+        <Title as="h1" lines={["OpenRouter for", "sandboxes."]} />
         <Body className="mt-7 text-[17px]">
-          Bring your provider keys once. Your code gets one key that routes,
-          fails over and caps what every project, key and customer can spend.
-          Your accounts, your bill.
+          One key for every sandbox provider, with routing, failover and usage
+          in one place. Bring your own provider keys; each provider bills you
+          directly.
         </Body>
         <div className="mt-9 flex flex-wrap gap-3">
           <Btn href={REQUEST_ACCESS} primary>
@@ -427,6 +427,33 @@ export const Outage = () => {
   );
 };
 
+/* ── usage ─────────────────────────────────────────────────────────────── */
+
+export const Usage = () => (
+  <Band id="usage">
+    <div className="grid lg:grid-cols-2">
+      <div className="border-[#1c1c20] px-6 py-14 lg:border-r lg:px-12 lg:py-20">
+        <Title lines={["Every provider,", "one usage view."]} />
+        <Body className="mt-6">
+          Sandboxes, run time and estimated spend across all your providers, in
+          one dashboard. Break it down by workspace, project, API key and
+          end-customer.
+        </Body>
+      </div>
+      <Readout
+        className="min-h-[280px] border-t border-[#1c1c20] lg:border-t-0"
+        lines={[
+          ["e2b       412 runs", "ok"],
+          ["modal     188 runs", "ok"],
+          ["daytona    64 runs", "ok"],
+          ["by project, key, customer", "dim"],
+        ]}
+        size="text-[clamp(18px,2vw,26px)]"
+      />
+    </div>
+  </Band>
+);
+
 /* ── spend caps ────────────────────────────────────────────────────────── */
 
 const CAP_SCOPES = ["Workspace", "Project", "API key", "End customer"] as const;
@@ -562,7 +589,7 @@ export const Guards = () => (
           lines={[
             ["e2b     your account", "ok"],
             ["modal   your account", "ok"],
-            ["sbox    no compute markup", "dim"],
+            ["sbox    one key", "dim"],
           ]}
           size="text-[20px]"
         />
@@ -571,8 +598,9 @@ export const Guards = () => (
             Your accounts, your bill
           </h3>
           <p className="mt-2 text-[14.5px] leading-[1.6] text-[#868691]">
-            You pay your sandbox providers directly. The open-source SDK runs
-            the same router without the cloud, so nothing locks you in.
+            Bring your own provider keys; each provider bills you directly. The
+            open-source SDK runs the same router without the cloud, so nothing
+            locks you in.
           </p>
         </div>
       </div>
@@ -705,14 +733,15 @@ export const Pricing = () => (
 /* ── spec sheet ────────────────────────────────────────────────────────── */
 
 const SPEC = [
-  ["spend caps", "Workspace, project, API key or end customer"],
   ["providers", `${CLOUD_PROVIDERS} today`],
-  ["billing", "Straight from your providers"],
   ["provider keys", "Own AES-256-GCM data key each, write-only"],
   ["routing", "Priority, cheapest, fastest, round robin"],
   ["failover", "Safe, always or never"],
   ["outage protection", "Health shared by every instance"],
   ["provider status", "Shown and linked in the dashboard"],
+  ["usage", "Workspace, project, API key or end customer"],
+  ["spend caps", "Workspace, project, API key or end customer"],
+  ["billing", "Straight from your providers"],
   ["alerts", "Email on Free; signed webhook on Pro, at 80% and 100%"],
   ["sign-in", "GitHub, then passkey. Invite-only in the beta"],
   ["plans", "Free, or Pro at $29 a month per workspace"],

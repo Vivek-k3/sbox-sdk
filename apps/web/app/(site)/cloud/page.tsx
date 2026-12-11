@@ -15,13 +15,14 @@ import {
   SIGN_IN,
   Spec,
   Spend,
+  Usage,
 } from "../_matrix/cloud";
 import { DotStrip, Foot, Nav, Page } from "../_matrix/ui";
 
 /* sbox cloud, set on the same dot-matrix panel as the SDK site. */
 
 const description =
-  "Sandbox Cloud (sbox cloud) gives your code one API key for every sandbox provider. Bring your own keys; it routes, fails over and caps what every project, key and customer can spend.";
+  "Sandbox Cloud (sbox cloud): one key for every sandbox provider, with routing, failover and usage in one place. Bring your own provider keys; each provider bills you directly.";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/cloud" },
@@ -86,6 +87,7 @@ const Cloud = () => (
       <How />
       <Routing />
       <Outage />
+      <Usage />
       <DotStrip />
       <Spend />
       <Guards />
@@ -94,7 +96,7 @@ const Cloud = () => (
       <CloudCta />
     </main>
     <Foot
-      blurb="One key for every sandbox provider. Bring your own keys; sbox routes, fails over and caps your spend."
+      blurb="One key for every sandbox provider, with routing, failover and usage in one place."
       cols={[
         [
           "sbox cloud",
