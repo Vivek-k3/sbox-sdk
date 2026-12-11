@@ -161,9 +161,9 @@ jobs:
         run: pnpm --filter web build
 
   # Pack the package and install the tarball into fresh npm projects the way a
-  # user would (alone, with @openai/agents, with @cloudflare/sandbox). npm's
-  # strict peer resolution failed with ERESOLVE on 0.1.0–0.2.5 while pnpm was
-  # fine, so this runs plain npm, not pnpm.
+  # user would (alone, with @openai/agents, with @cloudflare/sandbox, with ai@5/6/7).
+  # npm's strict peer resolution failed with ERESOLVE on 0.1.0–0.2.5 while pnpm
+  # was fine, so this runs plain npm, not pnpm.
   npm-install:
     runs-on: ubuntu-latest
 

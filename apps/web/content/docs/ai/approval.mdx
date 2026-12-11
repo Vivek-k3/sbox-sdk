@@ -67,7 +67,7 @@ The policy is authored once; each adapter maps a decision into that framework's 
 | `ask`    | native `needsApproval` → a `RunResult` interruption your host approves/rejects | awaits `policy.onApprovalRequest`; runs if it resolves `true`, otherwise returns a denial the model reads |
 | `deny`   | denial message                                                                 | denial message                                                                                            |
 
-[OpenAI Agents](/ai/openai) has built-in human-in-the-loop, so `ask` surfaces as an interruption on the run result. The other frameworks have no native gate in their current releases, so `ask` calls your `onApprovalRequest` callback. If you don't provide one, `ask` proceeds — human-in-the-loop is opt-in, so the tools never silently block.
+[OpenAI Agents](/ai/openai) has built-in human-in-the-loop, so `ask` surfaces as an interruption on the run result. On AI SDK v7, `toolApproval(sandbox)` from `sbox-sdk/ai-sdk` maps `ask` to AI SDK 7's call-site `toolApproval` (`"user-approval"`). Otherwise (AI SDK v5/v6, or without `toolApproval`, and the other frameworks), `ask` calls your `onApprovalRequest` callback. If you don't provide one, `ask` proceeds — human-in-the-loop is opt-in, so the tools never silently block.
 
 ## Risk classes
 

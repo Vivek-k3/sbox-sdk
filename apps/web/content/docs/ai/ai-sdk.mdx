@@ -5,7 +5,7 @@ description: Project sandbox tools into the AI SDK's tool() shape as a map for g
 
 ## Installation
 
-`ai` is an optional peer dependency, loaded only when you use this adapter.
+`ai` is an optional peer dependency (`^5.0.0 || ^6.0.0 || ^7.0.0`), loaded only when you use this adapter. AI SDK 7 requires **Node.js 22+** and **ESM**.
 
 ```package-install
 sbox-sdk ai
@@ -59,7 +59,7 @@ const tools = {
 
 ## Approval
 
-The stable AI SDK (`ai@5`) has no `needsApproval` field on a tool, so this adapter enforces the [policy](/ai/approval) inside `execute`: a `deny` decision returns a message the model reads, and `ask` awaits `policy.onApprovalRequest` when you provide one.
+`ai@5` has no `needsApproval` field on a tool, and `ai@7` deprecates tool-level `needsApproval` in favor of call-site `toolApproval`. By default, this adapter enforces the [policy](/ai/approval) inside `execute`: a `deny` decision returns a message the model reads, and `ask` awaits `policy.onApprovalRequest` when you provide one.
 
 ```ts
 plugins: [
@@ -73,9 +73,23 @@ plugins: [
 ];
 ```
 
-For AI SDK v7's call-site approval, `toolApproval(sandbox)` builds the matching `{ [toolName]: (input) => "user-approval" | undefined }` map from the same policy.
+For AI SDK v7's call-site approval, `toolApproval(sandbox, opts)` builds the matching `{ [toolName]: (input) => "user-approval" | undefined }` map from the same policy:
+
+```ts
+import { generateText, isStepCount } from "ai";
+import { toolApproval } from "sbox-sdk/ai-sdk";
+
+const result = await generateText({
+  model,
+  prompt: "Clean up temporary files in /tmp",
+  tools: sandbox.tools,
+  toolApproval: toolApproval(sandbox),
+  stopWhen: isStepCount(8),
+});
+```
 
 ## Notes
 
-- Peer range: `ai@^5 || ^6`.
+- Peer range: `ai@^5.0.0 || ^6.0.0 || ^7.0.0` (`ai@7` requires Node.js 22+ and ESM).
+- AI SDK 7 uses `isStepCount` instead of `stepCountIs` and `result.stream` instead of `result.fullStream`.
 - Returns each tool's result as text. Mastra agents accept AI SDK tools too — see [Mastra](/ai/mastra).

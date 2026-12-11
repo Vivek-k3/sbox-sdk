@@ -3,13 +3,16 @@
  * sandbox tool registry into the AI SDK's `tool()` shape, keyed by tool name so
  * the result drops straight into `generateText({ tools })` / `streamText`.
  *
- * Approval: stable `ai` v5 has no `needsApproval` field on a tool, so the
- * `SandboxPolicy` is enforced inside `execute` — `"deny"` short-circuits with a
- * message the model reads, and `"ask"` awaits `policy.onApprovalRequest` when
- * one is configured (otherwise it proceeds; HITL is opt-in). For AI SDK v7,
- * `toolApproval()` builds the call-site approval map instead.
+ * Approval: `ai` v5 has no `needsApproval` field on a tool, and `ai` v7
+ * deprecates tool-level `needsApproval` in favor of call-site `toolApproval`.
+ * By default, `SandboxPolicy` is enforced inside `execute` — `"deny"`
+ * short-circuits with a message the model reads, and `"ask"` awaits
+ * `policy.onApprovalRequest` when configured (otherwise it proceeds; HITL is
+ * opt-in). For AI SDK v7, `toolApproval()` builds the call-site approval map
+ * (`generateText({ tools, toolApproval })`, `streamText`, or `ToolLoopAgent`).
  *
- * Peer dependency: `ai` (optional).
+ * Peer dependency: `ai` (^5 || ^6 || ^7, optional; `ai@7` requires Node 22+
+ * and ESM).
  */
 import { tool } from "ai";
 import type { Tool } from "ai";
@@ -55,7 +58,7 @@ export function toAISDKTools(
     tools[spec.name] = tool({
       description: spec.description,
       execute: async (input, options): Promise<string> => {
-        const ctx: ToolRunContext = { sandbox, signal: options.abortSignal };
+        const ctx: ToolRunContext = { sandbox, signal: options?.abortSignal };
         const denied = await enforcePolicy(spec, input, ctx, policy);
         if (denied !== null) {
           return denied;
@@ -89,7 +92,7 @@ export function aiSdk(): FrameworkAdapter<AISDKToolSet> {
 }
 
 /**
- * AI SDK v7 forward-compat: build the call-site `toolApproval` map
+ * Build the AI SDK v7 call-site `toolApproval` map
  * (`generateText({ tools, toolApproval })`) from the same policy. Each entry
  * returns `"user-approval"` when the policy says "ask", else `undefined`.
  */

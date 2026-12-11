@@ -111,7 +111,7 @@ describe("ai({ framework: aiSdk() }) plugin", () => {
   });
 });
 
-describe("toolApproval (AI SDK v7 forward-compat)", () => {
+describe("toolApproval (AI SDK v7)", () => {
   it("maps ask-tools to 'user-approval' and others to undefined", async () => {
     const sandbox = await makeSandbox();
     const map = toolApproval(sandbox);
