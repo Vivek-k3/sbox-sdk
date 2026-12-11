@@ -728,9 +728,16 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
           ]);
           const exitCode = await proc.wait();
           const limit = eopts.timeoutMs;
-          // Modal enforced timeoutMs natively and killed the process.
+          // Modal enforced timeoutMs natively and killed the process. Timers
+          // can fire a millisecond "early" by Date.now(), so allow some slack.
+          const slack =
+            limit !== undefined && limit > 0
+              ? Math.min(50, Math.floor(limit / 4))
+              : 0;
           finish(
-            limit !== undefined && limit > 0 && Date.now() - startedAt >= limit
+            limit !== undefined &&
+              limit > 0 &&
+              Date.now() - startedAt >= limit - slack
               ? new SandboxError(
                   "Timeout",
                   `command timed out after ${limit}ms`,

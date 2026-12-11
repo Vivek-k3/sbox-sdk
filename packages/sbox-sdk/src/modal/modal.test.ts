@@ -525,7 +525,10 @@ class FakeSandbox {
       );
     }
     if (params?.timeoutMs) {
-      const t = setTimeout(() => ac.abort(), params.timeoutMs);
+      const t = setTimeout(
+        () => ac.abort(),
+        params.timeoutMs - world.nativeTimeoutEarlyMs
+      );
       void done.finally(() => clearTimeout(t));
     }
     const exit = done.then((code) => {
@@ -561,6 +564,8 @@ class FakeWorld {
   exhausted = false;
   /** Every `sh -c` script passed to `sandbox.exec`. */
   execs: string[] = [];
+  /** Fire Modal's native exec timeout this much early (timer skew). */
+  nativeTimeoutEarlyMs = 0;
 }
 let world = new FakeWorld();
 
@@ -1033,7 +1038,7 @@ describe("modal: conformance (offline, fake SDK)", () => {
       }
     );
     const failed = report.checks.filter((c) => !c.ok);
-    expect(failed).toEqual([]);
+    expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
     expect(report.checks.length).toBeGreaterThan(35);
   }, 60_000);
 });
@@ -1079,6 +1084,14 @@ describe("modal: kill semantics", () => {
     const p = await sb.commands.spawn("sleep 30");
     await p.kill();
     expect(await settledWithin(p.wait(), 50)).toBe(true);
+  });
+
+  it("a native timeout that fires a little early still reports Timeout", async () => {
+    world.nativeTimeoutEarlyMs = 20;
+    const sb = await boot();
+    await expect(
+      sb.commands.run("sleep 30", { timeoutMs: 400 })
+    ).rejects.toMatchObject({ code: "Timeout" });
   });
 
   it("killing a command that already finished skips the process-tree kill", async () => {
