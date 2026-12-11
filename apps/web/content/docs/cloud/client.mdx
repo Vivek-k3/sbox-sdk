@@ -1,0 +1,135 @@
+---
+title: Cloud client
+description: Use cloud() from sbox-sdk/cloud to create sandboxes through Sandbox Cloud with one API key, and handle its errors.
+---
+
+`cloud()` from `sbox-sdk/cloud` is a provider for Sandbox Cloud. You hold one API key. The gateway routes each create to your own provider keys, which you store in Sandbox Cloud. Bring your own provider keys; each provider bills you directly.
+
+`cloud()` returns a provider, so you pass it to `createSandboxClient` like any adapter.
+
+## Quickstart
+
+Set your API key:
+
+```sh
+export SBOX_API_KEY=...
+```
+
+Create a client and a sandbox:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { cloud } from "sbox-sdk/cloud";
+
+const client = createSandboxClient({ provider: await cloud() });
+
+const sandbox = await client.create();
+const res = await sandbox.commands.run("echo hello");
+console.log(res.stdout);
+
+await sandbox.destroy();
+await client.dispose();
+```
+
+`cloud()` is async. It asks the gateway which capabilities your account's routes share, so the API you get matches what the gateway can serve. It throws if that request fails.
+
+## Options
+
+```ts
+function cloud<const Req extends CapabilityName = never>(
+  options?: CloudOptions<Req>
+): Promise<CloudProvider<Req>>;
+```
+
+| Option       | Type               | Default                                                      | Description                                                                                              |
+| ------------ | ------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `apiKey`     | `string`           | `process.env.SBOX_API_KEY`                                   | Gateway API key. Sent as `Authorization: Bearer <key>`.                                                  |
+| `baseUrl`    | `string`           | `process.env.SBOX_BASE_URL`, else `https://api.sbox-sdk.dev` | Gateway origin. A trailing `/` is removed. Requests go to `<baseUrl>/v1/...`.                            |
+| `requires`   | `CapabilityName[]` | `[]`                                                         | Capabilities every route must provide. Same meaning as in [`router`](/api/router#required-capabilities). |
+| `customerId` | `string`           | none                                                         | Your end customer. Sent as the `sbox-customer` header.                                                   |
+| `fetch`      | `typeof fetch`     | `globalThis.fetch`                                           | Custom transport, for tests or proxies.                                                                  |
+
+If there is no API key, `cloud()` throws an `Unauthorized` error before it makes any request.
+
+`baseUrl` also lets you point the client at a gateway you host yourself with `createGatewayHandler()` from `sbox-sdk/cloud/server`.
+
+### Customer id
+
+`customerId` is your own id for the end customer a client acts for, such as a user or org id. The gateway tags sandboxes created through the client with it, so cost can be broken down per customer.
+
+```ts
+const provider = await cloud({ customerId: "org_123" });
+```
+
+- The id is trimmed and must be 1 to 128 printable ASCII characters. Anything else throws a `Validation` error.
+- One client has one customer id. Create one client per customer to tag each separately.
+- Per-customer caps and signed webhook alerts are Pro features on Sandbox Cloud. See [Budgets](/cloud/budgets#per-customer-caps).
+
+### Required capabilities
+
+```ts
+const provider = await cloud({ requires: ["snapshot"] });
+```
+
+If the gateway cannot serve a capability you require, `cloud()` throws a `Validation` error that lists the missing ones. `provider.routes` lists the route names the gateway reported for your account.
+
+## What the gateway does
+
+- It authenticates your API key.
+- It routes each create to one of your provider accounts, using the provider keys you stored in Sandbox Cloud. Routing works like [`router`](/api/router).
+- It records usage and estimates spend for [budgets](/cloud/budgets) and alerts. See [How spend estimates work](/cloud/spend-estimates).
+
+Your provider keys stay in Sandbox Cloud. Your code holds only the sbox API key.
+
+### Limits of the wire protocol
+
+Some features do not cross the gateway and are reported as unsupported, whatever the provider can do: `codeInterpreter`, `filesWatch`, `proxiedFetch`, `pty`, `statefulKernel`, `stdin`, `templateBuild` and `volumes`.
+
+Previews are provider URLs. The gateway does not proxy them.
+
+`create()` sends your `idempotencyKey` as the `idempotency-key` header. If you set none, the client sends the key it generated for that create, so its own retries carry the same key.
+
+## Errors
+
+Failed requests become [`SandboxError`](/general/errors). The gateway sends an error body with `code`, `message`, `provider`, `status`, `retryable` and `reason`. A response with no readable error body becomes a `Provider` error with the HTTP status. A network failure is also a `Provider` error.
+
+### Budget refusals
+
+When a spend cap refuses a create, the error has `code: "QuotaExceeded"`, `reason: "budget"` and `retryable: false`. The client never retries it. The cap holds until you raise it or the month rolls over.
+
+```ts
+import { SandboxError } from "sbox-sdk";
+
+try {
+  await client.create();
+} catch (e) {
+  if (e instanceof SandboxError && e.code === "QuotaExceeded") {
+    if (e.reason === "budget") {
+      // A cap is reached. Retrying will not help.
+    } else if (e.reason === "rate_limit") {
+      // Wait e.retryAfterMs, then try again.
+    }
+  }
+  throw e;
+}
+```
+
+`isBudgetError(e)` from `sbox-sdk` is a shorthand for the budget check. See [Budgets](/cloud/budgets) for the caps and when they apply.
+
+### Rate limits and Retry-After
+
+A rate-limited create is `QuotaExceeded` with `reason: "rate_limit"` and `retryable: true`.
+
+If the response has a `Retry-After` header, the error carries it as `retryAfterMs`. The header can be whole seconds or an HTTP date. A value that cannot be parsed leaves `retryAfterMs` unset.
+
+The client's default retry waits at least `retryAfterMs` before the next attempt. If the server asks for more than 30 seconds, the client throws the error instead of waiting, and you can read `retryAfterMs` to decide. A custom `retry.delayMs` replaces this behaviour. See [Retries & fallback](/general/retries).
+
+### Other errors
+
+| Error code     | Cloud-specific cause                                                        |
+| -------------- | --------------------------------------------------------------------------- |
+| `Unauthorized` | No API key, or the gateway rejected it.                                     |
+| `Validation`   | Invalid `customerId`, a protocol version mismatch, or a missing capability. |
+| `Provider`     | Network failure, or an error response with no readable body.                |
+
+Unknown `reason` values can appear in the future, so match the ones you handle.
