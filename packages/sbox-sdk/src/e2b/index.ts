@@ -7,7 +7,8 @@
  * The SDK is lazy-imported on first use, so importing this subpath stays cheap.
  * Every SDK call goes through one `new E2B({ apiKey, domain })` client, so a
  * self-hosted `domain` reaches every call (sandboxes, templates, volumes,
- * secrets).
+ * secrets). The SDK has no `fetch` hook, only `proxy`: see `E2BOptions.proxy`
+ * for exactly which traffic it covers.
  */
 import type {
   CommandHandle,
@@ -90,6 +91,32 @@ export interface E2BOptions {
   allowPublicTraffic?: boolean;
   /** Timeout for each E2B API request, ms. SDK default: 60 000. */
   requestTimeoutMs?: number;
+  /**
+   * Forward proxy URL (`http://user:pass@host:port`) for the E2B SDK's own
+   * HTTP traffic, tunnelled with `CONNECT`. Use it to force that traffic
+   * through an egress proxy you control (for example one that only connects
+   * to public IPs, to stop SSRF via DNS rebinding or redirects).
+   *
+   * **There is no `fetch` option:** `e2b` builds its fetchers internally and
+   * exposes no `fetch`, agent or dispatcher hook. `proxy` is the only one it
+   * has, so this is the only way to steer its requests.
+   *
+   * Goes through the proxy: every control-plane API call (sandboxes,
+   * snapshots, templates, volumes, secrets) and every sandbox call to envd
+   * (commands, PTY, files, watch).
+   *
+   * Does NOT go through it:
+   * - `sandbox.code.*` (`runCode`, `createContext`): `@e2b/code-interpreter`
+   *   calls the global `fetch` on the sandbox's Jupyter port.
+   * - Dockerfile template builds that upload a `COPY`/`ADD` context: the
+   *   SDK PUTs the tarball to a URL returned by the API with a plain fetch.
+   * - `ports.fetch()`: it uses the `fetch` of `createSandboxClient({ fetch })`.
+   *
+   * The SDK honours `proxy` only on Node 22.19+ (it needs `undici`) and
+   * silently drops it on Bun, Deno and older Node. The adapter throws a
+   * `Validation` error there instead of sending requests unproxied.
+   */
+  proxy?: string;
 }
 
 export const E2B_CAPS = {
@@ -419,6 +446,48 @@ function wrap(e: unknown): SandboxError {
   return mapE2BError(e) ?? SandboxError.wrap(e, "e2b");
 }
 
+/** First Node release whose `undici` path honours E2B's `proxy` option. */
+const PROXY_MIN_NODE = [22, 19, 0] as const;
+
+/** Runtime facts `e2bProxyUnsupported` needs (injectable for tests). */
+export interface E2BRuntime {
+  bun?: boolean;
+  deno?: boolean;
+  /** `process.versions.node` when running on Node. */
+  node?: string;
+}
+
+function currentRuntime(): E2BRuntime {
+  const g = globalThis as { Bun?: unknown; Deno?: unknown };
+  const proc = globalThis.process as NodeJS.Process | undefined;
+  return {
+    bun: g.Bun !== undefined,
+    deno: g.Deno !== undefined,
+    node: proc?.release?.name === "node" ? proc.versions.node : undefined,
+  };
+}
+
+/**
+ * Why E2B's `proxy` option would be silently ignored on this runtime, or
+ * `undefined` when it is honoured. The SDK builds its proxy-aware fetcher
+ * only on Node >= 22.19 and otherwise falls back to the global `fetch`.
+ */
+export function e2bProxyUnsupported(rt: E2BRuntime): string | undefined {
+  if (rt.bun || rt.deno || rt.node === undefined) {
+    return "the E2B SDK only applies `proxy` on Node";
+  }
+  const have = rt.node.split(".").map((p) => Number.parseInt(p, 10) || 0);
+  for (const [i, want] of PROXY_MIN_NODE.entries()) {
+    const got = have[i] ?? 0;
+    if (got !== want) {
+      return got > want
+        ? undefined
+        : `the E2B SDK only applies \`proxy\` on Node ${PROXY_MIN_NODE.join(".")}+ (this is ${rt.node})`;
+    }
+  }
+  return undefined;
+}
+
 function isCommandExit(e: unknown): boolean {
   return (
     (cached !== null && e instanceof cached.CommandExitError) ||
@@ -517,16 +586,27 @@ export const e2b = defineProvider<E2BCaps, E2BSandbox, E2BOptions>(
     let clientP: Promise<E2BClient> | undefined;
     const getClient = (): Promise<E2BClient> => {
       clientP ??= loadE2B()
-        .then(
-          (mod) =>
-            new mod.E2B({
-              ...(opts.apiKey === undefined ? {} : { apiKey: opts.apiKey }),
-              ...(opts.domain === undefined ? {} : { domain: opts.domain }),
-              ...(opts.requestTimeoutMs === undefined
-                ? {}
-                : { requestTimeoutMs: opts.requestTimeoutMs }),
-            })
-        )
+        .then((mod) => {
+          if (opts.proxy !== undefined) {
+            // Fail closed: the SDK would otherwise drop `proxy` and send
+            // every request direct.
+            const why = e2bProxyUnsupported(currentRuntime());
+            if (why !== undefined) {
+              throw fail(
+                "Validation",
+                `e2b({ proxy }) can't be honoured: ${why}`
+              );
+            }
+          }
+          return new mod.E2B({
+            ...(opts.apiKey === undefined ? {} : { apiKey: opts.apiKey }),
+            ...(opts.domain === undefined ? {} : { domain: opts.domain }),
+            ...(opts.proxy === undefined ? {} : { proxy: opts.proxy }),
+            ...(opts.requestTimeoutMs === undefined
+              ? {}
+              : { requestTimeoutMs: opts.requestTimeoutMs }),
+          });
+        })
         .catch((error: unknown) => {
           clientP = undefined;
           throw error;

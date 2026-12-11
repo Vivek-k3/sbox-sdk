@@ -142,6 +142,18 @@ Daytona counts idle time from SDK activity, not preview traffic. `getInfo()` ref
 
 Flags: `preservesMemoryOnPause: true`, `preservesDiskOnStop: true`, `perCommandEnvCwd: false` (the core prefixes `cd`/`export`), `exitCodeNative: true`, `previewBrowserAuth: true`, `previewModel: "subdomain"`.
 
+## Outbound HTTP and custom `fetch`
+
+The adapter has no `fetch`, proxy or dispatcher option, because `@daytona/sdk` (2.1, v0 surface) offers no way to inject one. Its axios clients come from a private factory, and the other transports are built inside the SDK. Nothing a caller supplies reaches these:
+
+- **Control plane** (create, get, list, start, stop, delete, snapshots, volumes, secrets) and **toolbox calls to a sandbox** (files, commands and sessions, git): axios.
+- **Build-log streaming** (`templates.build` log events): global `fetch` to a URL the API returns.
+- **PTY and the code interpreter** (`pty.*`, `sandbox.code.*`): WebSockets.
+- **Sandbox event stream**: a Socket.IO connection to `apiUrl`, opened when the client is created.
+- **Dockerfile `COPY` contexts** (`templates.build`): S3 uploads to an endpoint the API returns.
+
+A custom `apiUrl` is therefore trusted as-is. If it comes from an untrusted source, restrict outbound connections at the network layer (a firewall, or an egress proxy for the whole process). The `HTTP_PROXY` / `HTTPS_PROXY` variables are honoured by the axios calls only, and apply to every axios client in the process.
+
 ## Known limitations
 
 - `resources` only apply to image-based creates (`template: "debian:12"`). On snapshot-based creates they throw `Validation`, so set them on the template instead.
