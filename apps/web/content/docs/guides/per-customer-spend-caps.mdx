@@ -53,7 +53,7 @@ Most of the work is in the edge cases: sandboxes that end silently, clock skew, 
 
 ## How Sandbox Cloud does it
 
-Sandbox Cloud is a hosted gateway in front of **your own** provider keys. It doesn't resell compute: providers bill you directly. You tag the end-customer on the client:
+Sandbox Cloud is a hosted gateway in front of **your own** provider keys. It runs on your provider keys, and providers bill you directly. You tag the end-customer on the client:
 
 ```ts
 import { createSandboxClient } from "sbox-sdk";

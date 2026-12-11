@@ -31,15 +31,9 @@ In `sbox-sdk` that's `failover: "safe"`, the default. The other modes are `"alwa
 ```bash
 mkdir sandbox-failover && cd sandbox-failover
 npm init -y && npm pkg set type=module
-pnpm add sbox-sdk
-pnpm add -D tsx typescript
+npm i sbox-sdk
+npm i -D tsx typescript
 ```
-
-<Callout type="warn">
-  With npm, `npm i sbox-sdk` currently fails with `ERESOLVE` because of a
-  conflict between two optional peer dependencies. Use pnpm, or `npm i sbox-sdk
-  --legacy-peer-deps` until 0.2.6.
-</Callout>
 
 ## Step 1: see the failover rule work, offline
 
@@ -116,7 +110,7 @@ If the first provider had answered `Unauthorized` or `QuotaExceeded`, the router
 Swap the test providers for E2B and Daytona. You need both provider SDKs (they're optional peer dependencies of `sbox-sdk`) and an API key for each.
 
 ```bash
-pnpm add @e2b/code-interpreter @daytona/sdk
+npm i @e2b/code-interpreter @daytona/sdk
 export E2B_API_KEY=... DAYTONA_API_KEY=...
 ```
 
