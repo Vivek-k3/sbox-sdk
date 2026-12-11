@@ -131,8 +131,9 @@ export async function runOverhead(
         cfg.strategy === "direct"
           ? "direct"
           : `router ${cfg.strategy} (${cfg.candidates} candidates)`;
+      const warmup = latencyMs > 0 ? Math.min(opts.warmup, 20) : opts.warmup;
       opts.onProgress?.(
-        `overhead: latency=${latencyMs}ms ${label} — warmup ${opts.warmup}, timed ${opts.iterations}`
+        `overhead: latency=${latencyMs}ms ${label} — warmup ${warmup}, timed ${opts.iterations}`
       );
       const client = makeClient(latencyMs, cfg.candidates, cfg.strategy);
       const samples: Record<Op, number[]> = {
@@ -146,7 +147,6 @@ export async function runOverhead(
       // Unmeasured warmup of the full op path: JIT warm-up plus seeded
       // `fastest` latency stats. Capped on injected-latency cells where each
       // warmup iteration costs real wall time.
-      const warmup = latencyMs > 0 ? Math.min(opts.warmup, 20) : opts.warmup;
       await runIterations(warmup, concurrency, () => iteration(client));
       await runIterations(opts.iterations, concurrency, () =>
         iteration(client, samples)
