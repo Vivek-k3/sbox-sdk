@@ -3,8 +3,12 @@ import { modal } from "./index.js";
 
 export const live: LiveConfig = {
   conformance: {
-    // Modal's default sandbox lifetime is 5 minutes; give the suite room.
-    spec: { lifecycle: { maxAgeMs: 30 * 60_000 } },
+    spec: {
+      // Modal's default sandbox lifetime is 5 minutes; give the suite room.
+      lifecycle: { maxAgeMs: 30 * 60_000 },
+      // Runtime egress changes need a sandbox created with a network policy.
+      network: { mode: "allow-all" },
+    },
     // Modal templates can't COPY local context (JS SDK limitation).
     template: {
       source: {

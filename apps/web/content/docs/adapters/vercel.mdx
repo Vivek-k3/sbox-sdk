@@ -83,8 +83,10 @@ const copy = await client.create({ fromSnapshot: snap }); // source: { type: "sn
 await sandbox.snapshots!.list();
 await sandbox.snapshots!.delete(snap);
 
-const [child] = await sandbox.fork(); // Sandbox.fork({ sourceSandbox }), copies config + disk
+const [child] = await sandbox.fork(); // snapshot, then Sandbox.fork({ sourceSandbox })
 ```
+
+Vercel restores a fork from the source's **latest snapshot**, not its live disk. So `fork()` takes a snapshot first, which means children see everything the parent wrote up to the call. Like `snapshots.create()`, that stops the parent's session, and the next call resumes it.
 
 Snapshots capture the **disk only** (`includesMemory: false`). Restoring one boots a new sandbox, so in-place `snapshots.restore()` is not available.
 
@@ -162,14 +164,14 @@ await client.create({ volumes: [{ id: data.id, mountPath: "/data" }] });
 | Capability                    |    Level    | Notes                                                          |
 | ----------------------------- | :---------: | -------------------------------------------------------------- |
 | `streaming` / `background`    |   native    | detached `runCommand` + `logs()`, stderr kept separate         |
-| `killProcess`                 |   native    | `Command.kill(signal)`                                         |
+| `killProcess`                 |   native    | process-tree kill via a pid file under `/tmp/.sbox-proc`       |
 | `stdin`                       |   native    | `spawn()` opens stdin (`writeStdin`); `run()` stdin is closed  |
 | `pty`                         |   native    | `openInteractive()` WebSocket                                  |
 | `list`                        |   native    | `Sandbox.list`, fully paginated                                |
 | `stop`                        |   native    | the filesystem persists (`preservesDiskOnStop`)                |
 | `pause`                       |  emulated   | `stop()` + resume; no memory (`preservesMemoryOnPause: false`) |
 | `setTimeout`                  |   native    | `update({ timeout })`                                          |
-| `snapshot` / `fork`           |   native    | disk only                                                      |
+| `snapshot` / `fork`           |   native    | disk only; `fork()` snapshots the parent first                 |
 | `egressControl`               |   native    | incl. `deny` and `inject`                                      |
 | `exposePort`                  |   native    | public `vercel.run` URLs                                       |
 | `volumes`                     |   native    | Drives                                                         |
@@ -207,5 +209,7 @@ await client.create({ volumes: [{ id: data.id, mountPath: "/data" }] });
 - **No idle timeout.** `timeout` is a wall-clock limit per session, so `idleTimeoutMs` is treated as one. Persistent sandboxes always auto-resume on the next call, so `autoResume` has no effect.
 - **Metrics are cumulative.** `metrics()` reports `memoryTotalMB` and a lifetime-average `cpuPercent` (active CPU ÷ wall time × vCPUs). The raw usage counters are in `raw`. Vercel doesn't expose point-in-time memory or disk usage.
 - **Snapshots stop the session.** The next command resumes it.
+- **`fork()` stops the parent's session.** A fork restores the parent's latest snapshot, so `fork()` snapshots the parent first. That stops the parent's session and kills its running processes, PTYs and preview listeners; the next call resumes it with the same filesystem. `fork()` needs a persistent sandbox and fails with `Conflict` on one created with `onIdle: "destroy"`.
 - **`pause()` needs a persistent sandbox.** On a sandbox created with `onIdle: "destroy"`, the filesystem is discarded when the session stops.
 - **`commands.list()` is unavailable.** Vercel has no API to list a session's commands. `commands.connect(id)` and `commands.kill(id)` work by command id.
+- **Kill walks the process tree.** `Command.kill` only signals the command's own pid, so the child of a `sh -c` (say, `sleep`) would keep running and hold the output open. Each command therefore runs under a small `sh` wrapper that starts it in its own session (`setsid`) and records its pids under `/tmp/.sbox-proc`. `kill()` signals the command's process group, which also reaches children a shell detached (`sh -c "sleep 30 &"`), and walks `/proc` for any other descendants (default `SIGKILL`). A signal other than `SIGKILL` leaves the wrapper running, so a command that traps it keeps going and `wait()` reports its real exit. This needs `/proc`, `grep`, `cut` and `sed`, which every Vercel image has.

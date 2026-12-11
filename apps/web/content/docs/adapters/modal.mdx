@@ -91,11 +91,12 @@ const sb = await client.create({ template: tpl });
 | `name` / `idempotencyKey` | sandbox `name` (unique per App); a retried create reuses it             |
 | `metadata`                | `tags` (`list()` filters by them on the server)                         |
 
-`getInfo()` calls `poll()` (and `getTags()`). Modal sandboxes can't be stopped or restarted, so a finished sandbox reports `destroyed`. `list()` only returns live sandboxes in the App. `getOrCreate` is native (`sandboxes.fromName`).
+`getInfo()` calls `poll()` (and `getTags()`). Modal sandboxes can't be stopped or restarted, so a finished sandbox reports `destroyed`. `destroy()` terminates and waits (up to 30 s) until Modal reports the sandbox finished, so it's gone from `list()` when it returns. `list()` only returns live sandboxes in the App: it checks each with `poll()`, because Modal keeps listing a sandbox for a moment after it finishes. `getOrCreate` is native (`sandboxes.fromName`).
 
 ## Network, secrets and volumes
 
-- **Egress:** `block-all` → `blockNetwork`. `allow-list` → `outboundCidrAllowlist` + `outboundDomainAllowlist` (a dimension you leave empty gets `[]`). At runtime, `setEgressPolicy` calls `updateNetworkPolicy` (`allow-all` = `["0.0.0.0/0"]` / `["*"]`). Deny rules aren't supported.
+- **Egress:** a `network` policy is always sent as allow lists: `outboundCidrAllowlist` + `outboundDomainAllowlist` (`allow-all` = `["0.0.0.0/0"]` / `["*"]`, `block-all` = `[]` / `[]`, and a dimension you leave empty in `allow-list` gets `[]`). At runtime, `setEgressPolicy` calls `updateNetworkPolicy`. Deny rules aren't supported.
+- **Runtime egress changes need `network` at create.** Modal can't restrict a sandbox that was created with open network access. To start open and restrict later, create with `network: { mode: "allow-all" }`; without it, `setEgressPolicy` throws a `Conflict` error that says so.
 - **Header injection** (`network.inject`) becomes Modal's `ExperimentalOutboundPolicy`. For a `SecretRef` header, `name` is the Modal Secret, and `envVar` (default `name`) is the key inside it. The adapter writes the header value as `$<key>`, and Modal fills it in outside the sandbox. Plain string values are static headers. Runtime updates only work on sandboxes created with an injection policy.
 - **Secrets:** a `SecretRef` without a `value` → `secrets.fromName`. With a value → `secrets.fromObject`. Both are injected as env vars.
 - **Volumes:** `client.volumes` wraps `volumes.fromName` / `delete`, and `list` pages through the control-plane `volumeList`. `spec.volumes` mounts by name or `vo-` id. `readOnly` uses `withMountOptions({ readOnly: true })`.
@@ -109,7 +110,7 @@ const sb = await client.create({ template: tpl });
 | `pty`                                    |   native    | `exec({ pty: true })`; resize via `stty`; no reattach (`pty.connect`)      |
 | `filesUpload` / `filesWatch`             |   native    | `sandbox.filesystem` (`readBytes`, `writeBytes`, `watch`, …)               |
 | `exposePort` / `privatePreview`          |   native    | tunnels + connect tokens; `previewBrowserAuth: true`                       |
-| `egressControl` / `secretsVault`         |   native    | allow lists, runtime updates, header injection                             |
+| `egressControl` / `secretsVault`         |   native    | allow lists, header injection; runtime updates need `network` at create    |
 | `snapshot`                               |   native    | `snapshotFilesystem()` → image id; restore with `create({ fromSnapshot })` |
 | `volumes` / `templateBuild`              |   native    | sources: `dockerfile`, `image`, `snapshot`                                 |
 | `gpu` / `region`                         |   native    | `"A100"` / `"H100:2"`; `regions: [region]`                                 |
@@ -120,7 +121,7 @@ Flags: `perCommandEnvCwd: true` (`workdir`/`env` passed natively), `exitCodeNati
 
 ## Known limitations
 
-- `kill()` needs `/proc`, `grep` and `cut` in the image (any normal Linux image). The core's timeout backstop still applies.
+- `kill()` needs `/proc`, `grep`, `cut` and `sed` in the image (any normal Linux image). It signals the command's process group (via `setsid` when the image has it) and any other descendants. A kill right after `spawn()` waits up to 3 s for the command to record its pid. With a signal other than `SIGKILL`, `wait()` reports the command's real exit, so a command that traps `SIGTERM` keeps running until it exits or gets `SIGKILL`. The core's timeout backstop still applies.
 - `resources.diskMB` and `shmMB` have no Modal equivalent and are ignored.
 - Memory snapshots (`mode: "memory"`) need Modal's experimental snapshot flag at create time and aren't offered.
 - `rename` uses the core's `mv` polyfill (the Modal filesystem API has no move).

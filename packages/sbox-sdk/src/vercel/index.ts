@@ -17,7 +17,15 @@ import type {
   SandboxRegion,
 } from "@vercel/sandbox";
 
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  AsyncQueue,
+  defineProvider,
+  isLethalSignal,
+  killTreeScript,
+  SandboxError,
+  TRACKED_ARG0,
+  trackedScript,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityFlags,
@@ -138,6 +146,8 @@ const VERCEL_FLAGS: CapabilityFlags = {
 const MAX_TAGS = 5;
 /** Vercel exposes at most 15 ports per sandbox. */
 const MAX_PORTS = 15;
+/** How many finished command ids a handle remembers (see `killCommand`). */
+const FINISHED_IDS_MAX = 256;
 
 /** Legacy 1.x/2.x `runtime` names mapped to their managed images. */
 const LEGACY_RUNTIME_IMAGES: Readonly<Record<string, string>> = {
@@ -483,6 +493,22 @@ function toSignal(signal: string | undefined): KillSignal {
   }
 }
 
+/**
+ * The process-tree id of a command started through the tracked wrapper, read
+ * back from its args (`sh -c <script> sbox-exec <cmd>`). Lets `killProcess`
+ * work on a command another client started.
+ */
+export function treeIdOf(c: Command): string | undefined {
+  const args = (c as unknown as { cmd?: { args?: unknown } }).cmd?.args;
+  if (!Array.isArray(args) || args[2] !== TRACKED_ARG0) {
+    return undefined;
+  }
+  const script = args[1];
+  return typeof script === "string"
+    ? /\/\.sbox-proc\/([\w-]+)/.exec(script)?.[1]
+    : undefined;
+}
+
 function snapshotRef(
   s: { id: string; createdAt: number | Date },
   raw: unknown,
@@ -700,16 +726,52 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
     ): DriverHandle<VercelSandbox> => {
       let sb = initial;
       const name = initial.name;
+      /**
+       * Vercel command id → our process-tree id, for running commands started
+       * here. Entries are removed when the command finishes.
+       */
+      const treeIds = new Map<string, string>();
+      /**
+       * Recently finished command ids (`Command.exitCode` isn't updated by
+       * `wait()`, so track them here). Bounded.
+       */
+      const finishedCmds = new Set<string>();
+      const markFinished = (cmdId: string) => {
+        treeIds.delete(cmdId);
+        finishedCmds.add(cmdId);
+        if (finishedCmds.size > FINISHED_IDS_MAX) {
+          const oldest = finishedCmds.values().next().value;
+          if (oldest !== undefined) {
+            finishedCmds.delete(oldest);
+          }
+        }
+      };
+
+      /**
+       * Vercel's `Command.kill` only signals the command's own pid, so a child
+       * of `sh -c` (e.g. `sleep`) survives and keeps the output open. Kill the
+       * whole tree recorded by the tracked wrapper instead.
+       */
+      const killTree = async (treeId: string, signal?: string) => {
+        const c = await sb.runCommand({
+          args: ["-c", killTreeScript(treeId, { signal, waitMs: 3000 })],
+          cmd: "sh",
+          detached: true,
+          sudo: true,
+        });
+        await c.wait();
+      };
 
       /** Start a command; `stdin` opens it for writeStdin (spawn only). */
       const start = (
         cmd: string,
         o: ExecOptions,
-        stdin: boolean
+        stdin: boolean,
+        treeId: string
       ): Promise<Command> => {
         const target = o.user && o.user !== "root" ? sb.asUser(o.user) : sb;
-        return target.runCommand({
-          args: ["-c", cmd],
+        const started = target.runCommand({
+          args: ["-c", trackedScript(treeId), TRACKED_ARG0, cmd],
           cmd: "sh",
           detached: true,
           ...(o.cwd ? { cwd: o.cwd } : {}),
@@ -717,6 +779,39 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
           ...(o.user === "root" ? { sudo: true } : {}),
           ...(stdin ? { stdin: true } : {}),
           ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
+        });
+        return started.then((c) => {
+          treeIds.set(c.cmdId, treeId);
+          return c;
+        });
+      };
+
+      /**
+       * Kill a command's process tree, then the command itself. A command
+       * known to have finished is left alone: its pid file is gone, and the
+       * tree kill would wait 3 s for it.
+       */
+      const killCommand = async (c: Command, signal?: string) => {
+        if (
+          finishedCmds.has(c.cmdId) ||
+          (c.exitCode !== null && c.exitCode !== undefined)
+        ) {
+          return;
+        }
+        const treeId = treeIds.get(c.cmdId) ?? treeIdOf(c);
+        if (treeId) {
+          await killTree(treeId, signal);
+          // `Command.kill` hits the tracked wrapper: with a signal the command
+          // may trap, the wrapper must stay alive to report its real exit.
+          if (!isLethalSignal(signal)) {
+            return;
+          }
+        }
+        await c.kill(toSignal(signal)).catch((error: unknown) => {
+          // Already gone once its tree is dead.
+          if (!treeId) {
+            throw error;
+          }
         });
       };
 
@@ -737,6 +832,7 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
               });
             }
             const fin = await c.wait();
+            markFinished(c.cmdId);
             // Vercel enforces `timeoutMs` with SIGKILL (exit 137); surface it
             // as a Timeout like every other provider.
             const slack = timeoutMs
@@ -773,7 +869,7 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
       ): DriverProcess => ({
         id,
         async kill(signal?: string) {
-          await (await cmdP).kill(toSignal(signal));
+          await killCommand(await cmdP, signal);
         },
         pid: Promise.resolve(id),
         [Symbol.asyncIterator]: () => queue.iterator(),
@@ -815,7 +911,7 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
         exec(cmd: string, o: ExecOptions): DriverExec {
           // stdin stays closed for run(): a command that reads stdin would
           // otherwise block forever. Interactive stdin is on spawn().
-          const cmdP = start(cmd, o, false);
+          const cmdP = start(cmd, o, false, globalThis.crypto.randomUUID());
           cmdP.catch(() => {
             /* surfaced through the queue */
           });
@@ -823,13 +919,13 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
           o.signal?.addEventListener(
             "abort",
             () => {
-              void cmdP.then((c) => c.kill("SIGKILL")).catch(() => {});
+              void cmdP.then((c) => killCommand(c, "SIGKILL")).catch(() => {});
             },
             { once: true }
           );
           return {
             async kill(signal?: string) {
-              await (await cmdP).kill(toSignal(signal));
+              await killCommand(await cmdP, signal);
             },
             pid: cmdP.then((c) => c.cmdId).catch(() => ""),
             [Symbol.asyncIterator]: () => queue.iterator(),
@@ -850,7 +946,19 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
         },
 
         async fork(count: number, ctx: CallContext) {
+          // A fork restores the source's latest snapshot, not its live disk.
+          // Snapshot first so the children see what the parent has now. That
+          // stops the parent's session (killing its running processes, PTYs
+          // and preview listeners); the next call resumes it. A non-persistent
+          // sandbox would lose its filesystem on that stop, so refuse.
+          if (!sb.persistent) {
+            throw vErr(
+              "Conflict",
+              "fork() needs a persistent sandbox: it snapshots the parent, which stops its session, and this one discards its filesystem on stop"
+            );
+          }
           const { Sandbox } = await loadVercel();
+          await sb.snapshot(ctx.signal ? { signal: ctx.signal } : undefined);
           const out: DriverHandle<VercelSandbox>[] = [];
           for (let i = 0; i < count; i++) {
             const params: ForkParams = {
@@ -911,7 +1019,7 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
 
         async killProcess(processId: string, signal: string | undefined) {
           const c = await sb.getCommand(processId);
-          await c.kill(toSignal(signal));
+          await killCommand(c, signal);
         },
 
         async listDir(path: string): Promise<DirEntry[]> {
@@ -1015,7 +1123,7 @@ export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
         },
 
         async spawn(cmd: string, o: ExecOptions): Promise<DriverProcess> {
-          const cmdP = start(cmd, o, true);
+          const cmdP = start(cmd, o, true, globalThis.crypto.randomUUID());
           const c = await cmdP;
           return asProcess(cmdP, drive(cmdP, o.timeoutMs), c.cmdId, true);
         },

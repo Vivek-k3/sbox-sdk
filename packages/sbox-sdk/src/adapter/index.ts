@@ -122,6 +122,18 @@ export {
   assertEnvKeys,
 } from "../internal/shell.js";
 
+// ---- process-tree kill (for providers whose kill only hits the top pid) ----
+export {
+  PROC_DIR,
+  TRACKED_ARG0,
+  isLethalSignal,
+  killSignal,
+  killTreeScript,
+  trackedArgv,
+  trackedScript,
+} from "../internal/proc-tree.js";
+export type { KillTreeOptions } from "../internal/proc-tree.js";
+
 // ---- tail-based live streaming (for fire-once exec transports) ----
 export {
   createTailStreamer,

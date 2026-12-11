@@ -33,7 +33,10 @@ import {
   mapDaytonaError,
   mapDaytonaState,
   nameFromIdempotencyKey,
+  OUTPUT_END,
+  OutputEndTrimmer,
   parseSshCommand,
+  sessionCommand,
 } from "./index.js";
 
 // ---------------------------------------------------------------------------
@@ -897,6 +900,26 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("daytona: pure helpers", () => {
+  it("runs commands in a child shell and strips the end marker", () => {
+    // `exit 3` must not reach the session's own shell.
+    expect(sessionCommand("exit 3")).toMatch(/^sh -c '/);
+    // (The offline conformance run executes it through the fake shell.)
+
+    // Daytona's trailing newline after the marker is dropped, across chunks.
+    const t = new OutputEndTrimmer();
+    const half = Math.floor(OUTPUT_END.length / 2);
+    const got = [
+      t.push("piped\nin"),
+      t.push(OUTPUT_END.slice(0, half)),
+      t.push(`${OUTPUT_END.slice(half)}\n`),
+      t.flush(),
+    ].join("");
+    expect(got).toBe("piped\nin");
+    // No marker (killed, or a command started by an older version): flush all.
+    const u = new OutputEndTrimmer();
+    expect(u.push("a\u001E") + u.flush()).toBe("a\u001E");
+  });
+
   it("maps every Daytona state", () => {
     const cases: [DaytonaState, string][] = [
       ["started", "running"],
