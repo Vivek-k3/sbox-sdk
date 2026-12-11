@@ -29,7 +29,14 @@ export interface SandboxErrorInit {
   retryable?: boolean;
   timedOut?: boolean;
   aborted?: boolean;
+  /** Finer-grained cause within `code`, e.g. "budget" or "rate_limit". */
+  reason?: string;
+  /** How long the server asked callers to wait before retrying. */
+  retryAfterMs?: number;
 }
+
+/** `reason` on a `QuotaExceeded` from a spend cap: retrying cannot help. */
+export const BUDGET_REASON = "budget";
 
 export class SandboxError extends Error {
   readonly code: SandboxErrorCode;
@@ -38,6 +45,14 @@ export class SandboxError extends Error {
   readonly retryable: boolean;
   readonly timedOut: boolean;
   readonly aborted: boolean;
+  /**
+   * Finer-grained cause within `code`, when the source gives one. The sbox
+   * gateway sends `"budget"` (a spend cap refused the create) or
+   * `"rate_limit"` with `QuotaExceeded`. Other values may appear later.
+   */
+  readonly reason?: string;
+  /** Milliseconds the server asked to wait (from `Retry-After`), if it did. */
+  readonly retryAfterMs?: number;
 
   constructor(
     code: SandboxErrorCode,
@@ -51,7 +66,13 @@ export class SandboxError extends Error {
     this.code = code;
     this.provider = init.provider;
     this.status = init.status;
-    this.retryable = init.retryable ?? RETRYABLE_CODES.has(code);
+    this.reason = init.reason;
+    this.retryAfterMs = init.retryAfterMs;
+    // A spend cap stays hit until someone raises it or the month rolls over.
+    this.retryable =
+      init.reason === BUDGET_REASON
+        ? false
+        : (init.retryable ?? RETRYABLE_CODES.has(code));
     this.timedOut = init.timedOut ?? code === "Timeout";
     this.aborted = init.aborted ?? false;
     Error.captureStackTrace?.(this, SandboxError);
@@ -136,4 +157,38 @@ export function isRetryableStatus(status?: number): boolean {
 
 export function isRetryableError(err: unknown): err is SandboxError {
   return err instanceof SandboxError && err.retryable;
+}
+
+/** A create the sbox gateway refused because a spend cap is reached. */
+export function isBudgetError(err: unknown): err is SandboxError {
+  return (
+    err instanceof Error &&
+    (err as { code?: unknown }).code === "QuotaExceeded" &&
+    (err as { reason?: unknown }).reason === BUDGET_REASON
+  );
+}
+
+/**
+ * Parse an HTTP `Retry-After` value (delay-seconds or an HTTP date) into
+ * milliseconds. Returns undefined when absent or unparseable; a date in the
+ * past gives 0.
+ */
+export function parseRetryAfter(
+  value: string | null | undefined,
+  now: number = Date.now()
+): number | undefined {
+  const v = value?.trim();
+  if (!v) {
+    return undefined;
+  }
+  if (/^\d+$/.test(v)) {
+    // A huge value overflows to Infinity: treat it as unparseable rather
+    // than letting a non-finite delay reach the retry logic.
+    const ms = Number(v) * 1000;
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+  // HTTP dates name a month ("Fri, 11 Dec 2026 ..."); Date.parse alone also
+  // accepts bare numbers such as "-3" as years.
+  const at = /[a-z]/i.test(v) ? Date.parse(v) : Number.NaN;
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
 }

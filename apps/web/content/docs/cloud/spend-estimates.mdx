@@ -1,0 +1,32 @@
+---
+title: How spend estimates work
+description: How Sandbox Cloud estimates sandbox spend, what it leaves out, and how that affects budget caps.
+---
+
+Sandbox Cloud does not see your provider bills. It estimates spend from how long your sandboxes run, and uses that estimate for [budgets](/cloud/budgets), alerts and the usage page.
+
+## The formula
+
+Estimated spend = sandbox run time × hourly rate.
+
+The hourly rate for a sandbox comes from the credential it was created with:
+
+1. **Your rate.** If you set an hourly rate on the provider credential, that rate is used.
+2. **Our default.** Otherwise the gateway uses sbox's default list price for that provider's default sandbox size.
+3. **Unpriced.** If there is no default for the provider, the sandbox is unpriced and counts as $0.
+
+Sandbox size and region are not factored in. Every sandbox on a credential is priced at the same hourly rate, whatever resources or region it used. The default prices assume the provider's default size at public list price, so if you run larger sandboxes, use a non-default tier or have a discount, set your own rate on the credential.
+
+Unpriced sandboxes add nothing to the estimate, so they never move a cap closer to its limit or trigger an alert. Unpriced routes also sort last for the `cheapest` routing strategy.
+
+## How current the estimate is
+
+Each gateway instance keeps its reading of month-to-date spend for up to about a minute before reading it again. A sandbox you just created may not show up in the estimate that a create on another instance sees for up to about a minute.
+
+## What this means for caps
+
+- Caps are checked when a sandbox is created. They stop new sandboxes, not running ones.
+- Because the estimate can lag, and the gateway runs on several instances, a burst of creates spread across instances can all pass the check before any of them sees the others. Together they can go over a cap.
+- A $0 cap refuses every create immediately. It does not send a threshold alert.
+
+If you need a hard ceiling, set the cap with some headroom below it.
