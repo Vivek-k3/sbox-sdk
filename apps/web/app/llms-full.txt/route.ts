@@ -10,7 +10,7 @@ Track and cap sandbox spend for each of your end-customers. If your coding agent
 
 Budgets are checks against estimated spend (run time times hourly rates) when a sandbox is created. Sandboxes that are already running keep running and keep accruing, and estimates can lag by up to about 60 seconds. sbox Cloud is invite-only for now. There is a Free plan; Pro is $29 a month per workspace and adds per-customer caps and signed webhooks.
 
-The open-source SDK, \`sbox-sdk\` (MIT), is the free way in: one TypeScript API across sandbox providers, with routing and failover between them. We never sell compute: bring your own provider keys, and each provider bills you directly. The rest of this file is the SDK documentation.`;
+The open-source SDK, \`sbox-sdk\` (MIT), is the free way in: one TypeScript API across sandbox providers, with routing and failover between them. Bring your own provider keys; each provider bills you directly. The rest of this file is the SDK documentation.`;
 
 // The entire documentation concatenated as one markdown file, for pasting into
 // an LLM context window.

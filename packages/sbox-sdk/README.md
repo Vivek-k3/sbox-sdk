@@ -27,8 +27,8 @@ Pro is $29 a month per workspace and adds per-customer caps and signed webhooks.
 **This package is the free, open-source SDK underneath.** One TypeScript API
 across sandbox providers, with [routing and failover](#routing-and-sandbox-cloud)
 between them. Write your code against a stable `Sandbox` / `SandboxClient`
-interface; swap the adapter import to change provider. We never sell you
-compute: bring your own keys, and each provider bills you directly.
+interface; swap the adapter import to change provider. Bring your own
+provider keys; each provider bills you directly.
 
 > Status: **alpha** (`0.x`). Adapters for every provider in the
 > [table below](#providers), plus a built-in in-memory provider. Every adapter

@@ -87,16 +87,11 @@ export const Swap = () => (
           sbox-sdk is one TypeScript API for {LIVE_COUNT} sandbox providers,
           with routing and failover between them. Change one import to switch.
           Run commands, move files and control the lifecycle (pause, resume,
-          reconnect) the same way on every provider. We never sell you compute:
-          bring your own keys, and each provider bills you directly.
+          reconnect) the same way on every provider. Bring your own provider
+          keys; each provider bills you directly.
         </Body>
         <div className="mt-8 flex flex-wrap gap-3">
-          <span className="flex flex-col items-start gap-1.5">
-            <Command cmd="pnpm add sbox-sdk" />
-            <span className="font-mono text-[11px] text-[#8a8a94]">
-              npm: add --legacy-peer-deps until 0.2.6
-            </span>
-          </span>
+          <Command cmd="npm i sbox-sdk" />
           <Btn href="https://github.com/vivek-k3/sbox-sdk">GitHub</Btn>
         </div>
       </div>

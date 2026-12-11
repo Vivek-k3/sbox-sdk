@@ -337,12 +337,7 @@ export const HomeCta = () => (
       <Btn href={REQUEST_ACCESS} primary>
         Request access
       </Btn>
-      <span className="flex flex-col items-start gap-1.5">
-        <Command cmd="pnpm add sbox-sdk" />
-        <span className="font-mono text-[11px] text-[#8a8a94]">
-          npm: add --legacy-peer-deps until 0.2.6
-        </span>
-      </span>
+      <Command cmd="npm i sbox-sdk" />
       <Btn href="/general/overview">Read the docs</Btn>
     </div>
   </Band>

@@ -538,12 +538,7 @@ export const CloudCta = () => (
   <Band>
     <Sign msg="get your key" />
     <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[#1c1c20] px-6 py-10">
-      <span className="flex flex-col items-start gap-1.5">
-        <Command cmd="pnpm add sbox-sdk" />
-        <span className="font-mono text-[11px] text-[#8a8a94]">
-          npm: add --legacy-peer-deps until 0.2.6
-        </span>
-      </span>
+      <Command cmd="npm i sbox-sdk" />
       <Btn href={DASHBOARD} primary>
         Get your key
       </Btn>

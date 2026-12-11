@@ -37,7 +37,7 @@ export const GET = () => {
     "",
     "Budgets are checks against estimated spend (run time times hourly rates) when a sandbox is created. Sandboxes that are already running keep running and keep accruing, and estimates can lag by up to about 60 seconds. sbox Cloud is invite-only for now; there is a Free plan, and Pro is $29 a month per workspace (per-customer caps and signed webhooks are on Pro).",
     "",
-    "The open-source SDK, `sbox-sdk` (MIT), is the free way in: one TypeScript API across sandbox providers, with routing and failover between them, typed capability gating, one error taxonomy and tools for AI agent frameworks. We never sell compute: bring your own provider keys, and each provider bills you directly. The docs below cover the SDK.",
+    "The open-source SDK, `sbox-sdk` (MIT), is the free way in: one TypeScript API across sandbox providers, with routing and failover between them, typed capability gating, one error taxonomy and tools for AI agent frameworks. Bring your own provider keys; each provider bills you directly. The docs below cover the SDK.",
     "",
     ...sections.flatMap((section) => [
       `## ${SECTION_TITLES[section] ?? section}`,
