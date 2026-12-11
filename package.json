@@ -10,7 +10,9 @@
     "prepare": "husky",
     "check": "ultracite check",
     "fix": "ultracite fix",
-    "bump-deps": "npx npm-check-updates --deep -u && pnpm install"
+    "bump-deps": "npx npm-check-updates --deep -u && pnpm install",
+    "bench": "pnpm --filter sbox-sdk bench",
+    "bench:smoke": "pnpm --filter sbox-sdk bench:smoke"
   },
   "devDependencies": {
     "husky": "^9.1.7",
