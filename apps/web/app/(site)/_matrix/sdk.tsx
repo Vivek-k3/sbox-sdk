@@ -225,7 +225,7 @@ export const Providers = () => {
         <Title lines={["Every provider.", "One shape."]} />
         <Body className="lg:justify-self-end">
           Cloud VMs, local Docker and an in-memory fake for tests. Unsupported
-          namespaces are undefined; guard with can().
+          namespaces are undefined; check can() and the namespace before use.
         </Body>
       </div>
       <div className="grid grid-cols-4 border-t border-[#1c1c20] md:grid-cols-8">

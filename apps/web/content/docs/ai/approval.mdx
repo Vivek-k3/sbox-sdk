@@ -1,6 +1,6 @@
 ---
 title: Approval
-description: One SandboxPolicy decides allow / ask / deny per tool call. Each framework maps "ask" to its native human-in-the-loop. Destructive actions are marked ask by default; they pause only when an approval path is wired.
+description: One SandboxPolicy decides allow / ask / deny per tool call. OpenAI Agents maps "ask" to native human-in-the-loop; the other framework adapters call `onApprovalRequest`. Destructive actions are marked ask by default; they pause only when an approval path is wired.
 ---
 
 ## Why approval
