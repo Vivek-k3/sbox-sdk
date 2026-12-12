@@ -246,7 +246,7 @@ jobs:
           npm init -y
           npm install --no-audit --no-fund tsx "$TARBALL"
           npx sbox --help
-          npx sbox caps memory
+          npx sbox caps docker
           cat > smoke.ts <<'TS'
           import { createSandboxClient } from "sbox-sdk";
           import { memory } from "sbox-sdk/memory";
