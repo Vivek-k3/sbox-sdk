@@ -1,0 +1,506 @@
+---
+title: Migrating to 0.3
+description: What changed between sbox-sdk 0.2.x and 0.3, and how to update.
+---
+
+0.3 is a security-focused minor release. Most code keeps working, but credential-bearing base URLs, approval behavior, isolation-weakening tool risk classification, template build context handling, `can()` type narrowing, and the Cloudflare adapter's move to `@cloudflare/sandbox` 1.0 can affect existing projects.
+
+## At a glance
+
+| Area                                   | 0.2.x                                                              | 0.3                                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Credential-bearing `http://` base URLs | Accepted for custom endpoints                                      | Rejected outside loopback unless explicitly allowed                                       |
+| `ask` without `onApprovalRequest`      | Ran the action in AI SDK, LangChain, Mastra and Anthropic adapters | Denies the action                                                                         |
+| Isolation-weakening agent actions      | Mostly `mutating` and allowed                                      | New `privileged` risk, default `ask`                                                      |
+| `sandbox.can()`                        | Did not reliably narrow gated namespaces                           | Narrows them; impossible branches can become `never`                                      |
+| Template build context                 | Exact-name `.dockerignore` handling                                | Real glob semantics, and secret-shaped paths always excluded                              |
+| Cloudflare                             | `@cloudflare/sandbox` 0.12 types and Worker export                 | `@cloudflare/sandbox` 1.0 types and Worker exports; `cloudflareV0()` keeps the 0.12 types |
+
+{/* requires #96 */}
+
+## HTTPS-only credential base URLs
+
+Any base URL or endpoint that can carry a provider credential must use `https:` unless it points at loopback. This applies both to options you pass and to provider SDK environment variables the adapter falls back to.
+
+Loopback `http:` URLs are still allowed: `localhost`, `localhost.`, `127.0.0.0/8`, `::1` and IPv4-mapped loopback such as `::ffff:127.0.0.1`. `0.0.0.0` and `[::]` are not treated as loopback.
+
+### Before: accepted in 0.2.x
+
+```ts
+import { cloud } from "sbox-sdk/cloud";
+import { e2b } from "sbox-sdk/e2b";
+
+process.env.E2B_API_URL = "http://e2b.internal.example.com";
+
+const provider = e2b({
+  apiKey: process.env.E2B_API_KEY!,
+});
+
+const cloudProvider = await cloud({
+  apiKey: process.env.SBOX_API_KEY!,
+  baseUrl: "http://gateway.internal.example.com",
+});
+```
+
+### After: 0.3 throws `Validation`
+
+The same code now throws a `Validation` `SandboxError` during provider construction instead of sending credentials over cleartext HTTP.
+
+Use HTTPS wherever possible:
+
+```ts
+import { e2b } from "sbox-sdk/e2b";
+
+const provider = e2b({
+  apiKey: process.env.E2B_API_KEY!,
+  apiUrl: "https://e2b.internal.example.com",
+});
+```
+
+Loopback development still works:
+
+```ts
+import { cloud } from "sbox-sdk/cloud";
+
+const local = cloud({
+  apiKey: process.env.SBOX_API_KEY!,
+  baseUrl: "http://127.0.0.1:8787",
+});
+```
+
+If you deliberately run a self-hosted or VPC endpoint without TLS, opt out explicitly in code:
+
+```ts
+import { e2b } from "sbox-sdk/e2b";
+
+const provider = e2b({
+  apiKey: process.env.E2B_API_KEY!,
+  apiUrl: "http://e2b.internal.example.com",
+  allowInsecureBaseUrl: true,
+});
+```
+
+<Callout type="warn" title="The library has no environment-variable opt-out">
+  An injected environment cannot disable the check inside application code. For
+  CLI-built providers only, set `SBOX_ALLOW_INSECURE_BASE_URL=1`.
+</Callout>
+
+For the CLI only, use:
+
+```sh
+SBOX_ALLOW_INSECURE_BASE_URL=1 npx sbox-sdk doctor e2b
+```
+
+For `cloud()`, both an explicit `baseUrl` and `SBOX_BASE_URL` are validated. Provider SDK environment variables are validated too, including `E2B_API_URL`, `E2B_SANDBOX_URL` and `E2B_VOLUME_API_URL` (E2B); `DAYTONA_V0_API_URL` (Daytona); `RUNLOOP_BASE_URL` (Runloop); `CSB_BASE_URL` (CodeSandbox); `INSTABOX_API_URL` (Instabox); `SUPERSERVE_BASE_URL` (Superserve); `UPSTASH_BOX_BASE_URL` (Upstash Box); `TOGETHER_BASE_URL` (Together); `BOXD_BASE_URL`/`BOXD_API_URL` (boxd); `MARITIME_API_URL` (Maritime); every comma-separated `MODAL_SERVER_URL` entry (Modal); Luxor's `LUXOR_API_ENDPOINT`, `LUXOR_API_URL`, `TENKI_API_ENDPOINT`, `TENKI_API_URL`, `LUXOR_SANDBOX_GATEWAY_URL`, `TENKI_SANDBOX_GATEWAY_URL`, `LUXOR_CLOUD_API_URL` and `TENKI_CLOUD_API_URL`; and Blaxel's `BL_API_URL`/`BL_RUN_URL`. Blaxel per-sandbox data-plane URLs are checked before process or filesystem calls, including forced `BL_SANDBOX_<NAME>_URL` and `BL_SANDBOXES_<NAME>_URL` values.
+
+{/* requires #95 */}
+
+## Approval now fails closed
+
+In 0.2.x, an action classified as `ask` ran when no `onApprovalRequest` was configured in the AI SDK, LangChain, Mastra and Anthropic adapters. In 0.3 it is denied and never runs. OpenAI Agents already used its native approval interruption.
+
+### Before: 0.2.x fail-open behavior
+
+```ts
+import { ai } from "sbox-sdk/ai";
+import { aiSdk } from "sbox-sdk/ai-sdk";
+
+ai({
+  framework: aiSdk(),
+  policy: {
+    defaults: { destructive: "ask" },
+  },
+});
+```
+
+With no approver, a destructive action such as `sbox_fs_remove` still ran in 0.2.x.
+
+### After: add an approver
+
+```ts
+import { ai } from "sbox-sdk/ai";
+import { aiSdk } from "sbox-sdk/ai-sdk";
+import type { SandboxPolicy } from "sbox-sdk/agent-tools";
+
+const policy: SandboxPolicy = {
+  onApprovalRequest: async (req) => {
+    return askUser(`${req.title}, allow?`);
+  },
+  approvalTimeoutMs: 5 * 60 * 1000,
+};
+
+ai({
+  framework: aiSdk(),
+  policy,
+});
+```
+
+An approver that returns `false`, throws, rejects or does not answer before `approvalTimeoutMs` denies the call. `approvalTimeoutMs` has no default: without it, the call waits as long as your approver does. Audit records carry a `reason` such as `no-approver`, `approver-error`, `approver-timeout`, `approver-approved` or `approver-denied`.
+
+If the old behavior was intentional, opt back in explicitly:
+
+```ts
+import type { SandboxPolicy } from "sbox-sdk/agent-tools";
+
+const policy: SandboxPolicy = {
+  defaults: {
+    destructive: "allow",
+    privileged: "allow",
+  },
+};
+```
+
+Only do this when the model is allowed to perform those actions without a human decision.
+
+{/* requires #95 */}
+
+## The new `privileged` risk class
+
+`Risk` is now `"safe" | "mutating" | "privileged" | "destructive"`. `privileged` covers actions that weaken sandbox isolation or extend cost:
+
+| Tool input                                            | Risk in 0.3  |
+| ----------------------------------------------------- | ------------ |
+| `sbox_expose_port`                                    | `privileged` |
+| `sbox_set_egress` with `allow-all` or `allow-list`    | `privileged` |
+| `sbox_set_egress` with `block-all`                    | `mutating`   |
+| `sbox_lifecycle` `setTimeout` above `limits.maxTtlMs` | `privileged` |
+| `sbox_lifecycle` `setTimeout` within the cap          | `mutating`   |
+
+The default `limits.maxTtlMs` is one hour. Lower or raise it explicitly:
+
+```ts
+import type { SandboxPolicy } from "sbox-sdk/agent-tools";
+
+const policy: SandboxPolicy = {
+  limits: {
+    maxTtlMs: 15 * 60 * 1000,
+  },
+};
+```
+
+This is a per-call cap. Repeated `setTimeout` calls can still extend a sandbox; use the provider's maximum sandbox lifetime when you need a hard limit.
+
+`sbox_exec` and `sbox_run_code` stay `mutating`. They are not classified by command text, so `destructive: "deny"` does not restrict what those tools run. Use an explicit `policy.rules.sbox_exec` rule, `defaults.mutating`, egress policy and short TTLs when you need a stronger boundary.
+
+### Exhaustive `Risk` types
+
+If your application exhaustively maps or switches on `Risk`, add `privileged`.
+
+Before:
+
+```ts
+import type { Risk } from "sbox-sdk/agent-tools";
+
+const labels: Record<Risk, string> = {
+  safe: "read only",
+  mutating: "writes inside the sandbox",
+  destructive: "irreversible",
+};
+```
+
+After:
+
+```ts
+import type { Risk } from "sbox-sdk/agent-tools";
+
+const labels: Record<Risk, string> = {
+  safe: "read only",
+  mutating: "writes inside the sandbox",
+  privileged: "weakens isolation or extends cost",
+  destructive: "irreversible",
+};
+```
+
+`policy.defaults` itself is still partial, so you do not need to specify every risk when configuring a policy.
+
+{/* requires #95 */}
+
+## AI SDK v7 `toolApproval` needs `nativeApproval`
+
+AI SDK v7 can ask for approval at the call site. When it does, `execute` only runs after the human approved. Tell sbox-sdk to trust that native gate, or the tool will ask `onApprovalRequest` a second time and deny when none is configured.
+
+This is a new v7 integration point rather than a 0.2.x API rename. The wrong combination is call-site `toolApproval` plus tools built without `nativeApproval`:
+
+```ts
+import { generateText } from "ai";
+import { toAISDKTools, toolApproval } from "sbox-sdk/ai-sdk";
+
+const tools = toAISDKTools(sandbox, { policy });
+
+await generateText({
+  model,
+  prompt,
+  tools,
+  toolApproval: toolApproval(sandbox, { policy }),
+});
+```
+
+That path asks `onApprovalRequest` a second time after the human approved and, with no approver configured, denies the call. Build the tools with `nativeApproval: true` instead:
+
+```ts
+import { generateText } from "ai";
+import { toAISDKTools, toolApproval } from "sbox-sdk/ai-sdk";
+
+const tools = toAISDKTools(sandbox, {
+  policy,
+  nativeApproval: true,
+});
+
+await generateText({
+  model,
+  prompt,
+  tools,
+  toolApproval: toolApproval(sandbox, { policy }),
+});
+```
+
+With the plugin form:
+
+```ts
+import { ai } from "sbox-sdk/ai";
+import { aiSdk } from "sbox-sdk/ai-sdk";
+
+ai({
+  framework: aiSdk({ nativeApproval: true }),
+  policy,
+});
+```
+
+With `nativeApproval: true`, an `ask` decision reaching `execute` counts as approved and is audited with reason `native-approval`; `deny` is still denied. Set it only when you also pass `toolApproval`, or an `ask` would run with no one asked.
+
+{/* requires #99 */}
+
+## `can()` narrows, and dead branches can become `never`
+
+`can()` now narrows the gated namespace it guards.
+
+Before, this still left `snapshots` as possibly undefined:
+
+```ts
+import type { Sandbox } from "sbox-sdk";
+
+async function takeSnapshot(sandbox: Sandbox) {
+  if (sandbox.can("snapshot")) {
+    // sandbox.snapshots was still SnapshotsAPI | undefined in 0.2.x
+    await sandbox.snapshots?.create();
+  }
+}
+```
+
+After:
+
+```ts
+import type { Sandbox } from "sbox-sdk";
+
+async function takeSnapshot(sandbox: Sandbox) {
+  if (sandbox.can("snapshot")) {
+    // sandbox.snapshots is SnapshotsAPI here
+    await sandbox.snapshots.create();
+  }
+}
+```
+
+The same applies to `code`, `ports`, `network`, `ssh` and `pty`.
+
+If a provider's capability type says a feature is literally unsupported, TypeScript now knows the branch cannot run:
+
+```ts
+import type { Sandbox } from "sbox-sdk";
+import type { E2BCaps } from "sbox-sdk/e2b";
+
+async function useSsh(sandbox: Sandbox<E2BCaps>) {
+  if (sandbox.can("ssh")) {
+    // @ts-expect-error: E2B types ssh as unsupported, so this branch is never reached.
+    await sandbox.ssh.create();
+  }
+}
+```
+
+What to do: remove the dead branch, or correct the provider capability type if the runtime provider really does support that capability.
+
+{/* requires #85 */}
+
+## Cloudflare moves to `@cloudflare/sandbox` 1.0
+
+In 0.2.x, `sbox-sdk/cloudflare` targeted `@cloudflare/sandbox` 0.12.x. In 0.3 it targets `@cloudflare/sandbox` 1.0.x and Cloudflare's native Durable Object Container API. The optional peer range is `~0.12.14 || ^1.0.0`: the 0.12 runtime still works through a detected compatibility path, but `cloudflare()` is typed for 1.0.
+
+### Moving to 1.0
+
+Update the provider SDK in the Worker project:
+
+```sh
+npm install @cloudflare/sandbox@^1.0.0
+```
+
+Before, the Worker re-exported Cloudflare's 0.12 `Sandbox` class and passed 0.12 options through `sandboxOptions`:
+
+```ts
+import { Sandbox } from "@cloudflare/sandbox";
+import type { SandboxEnv } from "@cloudflare/sandbox";
+import { createSandboxClient } from "sbox-sdk";
+import { cloudflare } from "sbox-sdk/cloudflare";
+
+export { Sandbox };
+
+export default {
+  async fetch(_request: Request, env: SandboxEnv) {
+    const client = createSandboxClient({
+      provider: cloudflare({
+        binding: env.Sandbox,
+        sandboxOptions: { transport: "rpc" },
+      }),
+    });
+
+    // Use the client...
+    return new Response("ok");
+  },
+};
+```
+
+After, re-export the 1.0 Durable Object and entrypoint classes from `sbox-sdk/cloudflare/worker`, and route preview requests through `handlePreviewRequest` before your application routes:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { cloudflare, handlePreviewRequest } from "sbox-sdk/cloudflare";
+
+export {
+  DirectoryBackupGateway,
+  Outbound,
+  Sandbox,
+} from "sbox-sdk/cloudflare/worker";
+
+interface Env {
+  Sandbox: DurableObjectNamespace;
+}
+
+export default {
+  async fetch(request: Request, env: Env) {
+    const preview = await handlePreviewRequest(request, env.Sandbox);
+    if (preview) {
+      return preview;
+    }
+
+    const client = createSandboxClient({
+      provider: cloudflare({
+        binding: env.Sandbox,
+        previewOrigin: new URL(request.url).origin,
+      }),
+    });
+
+    // Use the client...
+    return new Response("ok");
+  },
+};
+```
+
+`Outbound` is required for `sandbox.network` egress rules. `DirectoryBackupGateway` is needed only when you opt into R2 directory backups with `backupBucket`.
+
+The Worker's container and Durable Object configuration also changes. A minimal 1.0 `wrangler.jsonc` shape is:
+
+```jsonc
+{
+  "compatibility_flags": ["nodejs_compat"],
+  "containers": [
+    {
+      "class_name": "Sandbox",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "sandbox": {
+          "dockerfile": "./Dockerfile",
+        },
+      },
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "class_name": "Sandbox",
+        "name": "Sandbox",
+      },
+    ],
+  },
+  "exports": {
+    "Sandbox": {
+      "type": "durable-object",
+      "storage": "sqlite",
+    },
+  },
+}
+```
+
+The container image must include Cloudflare's `sandbox-shim` binary, for example:
+
+```dockerfile
+COPY --from=docker.io/cloudflare/sandbox:1.0.3 /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
+```
+
+### Cloudflare behavior changes in 1.0
+
+Cloudflare removed the 0.12 tunnel API in 1.0. Exposed ports are now routed through your Worker by `handlePreviewRequest`. Pass either:
+
+- `previewDomain: "previews.example.com"` to `cloudflare()` and `handlePreviewRequest(..., { previewDomain })` for origin-isolated wildcard previews; this is the recommended mode for untrusted or user-generated content.
+- `previewOrigin: new URL(request.url).origin` for path previews on the Worker's own origin. Because path previews share that origin, use this only for trusted code or a dedicated Worker.
+
+These 0.12-only `cloudflare()` options are deprecated compatibility inputs and should be removed when moving to 1.0: `sandboxOptions`, `namedTunnels`, `snapshotTtlSeconds`, `localBackups` and `hostname`.
+
+The 1.0 capability types also change. `codeInterpreter`, `statefulKernel` and `filesWatch` are `unsupported`, so the corresponding typed namespaces are absent. `fork` is now `emulated`, and `privatePreview` is `native`. Snapshots use native container snapshots by default; set `backupBucket` to use R2 directory backups instead.
+
+### Staying on 0.12 temporarily
+
+If the Worker cannot move to 1.0 yet, keep `@cloudflare/sandbox` on `~0.12.14` and switch the factory to `cloudflareV0()` so code interpretation, stateful kernels and file watching keep their 0.12 types:
+
+```ts
+import { cloudflareV0 } from "sbox-sdk/cloudflare";
+
+interface Env {
+  Sandbox: DurableObjectNamespace;
+}
+
+export function providerFor(env: Env) {
+  return cloudflareV0({
+    binding: env.Sandbox,
+    sandboxOptions: { transport: "rpc" },
+  });
+}
+```
+
+`cloudflareV0()` throws if `@cloudflare/sandbox` 1.0 is installed. It is deprecated because Cloudflare's 0.x line receives bug and security fixes only until 2026-12-31.
+
+{/* requires #96 */}
+
+## Template builds exclude secret-shaped paths
+
+`templates build` now applies real `.dockerignore` glob semantics (`*`, `**`, `!` negation, last match wins). Secret-shaped paths are always excluded at any depth, even if `.dockerignore` tries to re-include them:
+
+```text
+.env
+.env.*
+.envrc
+*.pem
+*.key
+id_*
+.git
+```
+
+The commit-safe templates are exceptions and can still be part of the build context:
+
+```text
+.env.example
+.env.sample
+.env.template
+.env.dist
+```
+
+Before, exact-name matching meant nested secret-shaped files could be missed, while template files could be swallowed by broad `.env.*` handling. After, a context like this is interpreted as shown:
+
+```text
+.env                  excluded: secret-shaped
+config/.env.local     excluded: secret-shaped
+.envrc                excluded: secret-shaped
+.env.example          included: commit-safe template
+config/.env.template  included: commit-safe template
+tls/site.key          excluded: private key
+src/app.ts            included
+```
+
+Do not work around this to ship real secrets in an image. Put non-secret example configuration in an env template, and pass real values at runtime through the sandbox spec or your secret-injection mechanism.
