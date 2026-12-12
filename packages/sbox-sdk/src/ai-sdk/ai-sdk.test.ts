@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { describeApprovalContract } from "../agent-tools/approval-contract.test-helper.js";
 import { ai } from "../ai/index.js";
 import { createSandboxClient } from "../internal/client.js";
 import type { Sandbox } from "../internal/types.js";
@@ -118,4 +119,75 @@ describe("toolApproval (AI SDK v7 forward-compat)", () => {
     expect(await map.sbox_fs_remove!({ path: "/x" })).toBe("user-approval"); // destructive -> ask
     expect(await map.sbox_fs_read!({ path: "/x" })).toBeUndefined(); // safe -> allow
   });
+});
+
+describe("toolApproval + nativeApproval (AI SDK v7)", () => {
+  // The AI SDK only calls execute after the human approved the toolApproval
+  // prompt, so here a call to execute stands for "approved".
+  it("runs an ask call once the SDK's approval passed (nativeApproval: true)", async () => {
+    const sandbox = await makeSandbox();
+    const records: unknown[] = [];
+    const policy = { audit: (r: unknown) => records.push(r) };
+    expect(
+      await toolApproval(sandbox, { policy }).sbox_fs_remove!({ path: "/x" })
+    ).toBe("user-approval");
+    const tools = toAISDKTools(sandbox, { nativeApproval: true, policy });
+    await tools.sbox_fs_write!.execute!(
+      { content: "z", path: "/tmp/n.txt" },
+      callOpts
+    );
+    const res = await tools.sbox_fs_remove!.execute!(
+      { path: "/tmp/n.txt" },
+      callOpts
+    );
+    expect(String(res)).toMatch(/Removed/i);
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        decision: "allow",
+        reason: "native-approval",
+        tool: "sbox_fs_remove",
+      })
+    );
+  });
+
+  it("aiSdk({ nativeApproval: true }) passes it through the plugin", async () => {
+    const client = createSandboxClient({
+      plugins: [ai({ framework: aiSdk({ nativeApproval: true }) })],
+      provider: memory(),
+    });
+    const sandbox = await client.create();
+    await sandbox.files.write("/tmp/p.txt", "p");
+    const res = await sandbox.tools.sbox_fs_remove!.execute!(
+      { path: "/tmp/p.txt" },
+      callOpts
+    );
+    expect(String(res)).toMatch(/Removed/i);
+  });
+
+  it("still denies an ask call with neither nativeApproval nor an approver", async () => {
+    const tools = toAISDKTools(await makeSandbox());
+    const res = await tools.sbox_fs_remove!.execute!(
+      { path: "/tmp/n.txt" },
+      callOpts
+    );
+    expect(String(res)).toMatch(/no approver is configured/i);
+  });
+
+  it("keeps deny as deny under nativeApproval", async () => {
+    const tools = toAISDKTools(await makeSandbox(), {
+      nativeApproval: true,
+      policy: { defaults: { destructive: "deny" } },
+    });
+    const res = await tools.sbox_fs_remove!.execute!(
+      { path: "/tmp/n.txt" },
+      callOpts
+    );
+    expect(String(res)).toMatch(/Denied by policy/i);
+  });
+});
+
+describeApprovalContract("toAISDKTools", (sandbox, policy) => {
+  const tools = toAISDKTools(sandbox, { policy });
+  return async (tool, input) =>
+    String(await tools[tool]!.execute!(input, callOpts));
 });

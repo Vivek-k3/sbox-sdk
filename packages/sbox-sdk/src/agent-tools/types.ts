@@ -22,8 +22,16 @@ export type ToolName =
   | "sbox_lifecycle"
   | "sbox_set_egress";
 
-/** Drives the default approval posture (see SandboxPolicy). */
-export type Risk = "safe" | "mutating" | "destructive";
+/**
+ * Drives the default approval posture (see SandboxPolicy).
+ *
+ * - `safe`: read-only.
+ * - `mutating`: changes state inside the sandbox, recoverable.
+ * - `privileged`: weakens the sandbox's isolation or extends its cost or
+ *   lifetime (loosening egress, exposing a port, a TTL above the policy cap).
+ * - `destructive`: irreversible (deletes data, tears down or restores).
+ */
+export type Risk = "safe" | "mutating" | "privileged" | "destructive";
 
 /** MCP-aligned behavioral hints, reused verbatim by the future MCP server. */
 export interface ToolAnnotations {
@@ -61,8 +69,10 @@ export interface ToolSpec {
   /** Declared (base) risk; refine per-input via `riskFor`. */
   readonly risk: Risk;
   readonly annotations: ToolAnnotations;
-  /** Per-input risk refinement for multi-verb tools (lifecycle, snapshot). */
-  riskFor?(input: unknown): Risk;
+  /** Per-input risk refinement for tools whose risk depends on the action or
+   *  arguments (lifecycle, snapshot, set_egress). Receives the policy so it
+   *  can apply configured limits such as `policy.limits.maxTtlMs`. */
+  riskFor?(input: unknown, policy?: import("./policy.js").SandboxPolicy): Risk;
   /** Runs the operation. MUST resolve a ToolResult — never throw for tool-level
    *  failure (return `err(...)`); may throw only on truly unexpected errors. */
   execute(input: unknown, ctx: ToolRunContext): Promise<ToolResult>;

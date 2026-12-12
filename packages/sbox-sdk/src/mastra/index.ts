@@ -10,15 +10,18 @@
  *
  * Approval is enforced inside `execute` via the shared `enforcePolicy` (same as
  * every other adapter): `"deny"` short-circuits, `"ask"` awaits
- * `policy.onApprovalRequest` when configured. Native Mastra `suspend()` HITL is
- * a planned enhancement.
+ * `policy.onApprovalRequest`, and is denied (never run) when none is configured.
+ * Native Mastra `suspend()` HITL is a planned enhancement.
  *
  * Peer dependency: `@mastra/core` (optional).
  */
 import { createTool } from "@mastra/core/tools";
 import type { Tool } from "@mastra/core/tools";
 
-import { enforcePolicy } from "../agent-tools/policy.js";
+import {
+  enforcePolicy,
+  warnIfAskWithoutApprover,
+} from "../agent-tools/policy.js";
 import { createSandboxTools } from "../agent-tools/registry.js";
 import type {
   FrameworkAdapter,
@@ -55,6 +58,7 @@ export function toMastraTools(
 ): MastraToolSet {
   const { specs, sandbox } = resolve(source, opts);
   const { policy } = opts;
+  warnIfAskWithoutApprover(policy);
   const tools: MastraToolSet = {};
   for (const spec of specs) {
     tools[spec.name] = createTool({

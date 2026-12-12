@@ -15,12 +15,12 @@ Every adapter projects from the same provider-neutral registry. There are ten to
 | `sbox_fs_write`    | `files.write`                                                      |           yes           | mutating    |
 | `sbox_fs_list`     | `files.list`                                                       |           yes           | safe        |
 | `sbox_fs_remove`   | `files.remove`                                                     |           yes           | destructive |
-| `sbox_expose_port` | `ports.expose`                                                     |   needs `exposePort`    | mutating    |
+| `sbox_expose_port` | `ports.expose`                                                     |   needs `exposePort`    | privileged  |
 | `sbox_snapshot`    | `snapshots.*`                                                      |    needs `snapshot`     | per-action  |
 | `sbox_lifecycle`   | `getInfo` / `setTimeout` / `stop` / `pause` / `resume` / `destroy` |           yes           | per-action  |
-| `sbox_set_egress`  | `network.setEgressPolicy`                                          |  needs `egressControl`  | mutating    |
+| `sbox_set_egress`  | `network.setEgressPolicy`                                          |  needs `egressControl`  | per-input   |
 
-`sbox_snapshot` and `sbox_lifecycle` fold several verbs behind one `action` argument to keep the tool count low (too many tools degrades model selection). Their risk is refined per action — `sbox_lifecycle` with `action: "getInfo"` is `safe`, with `action: "destroy"` is `destructive`.
+`sbox_snapshot` and `sbox_lifecycle` fold several verbs behind one `action` argument to keep the tool count low (too many tools degrades model selection). Their risk is refined per action, `sbox_lifecycle` with `action: "getInfo"` is `safe`, with `action: "destroy"` is `destructive`, and with `action: "setTimeout"` above the policy's `limits.maxTtlMs` is `privileged`. `sbox_set_egress` is `mutating` for `block-all` and `privileged` otherwise; `sbox_expose_port` is always `privileged`. `sbox_exec` is `mutating` whatever the command (see [what a policy cannot do](/ai/approval#what-a-policy-cannot-do-sbox_exec)).
 
 The [`risk`](/ai/approval) class drives the default approval posture.
 

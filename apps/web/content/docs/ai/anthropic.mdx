@@ -73,14 +73,13 @@ const tools = toAnthropicTools(sandbox, {
 
 ## Approval
 
-Claude has no native human-in-the-loop, so this adapter enforces the [policy](/ai/approval) inside each tool's `run`: a `deny` decision short-circuits, and `ask` awaits `policy.onApprovalRequest` when configured. Both return a message Claude reads.
+Claude has no native human-in-the-loop, so this adapter enforces the [policy](/ai/approval) inside each tool's `run`: a `deny` decision short-circuits, and `ask` awaits `policy.onApprovalRequest`. With no approver configured, `ask` is denied and the call never runs. Every denial returns a message Claude reads.
 
 ```ts
 plugins: [
   ai({
     framework: anthropic(),
     policy: {
-      defaults: { destructive: "ask" },
       onApprovalRequest: async (req) => askUser(req.title),
     },
   }),
