@@ -91,6 +91,9 @@ jobs:
       - name: Run tests
         run: pnpm --filter sbox-sdk test
 
+      - name: Run web tests
+        run: pnpm --filter web test
+
   check:
     runs-on: ubuntu-latest
 
