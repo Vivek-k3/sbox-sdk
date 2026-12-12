@@ -618,6 +618,7 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
       });
       const extras: string[] = [];
       if (
+        allow.privileged &&
         registered.includes("sbox_expose_port") &&
         sandbox.can("exposePort")
       ) {
@@ -980,8 +981,11 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
     "sbox_expose_port",
     {
       annotations: TOOL_META.sbox_expose_port.annotations,
-      description:
-        "Expose a port a server inside the sandbox listens on and return its public preview URL. Anyone with the URL can reach it. Private (token-protected) previews are not offered.",
+      description: `${
+        allow.privileged
+          ? ""
+          : "DISABLED: requires the server to be started with --allow-privileged; calls are denied otherwise. "
+      }Expose a port a server inside the sandbox listens on and return its public preview URL. Anyone with the URL can reach it. Private (token-protected) previews are not offered.`,
       shape: {
         port: TOOL_META.sbox_expose_port.inputSchema.shape.port.max(65_535),
         sandboxId: sandboxIdField,

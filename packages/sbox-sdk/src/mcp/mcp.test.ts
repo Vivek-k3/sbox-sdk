@@ -359,6 +359,34 @@ describe("policy", () => {
     expect(res.text).toContain("SBOX_MCP_ALLOW_PRIVILEGED");
   });
 
+  it("does not advertise sbox_expose_port as usable unless privileged is allowed", async () => {
+    const describeOf = async (
+      opts: Partial<CreateMcpServerOptions>
+    ): Promise<{ expose: string; created: string; instructions: string }> => {
+      const { client } = await connect(opts);
+      const { tools } = await client.listTools();
+      const expose =
+        tools.find((t) => t.name === "sbox_expose_port")?.description ?? "";
+      const created = (await call(client, "sbox_create")).text;
+      return {
+        created,
+        expose,
+        instructions: client.getInstructions() ?? "",
+      };
+    };
+
+    const off = await describeOf({});
+    expect(off.expose).toContain("--allow-privileged");
+    expect(off.expose).toMatch(/^DISABLED/);
+    expect(off.created).not.toContain("sbox_expose_port");
+    expect(off.instructions).toContain("sbox_expose_port is disabled");
+
+    const on = await describeOf({ allow: { privileged: true } });
+    expect(on.expose).not.toContain("DISABLED");
+    expect(on.created).toContain("sbox_expose_port");
+    expect(on.instructions).not.toContain("sbox_expose_port is disabled");
+  });
+
   it("runs sbox_expose_port with allow.privileged", async () => {
     const { client } = await connect({ allow: { privileged: true } });
     const id = await create(client);
