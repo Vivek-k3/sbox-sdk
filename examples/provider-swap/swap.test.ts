@@ -1,8 +1,8 @@
 /**
  * Runs the example end to end (the same `tsx swap.ts` a reader runs): the
- * script must give the same results on every local provider. On a machine
- * with a Docker daemon (GitHub's Ubuntu runners have one) that compares
- * memory against a real container; without one it runs memory only.
+ * script must give the same results on every local provider. Default path uses
+ * memory only (offline/no image pulls). Set SBOX_SWAP_DOCKER=1 to also compare
+ * against a local Docker daemon when available.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -18,11 +18,13 @@ const dir = import.meta.dirname;
 
 describe("provider-swap example", () => {
   it("runs `pnpm start` end to end", async () => {
+    // Default to memory so the test suite stays offline/no-image-pull.
+    // Opt in to the docker comparison explicitly: SBOX_SWAP_DOCKER=1
+    const provider = process.env.SBOX_SWAP_DOCKER === "1" ? "" : "memory";
     const { stdout } = await execFileAsync("pnpm", ["exec", "tsx", "swap.ts"], {
       cwd: dir,
       encoding: "utf-8",
-      // Local providers only, whatever the developer's shell sets.
-      env: { ...process.env, SBOX_PROVIDER: "" },
+      env: { ...process.env, SBOX_PROVIDER: provider },
       timeout: 180_000,
     });
     expect(stdout).toMatch(/^providers: memory/mu);

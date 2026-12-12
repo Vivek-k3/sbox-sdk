@@ -73,7 +73,7 @@ key. In your own code the swap is the model and the provider:
 
 ```ts
 const client = createSandboxClient({
-  provider: e2b(),
+  provider: e2b({}),
   plugins: [ai({ framework: aiSdk(), policy })],
 });
 const sandbox = await client.create();

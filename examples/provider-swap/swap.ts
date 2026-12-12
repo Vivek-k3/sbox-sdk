@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 /**
  * One script, every provider. `script()` below only touches the `Sandbox`
  * interface; the provider is picked once, outside it. By default it runs on
@@ -56,10 +57,15 @@ export const script = async (sandbox: Sandbox): Promise<Results> => {
 const localProviders = async (): Promise<Map<string, SandboxProvider>> => {
   const found = new Map<string, SandboxProvider>([["memory", memory()]]);
   const local = docker();
-  const ping = await createSandboxClient({
-    provider: local,
-    telemetry: false,
-  }).verify();
+  // Bound the probe: verify() has no signal/timeout, so a stuck daemon ping
+  // must not block the example forever. (The pending request is not cancelled.)
+  const ping = await Promise.race([
+    createSandboxClient({
+      provider: local,
+      telemetry: false,
+    }).verify(),
+    delay(5000).then(() => ({ ok: false as const })),
+  ]);
   if (ping.ok) {
     found.set("docker", local);
   }
@@ -70,10 +76,14 @@ const chosenProviders = async (
   list: string
 ): Promise<Map<string, SandboxProvider>> => {
   const found = new Map<string, SandboxProvider>();
-  for (const id of list
+  const ids = list
     .split(",")
     .map((s) => s.trim())
-    .filter(Boolean)) {
+    .filter(Boolean);
+  if (ids.length === 0) {
+    throw new Error("SBOX_PROVIDER must name at least one provider");
+  }
+  for (const id of ids) {
     found.set(id, id === "memory" ? memory() : await loadProvider(id));
   }
   return found;

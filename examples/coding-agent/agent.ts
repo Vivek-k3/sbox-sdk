@@ -46,19 +46,41 @@ const pickModel = (env: NodeJS.ProcessEnv): [LanguageModel, string] => {
 };
 
 /** Ask on a TTY; deny when nobody is there to answer. */
+let approvalQueue: Promise<unknown> = Promise.resolve();
 const askHuman = async (req: ApprovalRequest, log: Log): Promise<boolean> => {
   const what = `${req.tool} ${JSON.stringify(req.input)}`;
   if (!process.stdin.isTTY) {
     log(`  approval  ${what} -> denied (no TTY to ask)`);
     return false;
   }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = await rl.question(`  approval  allow ${what}? [y/N] `);
-    return answer.trim().toLowerCase().startsWith("y");
-  } finally {
-    rl.close();
-  }
+  // Serialize prompts: concurrent tool calls share stdin, so one answer could
+  // otherwise be consumed by multiple readline interfaces.
+  const previous = approvalQueue;
+  const current = (async (): Promise<boolean> => {
+    try {
+      await previous;
+    } catch {
+      // previous prompt failure should not block later prompts
+    }
+    const rl = createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+    try {
+      const answer = await rl.question(`  approval  allow ${what}? [y/N] `);
+      return answer.trim().toLowerCase().startsWith("y");
+    } finally {
+      rl.close();
+    }
+  })();
+  approvalQueue = (async (): Promise<void> => {
+    try {
+      await current;
+    } catch {
+      // keep queue alive
+    }
+  })();
+  return await current;
 };
 
 const RISKY_COMMAND = /\b(rm|curl|wget|sudo|dd|mkfs)\b/u;
