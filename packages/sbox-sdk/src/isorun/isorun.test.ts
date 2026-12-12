@@ -852,6 +852,35 @@ describe("isorun adapter (offline)", () => {
     expect(call.headers.get("authorization")).toBe(`Bearer ${KEY}`);
   });
 
+  it("never follows a redirect from the sandbox with the account key", async () => {
+    const fake = new FakeIsorun();
+    const seen: { url: string; redirect?: RequestRedirect }[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/proxy/")) {
+        seen.push({ redirect: init?.redirect, url });
+        // The app in the sandbox answers with a redirect to a sibling route.
+        return new Response(null, {
+          headers: { location: "/v1/runs/victim" },
+          status: 307,
+        });
+      }
+      return fake.fetch(input, init);
+    };
+    const sb = await createSandboxClient({
+      provider: isorun({ apiKey: KEY, fetch }),
+      telemetry: false,
+    }).create();
+    const res = await sb.ports!.fetch(8000, "/redir", { method: "DELETE" });
+    expect(res.status).toBe(307);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.redirect).toBe("manual");
+    // Nothing reached the sibling route.
+    expect(
+      fake.requests.some((r) => r.path.startsWith("/v1/runs/victim"))
+    ).toBe(false);
+  });
+
   it("refuses a proxy URL for a crafted port or sandbox id at the client level", () => {
     const c = new IsorunClient({
       apiKey: KEY,

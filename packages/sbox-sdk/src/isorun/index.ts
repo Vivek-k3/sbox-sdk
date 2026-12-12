@@ -730,9 +730,14 @@ const factory = defineProvider<
         for (const [k, v] of Object.entries(client(c).authHeaders)) {
           headers.set(k, v);
         }
+        // Never let fetch follow a redirect: the server in the sandbox controls
+        // the response, and a same-origin 307 to another /v1/runs route would
+        // be replayed with the account key (and the method and body). The 3xx
+        // goes back to the caller unfollowed.
         return (opts.fetch ?? c.fetch)(client(c).proxyUrl(id, port, path), {
           ...init,
           headers,
+          redirect: "manual",
         });
       },
       raw,
