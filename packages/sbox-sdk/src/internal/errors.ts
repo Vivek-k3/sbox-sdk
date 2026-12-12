@@ -94,12 +94,40 @@ export class SandboxError extends Error {
         provider,
       });
     }
-    return new SandboxError(
-      fallback,
-      err instanceof Error ? err.message : String(err),
-      { cause: err, provider }
-    );
+    const message = err instanceof Error ? err.message : String(err);
+    return new SandboxError(fallback, withPeerInstallHint(message, err), {
+      cause: err,
+      provider,
+    });
   }
+}
+
+const MODULE_NOT_FOUND = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
+
+/**
+ * Node reports a missing optional peer as `Cannot find package '<name>'`
+ * (ESM) or `Cannot find module '<name>'` (CJS). Name the fix the same way
+ * `sbox doctor` does: append `— run: npm install <name>`.
+ *
+ * Only a real module-resolution failure on this host gets the hint: `cause`
+ * must carry Node's `ERR_MODULE_NOT_FOUND`/`MODULE_NOT_FOUND` code. The same
+ * words in a Dockerfile build log, guest stderr or a provider's error body
+ * are about another machine, and advice to `npm install` here would be wrong.
+ * Relative and absolute specifiers are internal, so they get no hint, and a
+ * subpath (`pkg/sub`, `@scope/pkg/sub`) is reduced to its package.
+ */
+export function withPeerInstallHint(message: string, cause: unknown): string {
+  const code = (cause as { code?: unknown } | null | undefined)?.code;
+  if (typeof code !== "string" || !MODULE_NOT_FOUND.has(code)) {
+    return message;
+  }
+  const spec = /Cannot find (?:package|module) '([^']+)'/.exec(message)?.[1];
+  if (!spec || spec.startsWith(".") || spec.startsWith("/")) {
+    return message;
+  }
+  const parts = spec.split("/");
+  const pkg = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  return `${message} — run: npm install ${pkg}`;
 }
 
 /** Thrown synchronously by a namespace facade before any network call. */

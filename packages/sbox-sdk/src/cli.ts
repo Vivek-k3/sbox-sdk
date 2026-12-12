@@ -21,6 +21,8 @@ interface ProviderMeta {
   factory: string;
   /** Vendor peer SDK to install, or `null` when the adapter is REST-only. */
   pkg: string | null;
+  /** Exported `doctor` hook, e.g. `checkNativeBinding` for a native addon. */
+  doctor?: string;
 }
 
 /**
@@ -194,6 +196,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
   boat: { caps: "BOAT_CAPS", factory: "boat", pkg: "@boatdev/sdk" },
   docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
+  memory: { caps: "MEMORY_CAPS", factory: "memory", pkg: null },
   agentos: {
     caps: "AGENTOS_CAPS",
     factory: "agentos",
@@ -203,6 +206,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     caps: "MICROSANDBOX_CAPS",
     factory: "microsandbox",
     pkg: "microsandbox",
+    doctor: "checkNativeBinding",
   },
   "microsandbox-cloud": {
     caps: "MICROSANDBOX_CLOUD_CAPS",
@@ -255,6 +259,9 @@ function unknownProvider(id: string): number {
   writeErr(
     `sbox: unknown provider '${id}'. Known: ${Object.keys(PROVIDERS).join(", ")}`
   );
+  writeErr(
+    "sbox: 'memory' and 'docker' run locally with no credentials — try `sbox exec memory -- echo hi`"
+  );
   return 1;
 }
 
@@ -281,7 +288,7 @@ function printHelp(): void {
       "",
       "Credentials are read from the environment (e.g. E2B_API_KEY, DAYTONA_API_KEY,",
       "MODAL_TOKEN_ID/MODAL_TOKEN_SECRET; see each provider's docs). caps and doctor",
-      "run fully offline; docker and agentos need no credentials.",
+      "run fully offline; memory, docker and agentos need no credentials.",
     ].join("\n")
   );
 }
@@ -347,9 +354,9 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
     if (!meta) {
       return unknownProvider(id);
     }
+    let installed = true;
     if (meta.pkg) {
       const req = createRequire(import.meta.url);
-      let installed = true;
       try {
         req.resolve(meta.pkg);
       } catch {
@@ -362,7 +369,27 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
           : `  ✖ provider SDK '${meta.pkg}' is missing — run: npm install ${meta.pkg}`
       );
     } else {
-      write(`  ✔ ${id} needs no extra SDK (uses the platform REST API)`);
+      write(
+        `  ✔ ${id} needs no extra SDK (${
+          id === "memory"
+            ? "runs fully in-process"
+            : "uses the platform REST API"
+        })`
+      );
+    }
+    // The native-binding hook would only repeat the missing-SDK line above.
+    if (meta.doctor && installed) {
+      const mod = await importProvider(id);
+      const check = mod[meta.doctor] as
+        | (() => { ok: true } | { ok: false; message: string })
+        | undefined;
+      const result = await check?.();
+      if (result) {
+        ok &&= result.ok;
+        write(
+          result.ok ? `  ✔ ${id} native binding loads` : `  ✖ ${result.message}`
+        );
+      }
     }
   }
 

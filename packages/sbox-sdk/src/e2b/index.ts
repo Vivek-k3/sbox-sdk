@@ -512,7 +512,7 @@ async function writeContextDir(
 // provider
 // --------------------------------------------------------------------------
 
-export const e2b = defineProvider<E2BCaps, E2BSandbox, E2BOptions>(
+export const e2b = defineProvider<E2BCaps, E2BSandbox, E2BOptions | undefined>(
   (opts = {}) => {
     let clientP: Promise<E2BClient> | undefined;
     const getClient = (): Promise<E2BClient> => {
