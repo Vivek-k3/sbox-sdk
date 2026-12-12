@@ -241,6 +241,7 @@ The package ships a `sbox` bin. Credentials come from the environment
 ```bash
 npx sbox caps daytona                        # print a provider's capability matrix
 npx sbox doctor e2b                          # check node + the provider SDK
+npx sbox doctor cloud                        # check Sandbox Cloud setup (key, gateway, routes); --json for agents
 npx sbox verify e2b                          # check credentials without creating anything
 npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native runtime required
 npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
