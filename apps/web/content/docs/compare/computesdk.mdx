@@ -3,18 +3,18 @@ title: Sandbox SDK and ComputeSDK compared
 description: How Sandbox SDK (sbox-sdk and Sandbox Cloud) and ComputeSDK compare for AI agent sandboxes. Where ComputeSDK is ahead, where we differ (per-customer spend tracking and caps), and how to choose.
 ---
 
-Last checked: 2026-12-11
+Last checked: 2026-12-12
 
 **Short answer.** ComputeSDK is a broad, mature option: a TypeScript SDK and CLI, hosted routing over many sandbox providers, managed compute so you can start without a provider account, public benchmarks, a hosted MCP server and GitHub Actions runners. Sandbox SDK is an MIT TypeScript SDK with an in-process router, plus an invite-only hosted layer, Sandbox Cloud, built around one job: **track and cap sandbox spend for each of your customers.** If your users' agents run sandboxes on your provider accounts and you need to know, and limit, what each customer costs you, that's where we differ.
 
 ## Where ComputeSDK is ahead
 
-- **Start without a provider account.** Managed compute comes with $5 of starting credit ([billing docs](https://docs.computesdk.com/platform/billing.md)). Sandbox Cloud only routes to providers you bring keys for.
-- **Provider catalog.** Their [product index](https://www.computesdk.com/llms.txt) lists about 45 sandbox providers.
+- **Start without a provider account.** Managed compute comes with starting credit and needs no provider account: $1 on the [pricing page](https://www.computesdk.com/pricing), though their [billing docs](https://docs.computesdk.com/platform/billing.md) say $5 (checked 2026-12-12). Sandbox Cloud only routes to providers you bring keys for.
+- **Provider catalog.** Their [product index](https://www.computesdk.com/llms.txt) names 46 sandbox providers, and their [pricing page](https://www.computesdk.com/pricing) lists 33 with managed accounts (checked 2026-12-12).
 - **Public benchmarks.** Recurring benchmarks across sandboxes, AI gateways, storage and browsers, with a published [methodology](https://www.computesdk.com/methodology) and raw results. We publish no benchmarks.
 - **Hosted MCP server** with sandbox tools ([MCP docs](https://docs.computesdk.com/platform/mcp.md)). We don't have one.
 - **GitHub Actions** runners through their router ([Actions docs](https://docs.computesdk.com/platform/actions.md)).
-- **Simple BYOK pricing.** The first $25,000 of BYOK usage each month carries no fee, then 5% of usage. Managed credits carry a 5% top-up fee ([pricing](https://www.computesdk.com/pricing)).
+- **BYOK pricing.** Your provider bills you directly. Where ComputeSDK has a managed rate for that provider, it also deducts a fee from your credits equal to 5% of what the same usage would cost at that rate. Managed credits carry a 5% top-up fee ([pricing](https://www.computesdk.com/pricing), checked 2026-12-12).
 - **Spend limits per API key** and org-wide cost reporting by provider ([pricing](https://www.computesdk.com/pricing), [REST reference](https://docs.computesdk.com/platform/api-reference.md)).
 - **Careful create semantics.** Their SDK uses idempotency keys on create and suppresses fallback when the create outcome is unknown, which avoids duplicate sandboxes ([errors docs](https://docs.computesdk.com/interfaces/sdk/errors.md)). Our router follows the same rule (see [failover](/guides/sandbox-failover)).
 
@@ -27,7 +27,7 @@ Sandbox Cloud attributes and limits spend per **end-customer**, meaning your own
 - Set a cap per customer (Pro), or a default for all customers, alongside caps per API key, project and workspace. A create past any cap is refused for that customer only. Other customers keep working.
 - Get alerts at 80% and 100% of each cap by email and, on Pro, as `budget.threshold` webhooks signed with HMAC-SHA256.
 
-ComputeSDK's public docs and [OpenAPI spec](https://www.computesdk.com/openapi.json), checked 2026-12-11, document per-API-key spend limits, a free-text sandbox `label`, and org-wide cost reporting broken down by provider. They don't document per-end-customer spend attribution, per-customer budgets, spend alerts or outbound webhooks. Their dashboard may offer more than the docs describe; we haven't verified it.
+ComputeSDK's public docs and [OpenAPI spec](https://www.computesdk.com/openapi.json), checked 2026-12-12, document per-API-key spend limits, a free-text sandbox `label`, and org-wide cost reporting broken down by provider. They don't document per-end-customer spend attribution, per-customer budgets, spend alerts or outbound webhooks. Their dashboard may offer more than the docs describe; we haven't verified it.
 
 How our caps work, and their limits:
 
@@ -39,17 +39,17 @@ Details: [per-customer spend caps](/guides/per-customer-spend-caps).
 
 ## Side by side
 
-|                                 | Sandbox SDK                                                                                                                          | ComputeSDK                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| SDK                             | MIT TypeScript SDK with direct adapters and an in-process router                                                                     | MIT TypeScript SDK, CLI, REST API and hosted MCP                            |
-| Start without provider accounts | Local providers ([Docker](/adapters/docker), [in-memory](/adapters/memory)) for development; hosted routing needs your provider keys | Managed compute with $5 starting credit                                     |
-| Hosted routing                  | Sandbox Cloud (invite-only), your provider keys                                                                                      | BYOK, managed accounts, or both; recommended, cheapest or custom order      |
-| Uncertain creates               | `failover: "safe"` by default: fail over only on errors that prove nothing was created, or with an idempotency key                   | Idempotency keys on create; fallback suppressed when the outcome is unknown |
-| Spend limits                    | Per workspace, project, API key and end-customer (Pro)                                                                               | Per API key                                                                 |
-| Per-end-customer attribution    | Yes (`customerId`)                                                                                                                   | Not documented                                                              |
-| Spend alerts                    | Email alerts at 80% and 100%; signed webhooks on Pro                                                                                 | No outbound spend webhooks documented                                       |
-| Benchmarks                      | None published                                                                                                                       | Public, recurring, with methodology                                         |
-| Pricing                         | SDK free. Cloud is invite-only; providers bill you directly                                                                          | BYOK free up to $25,000/month of usage, then 5%; 5% fee on managed credits  |
+|                                 | Sandbox SDK                                                                                                                          | ComputeSDK                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| SDK                             | MIT TypeScript SDK with direct adapters and an in-process router                                                                     | MIT TypeScript SDK, CLI, REST API and hosted MCP                                                                   |
+| Start without provider accounts | Local providers ([Docker](/adapters/docker), [in-memory](/adapters/memory)) for development; hosted routing needs your provider keys | Managed compute with a starting credit ($1 on the pricing page, $5 in the billing docs)                            |
+| Hosted routing                  | Sandbox Cloud (invite-only), your provider keys                                                                                      | BYOK, managed accounts, or both; recommended, cheapest or custom order                                             |
+| Uncertain creates               | `failover: "safe"` by default: fail over only on errors that prove nothing was created, or with an idempotency key                   | Idempotency keys on create; fallback suppressed when the outcome is unknown                                        |
+| Spend limits                    | Per workspace, project, API key and end-customer (Pro)                                                                               | Per API key                                                                                                        |
+| Per-end-customer attribution    | Yes (`customerId`)                                                                                                                   | Not documented                                                                                                     |
+| Spend alerts                    | Email alerts at 80% and 100%; signed webhooks on Pro                                                                                 | No outbound spend webhooks documented                                                                              |
+| Benchmarks                      | None published                                                                                                                       | Public, recurring, with methodology                                                                                |
+| Pricing                         | SDK free. Cloud is invite-only; providers bill you directly                                                                          | BYOK: provider bills you; plus 5% of the managed-equivalent rate, deducted from credits. 5% fee on managed credits |
 
 ## How to choose
 
@@ -57,5 +57,7 @@ Details: [per-customer spend caps](/guides/per-customer-spend-caps).
 - **Choose Sandbox SDK** if you run sandboxes on your own provider accounts on behalf of paying customers and need to see and cap what each customer costs, with webhook alerts your code can act on. The SDK alone is also a good fit if you want routing and failover in-process, with no hosted dependency.
 
 Sandbox Cloud is invite-only: [request access](https://platform.sbox-sdk.dev/sign-in). The SDK needs no account: start with the [overview](/general/overview).
+
+Sources, all accessed 2026-12-12: ComputeSDK [pricing](https://www.computesdk.com/pricing), [product index](https://www.computesdk.com/llms.txt), [billing docs](https://docs.computesdk.com/platform/billing.md), [routing docs](https://docs.computesdk.com/platform/routing.md), [errors docs](https://docs.computesdk.com/interfaces/sdk/errors.md) and [MCP docs](https://docs.computesdk.com/platform/mcp.md).
 
 Corrections welcome: [open an issue](https://github.com/vivek-k3/sbox-sdk/issues/new?title=ComputeSDK%20comparison%20correction).
