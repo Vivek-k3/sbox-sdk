@@ -177,10 +177,12 @@ export async function fetchPreview(
     ) {
       return res;
     }
+    // This hop is followed; release its body so the connection isn't held.
+    await res.body?.cancel().catch(() => undefined);
+    const method = (hopInit.method ?? "GET").toUpperCase();
     if (
-      res.status === 303 ||
-      ((res.status === 301 || res.status === 302) &&
-        (hopInit.method ?? "GET").toUpperCase() === "POST")
+      (res.status === 303 && method !== "HEAD") ||
+      ((res.status === 301 || res.status === 302) && method === "POST")
     ) {
       const stripped = new Headers(hopInit.headers);
       for (const h of [
