@@ -4,7 +4,8 @@ This file records one run of the in-process harness (`pnpm bench`) and one run o
 
 ## Summary
 
-- **Router cost in process: about 4 to 10 µs added to `create` at the p50.** Added cost to `exec` is 0 to 1 µs and to `destroy` is under 1 µs. This holds across all 8 router configs (2 or 5 candidates, 4 strategies) at 0 ms injected latency, with 1500 iterations per cell. The direct adapter `create` on the in-memory provider costs 12 µs at the p50.
+- **Router cost in process: about 4 to 10 µs added to `create` at the p50 sequentially.** Added cost to `exec` is 0 to 1 µs and to `destroy` is under 1 µs. This holds across all 8 router configs (2 or 5 candidates, 4 strategies) at 0 ms injected latency, with 1500 iterations per cell. The direct adapter `create` on the in-memory provider costs 12 µs at the p50.
+- **Paired concurrency measurement: `create` costs 15 to 57 µs at the p50.** That range covers concurrency 8, 32 and 64 with 2 and 5 candidates at 20 ms injected latency. `exec` and `destroy` stayed within 4 µs of zero on both mean and p50. The `create` mean reached 211 µs because rare timer-batch tails dominate it; the p50 is the useful per-call figure.
 - **Router cost against live providers: not resolvable.** With 8 iterations per mode, from one laptop in India, the routed-minus-direct medians range from −560 ms to +3 ms, with sign and size driven by noise, and every range spans zero (for every operation on every provider tested). Network jitter of hundreds of milliseconds is far larger than a cost that is microseconds in process. This run can neither show that the router adds live latency nor show that it adds none.
 - **Failover against live providers: 8 of 8 succeeded on each provider tested.** Failover means the first candidate failed fast with a 503 and the create then succeeded on the real provider. Its extra time over a direct create is also inside the noise.
 - **Vercel Sandbox was not run.** The Vercel OIDC token had expired, so `verify()` failed and zero Vercel sandboxes were created.
@@ -17,7 +18,7 @@ This file records one run of the in-process harness (`pnpm bench`) and one run o
 | Node                         | v26.5.0                                                                                                                                                                                                                                                   |
 | Network                      | Laptop in India. Connection type was not recorded.                                                                                                                                                                                                        |
 | Provider regions             | Not set, so each provider used its default. Where the sandboxes ran is unknown.                                                                                                                                                                           |
-| In-process harness           | PR #62 head `4f216f0`, unmodified                                                                                                                                                                                                                         |
+| In-process harness           | Unpaired run: PR #62 head `4f216f0`. Paired run: `6612944`, this branch rebased on the paired-mode commit `d8bbd0a`                                                                                                                                       |
 | Live script                  | `bench/live.ts` as of commit `1348197`. This PR adds safety features to it (dry run, cost guard, redaction, guaranteed cleanup). The timing code is unchanged, but the hardened script was not re-run, because that would create more billable sandboxes. |
 | Date                         | 2026-12-12                                                                                                                                                                                                                                                |
 | In-process seed (cell order) | 12122026                                                                                                                                                                                                                                                  |
@@ -32,8 +33,12 @@ Check out this branch, then:
 pnpm install && pnpm --filter sbox-sdk build
 cd packages/sbox-sdk
 
-# 1. In-process router overhead and failover matrix. No credentials. About 5.5 minutes.
+# 1. In-process router overhead, paired concurrency cells and failover matrix.
+#    No credentials. About 6 minutes.
 pnpm bench -- --seed 12122026 --out /tmp/bench-out
+
+# 1a. Paired concurrency cells only. About 30 seconds.
+pnpm bench -- --paired --seed 12122026 --out /tmp/bench-out
 
 # 2. Live providers. Creates real, billable sandboxes. Look at the plan first.
 #    Set the variables for the providers you want (see README.md in this folder).
@@ -50,18 +55,19 @@ The full 2026-12-12 live run created 75 sandboxes (25 per provider, 3 providers)
 
 ## Raw data
 
-The numbers in this file come from these two files. They hold only counts, timings in milliseconds, provider names, the run id, hardware and Node version, and timestamps. No credentials, URLs, account identifiers or sandbox ids are present (checked before committing).
+The numbers in this file come from these three files. They hold only counts, timings in milliseconds, provider names, the run id, hardware and Node version, and timestamps. No credentials, URLs, account identifiers or sandbox ids are present (checked before committing).
 
-- [`results/2026-12-12/inprocess.json`](results/2026-12-12/inprocess.json): the in-process harness, overhead and failover cells plus run metadata.
+- [`results/2026-12-12/inprocess.json`](results/2026-12-12/inprocess.json): the unpaired in-process harness, overhead and failover cells plus run metadata.
+- [`results/2026-12-12/paired.json`](results/2026-12-12/paired.json): the paired concurrency run plus run metadata.
 - [`results/2026-12-12/live.json`](results/2026-12-12/live.json): the live run (`live`, with per-iteration samples for each provider and mode) and the later re-sweep of the same run id (`liveSweepAfterRun`), which is the "re-sweep" column in Cleanup below.
 
 ## Part 1: in-process router overhead
 
-The methodology is in [README.md](./README.md). In short, the provider is `memory()` wrapped in `withLatency`, so no network is involved. Each iteration is `create`, `commands.run`, `files.write`, `files.read`, `destroy`. Overhead is routed minus direct at the same injected latency. There were 1500 timed iterations per cell, with 100 warmup iterations at 0 ms and 20 at 20 ms and 100 ms. Cells at 0 ms run sequentially, and cell order is shuffled by the seed.
+The methodology is in [README.md](./README.md). In short, the provider is `memory()` wrapped in `withLatency`, so no network is involved. In the unpaired cells each iteration is `create`, `commands.run`, `files.write`, `files.read`, `destroy`. Overhead is routed minus direct at the same injected latency. There were 1500 timed iterations per cell, with 100 warmup iterations at 0 ms and 20 at 20 ms and 100 ms. Cells at 0 ms run sequentially, and cell order is shuffled by the seed.
 
 Direct adapter, absolute p50 / p95 in µs: `create` 12 / 35, `exec` 9 / 31, `destroy` 1 / 2.
 
-Router overhead at 0 ms, p50 / p95 in µs (routed minus direct). A negative p95 is jitter, not a faster router.
+Unpaired router overhead at 0 ms, p50 / p95 in µs (routed minus direct). A negative p95 is jitter, not a faster router.
 
 | config                | create  | exec    | destroy |
 | --------------------- | ------- | ------- | ------- |
@@ -74,7 +80,22 @@ Router overhead at 0 ms, p50 / p95 in µs (routed minus direct). A negative p95 
 | router fastest x5     | 5 / 20  | 1 / 13  | 0 / 1   |
 | router round-robin x5 | 5 / -9  | 1 / -14 | 0 / 0   |
 
-With 20 ms and 100 ms of injected latency at concurrency 32, the `create` p50 delta was 114 to 633 µs across configs. The `exec`, `files` and `destroy` p50 deltas were within about 0.4 ms of zero. Every `create` delta in those cells is positive, while the sequential 0 ms cells show 4 to 10 µs. Up to about 0.6 ms of `create` cost under 32-way concurrency may therefore be real. The cause was not isolated.
+In the unpaired 20 ms and 100 ms cells at concurrency 32, the `create` p50 delta was 114 to 633 µs across configs. Those cells compare p50s of two roughly 4 s blocks run at different times. Per-block event-loop conditions move every measured window by roughly ±0.5 ms, and the direct baseline is a single block, so deltas of a few hundred µs — including this run, where all routed `create` cells landed positive — are baseline sampling noise, not router cost.
+
+### Paired concurrency overhead
+
+The paired run interleaves direct and routed lifecycles in one event loop. Each worker starts the two calls back to back, with the start order flipped every iteration, and each sample is the routed-minus-direct difference within that iteration. There were 1000 timed iterations per cell after 100 warmup iterations, with 20 ms injected latency, `router priority`, seed 12122026, machine Apple M5 Pro, Node v26.5.0, on 2026-12-12.
+
+| concurrency | candidates | create mean/p50 Δµs | exec mean/p50 Δµs | destroy mean/p50 Δµs |
+| ----------- | ---------- | ------------------- | ----------------- | -------------------- |
+| 8           | 2          | 44 / 25.8           | 1.6 / 0.7         | 2.5 / 0.6            |
+| 8           | 5          | 68.5 / 57.4         | 3.1 / 1.1         | 1.1 / 1.1            |
+| 32          | 2          | 65.9 / 24.2         | -1.6 / 0.5        | 0.8 / 0.7            |
+| 32          | 5          | 127 / 38.7          | 0.1 / 0.9         | 0.2 / 0.8            |
+| 64          | 2          | 197 / 41.3          | 3.5 / 0.9         | -2.7 / 0.8           |
+| 64          | 5          | 211 / 15            | 1.6 / 0.5         | 1.2 / 0.5            |
+
+The paired `create` p50 is 15 to 57 µs. `exec` and `destroy` are within 4 µs of zero on mean and p50. The `create` means are larger because rare event-loop tails still land in some paired subtractions; p95 reaches milliseconds at concurrency 64. The mean describes those tails, not the usual per-call cost. Use the p50 for the per-call figure. Treat the 0 ms cells as the router-cost figure; quote the unpaired injected-latency cells only as "router cost is invisible next to provider latency".
 
 ### In-process failover timing
 
@@ -161,6 +182,6 @@ In the earlier E2B smoke test, a transient network error left 1 sandbox undestro
 - **Not a provider comparison.** This was one run with default sizes, default regions, different warm-cache states per provider, and 3 of 4 providers. No provider-versus-provider claim should be made from it, so the absolute live timings are not tabulated here.
 - **Vercel Sandbox is missing** because the OIDC token had expired.
 - **The failover stub is not a real outage.** In the live runs, A is a local stub that fails instantly. A real provider outage such as a slow hang would cost the timeout, as the `hang` rows in Part 1 show.
-- **The positive 20 ms and 100 ms `create` deltas** (up to about 0.6 ms) are consistent in sign and unexplained. The harness README attributes small deltas under concurrency to jitter, but the sign here is not random.
+- **Unpaired injected-latency cells are baseline samples, not router-cost measurements.** They compare p50s of separate roughly 4 s blocks. Per-block event-loop conditions move every measured window by roughly ±0.5 ms, and one fast or slow direct block makes all routed comparisons share a sign. The paired cells are the right concurrency measurement; even there, rare event-loop tails dominate the `create` mean, so use the p50 for the per-call figure.
 - **Telemetry was off**, so these numbers describe the SDK without telemetry.
 - **Cleanup depends on `list()` returning metadata.** If a provider does not return the tag, the sweep cannot see its sandboxes. For the providers in this run it did.
