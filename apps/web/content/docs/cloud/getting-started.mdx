@@ -35,7 +35,7 @@ npx sbox doctor cloud
 
 It runs these checks in order and prints a line for each one:
 
-1. Node version (20 or newer).
+1. Node version (20.10 or newer).
 2. An API key is set in `SBOX_API_KEY`, and whether it starts with `sbox_live_`.
 3. The gateway answers at `/healthz`, and how long it took.
 4. The gateway accepts your key. This makes the same session request `cloud()` makes first. It never creates a sandbox.
@@ -62,24 +62,27 @@ npx sbox doctor cloud --json
 }
 ```
 
-Each check has an `id` (`node`, `apiKey`, `gateway`, `auth` or `routes`), a `status` (`ok`, `warn`, `fail` or `skip`) and a `message`. Some checks add fields such as `latencyMs`, `httpStatus`, `keyLast4` and `routes`.
+Each check has an `id` (`node`, `apiKey`, `gateway`, `auth` or `routes`), a `status` (`ok`, `warn`, `fail` or `skip`) and a `message`. Doctor sends the key only over https, or to localhost. For another http URL it skips the key check unless you add `--allow-insecure`. Some checks add fields such as `latencyMs`, `httpStatus`, `keyLast4` and `routes`.
 
 ## Troubleshooting
 
 Run `sbox doctor cloud` first. Find the first line that is not ✔ and look it up here.
 
-| What you see                           | What it means                                                                      | What to do                                                                                                           |
-| -------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `node ... (requires >= 20)`            | Your Node version is too old.                                                      | Upgrade to Node 20 or newer.                                                                                         |
-| `no API key found`                     | `SBOX_API_KEY` is not set in the shell that ran the command.                       | Export it in that shell. A key set in another terminal or in a `.env` file your shell has not loaded does not count. |
-| `does not start with sbox_live_`       | The value is not a live Sandbox Cloud key. It may be a test key or a provider key. | Copy the key again from the dashboard. Do not paste a provider key such as an E2B or Daytona key here.               |
-| `is unreachable` or `timed out`        | Your machine cannot reach the gateway.                                             | Check your network, proxy and firewall. If you set `SBOX_BASE_URL`, check that it is correct.                        |
-| `has no /healthz`                      | The server answered, but it has no health endpoint. This is a warning.             | Expected for a self-hosted gateway. The key check still runs.                                                        |
-| `key invalid or revoked (HTTP 401)`    | The gateway does not recognize the key.                                            | Check for a copy and paste error or extra whitespace. If the key was revoked, create a new one.                      |
-| `key lacks access (HTTP 403)`          | The key is valid but is not allowed to use this gateway.                           | Check which workspace and project the key belongs to, and that your access is active.                                |
-| `rate limited (HTTP 429)`              | You sent too many requests.                                                        | Wait for the retry time shown, then run the command again.                                                           |
-| `protocol v... ; this SDK speaks v...` | The gateway and your SDK version do not match.                                     | Update `sbox-sdk`.                                                                                                   |
-| `no routes configured`                 | The key works, but no provider is set up, so a create has nowhere to go.           | Add a provider key in the dashboard, then run the command again.                                                     |
-| `the gateway did not report routes`    | The gateway did not say which providers your account has.                          | Open the dashboard and check that at least one provider is configured.                                               |
+| What you see                                     | What it means                                                                                                                                         | What to do                                                                                                           |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `node ... (requires >= 20.10)`                   | Your Node version is too old.                                                                                                                         | Upgrade to Node 20.10 or newer.                                                                                      |
+| `no API key found`                               | `SBOX_API_KEY` is not set in the shell that ran the command.                                                                                          | Export it in that shell. A key set in another terminal or in a `.env` file your shell has not loaded does not count. |
+| `does not start with sbox_live_`                 | The value is not a live Sandbox Cloud key. It may be a test key or a provider key.                                                                    | Copy the key again from the dashboard. Do not paste a provider key such as an E2B or Daytona key here.               |
+| `is unreachable` or `timed out`                  | Your machine cannot reach the gateway. A code such as `ECONNREFUSED` (nothing is listening) or `ENOTFOUND` (the host name does not resolve) says why. | Check your network, proxy and firewall. If you set `SBOX_BASE_URL`, check that it is correct.                        |
+| `has no /healthz`                                | The server answered, but it has no health endpoint. This is a warning.                                                                                | Expected for a self-hosted gateway. The key check still runs.                                                        |
+| `key invalid or revoked (HTTP 401)`              | The gateway does not recognize the key.                                                                                                               | Check for a copy and paste error or extra whitespace. If the key was revoked, create a new one.                      |
+| `blocked before reaching the gateway (HTTP 403)` | A proxy or firewall on your network answered instead of the gateway. The gateway itself does not return 403.                                          | Check your proxy and firewall settings, or try from another network.                                                 |
+| `rate limited (HTTP 429)`                        | You sent too many requests.                                                                                                                           | Wait for the retry time shown, then run the command again.                                                           |
+| `protocol v... ; this SDK speaks v...`           | The gateway and your SDK version do not match.                                                                                                        | Update `sbox-sdk`.                                                                                                   |
+| `no provider connected`                          | The key works, but the account has no provider connected, or the project has no enabled providers. The line includes a dashboard link.                | Open the link, add a provider key or enable one for the project, then run the command again.                         |
+| `no routes configured`                           | The key works, but no provider is set up, so a create has nowhere to go.                                                                              | Add a provider key in the dashboard, then run the command again.                                                     |
+| `SBOX_BASE_URL is not https`                     | The base URL is plain http to a host that is not localhost, so your key would be sent unencrypted. The key check is skipped.                          | Use an https URL. To send the key anyway, run `sbox doctor cloud --allow-insecure`.                                  |
+| `... is not a sbox gateway`                      | The server answered the session request, but not like a sbox gateway.                                                                                 | Check that `SBOX_BASE_URL` points at your gateway.                                                                   |
+| `the gateway did not report routes`              | The gateway did not say which providers your account has.                                                                                             | Open the dashboard and check that at least one provider is configured.                                               |
 
 If every line is ✔ and `create()` still fails, the error comes from the provider or from a [spend cap](/cloud/budgets), not from your setup. Read the error's `code` and `reason` (see [Errors](/general/errors)).

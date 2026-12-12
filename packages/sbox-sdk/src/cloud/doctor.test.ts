@@ -40,7 +40,7 @@ const healthy: Handler = () => new Response("ok", { status: 200 });
 function run(
   fetch: typeof globalThis.fetch,
   env: Record<string, string | undefined> = DEFAULT_ENV,
-  extra: { nodeVersion?: string } = {}
+  extra: { nodeVersion?: string; allowInsecure?: boolean } = {}
 ): Promise<DoctorReport> {
   let t = 0;
   return runCloudDoctor({
@@ -48,6 +48,7 @@ function run(
     fetch,
     // Each reading advances 25 ms, so every measured latency is 25.
     now: () => (t += 25),
+    allowInsecure: extra.allowInsecure,
     nodeVersion: extra.nodeVersion ?? "22.1.0",
     timeoutMs: 50,
   });
@@ -117,8 +118,24 @@ describe("sbox doctor cloud", () => {
     );
     expect(report.ok).toBe(false);
     expect(check(report, "node")).toMatchObject({ status: "fail" });
-    expect(check(report, "node").message).toContain("requires >= 20");
+    expect(check(report, "node").message).toContain("requires >= 20.10");
   });
+
+  it.each([
+    ["20.9.0", "fail"],
+    ["20.10.0", "ok"],
+    ["22.1.0", "ok"],
+  ])(
+    "checks node %s against engines (>=20.10)",
+    async (nodeVersion, status) => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: () => session(["a"]),
+      });
+      const report = await run(fetch, DEFAULT_ENV, { nodeVersion });
+      expect(check(report, "node").status).toBe(status);
+    }
+  );
 
   it("fails when there is no API key, and skips the auth check", async () => {
     const { calls, fetch } = mockFetch({ health: healthy });
@@ -228,7 +245,7 @@ describe("sbox doctor cloud", () => {
 
   it.each([
     [401, "key invalid or revoked"],
-    [403, "key lacks access"],
+    [403, "blocked before reaching the gateway"],
     [429, "rate limited"],
     [500, "gateway answered HTTP 500"],
   ])("maps HTTP %i on the session call to %s", async (status, message) => {
@@ -287,6 +304,263 @@ describe("sbox doctor cloud", () => {
     const { fetch } = mockFetch({ health: healthy, session: () => session() });
     const report = await run(fetch);
     expect(check(report, "routes").status).toBe("warn");
+  });
+
+  describe("error bodies from the gateway", () => {
+    const wireError = (status: number, code: string, message: string) => () =>
+      new Response(JSON.stringify({ error: { code, message } }), { status });
+
+    it("shows the decoded, scrubbed message for other failures", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: wireError(500, "Provider", `upstream down for ${KEY}`),
+      });
+      const report = await run(fetch);
+      const auth = check(report, "auth");
+      expect(auth.status).toBe("fail");
+      expect(auth.message).toContain(
+        "gateway answered HTTP 500: upstream down"
+      );
+      expect(auth.message).toContain("[redacted]");
+      expect(JSON.stringify(report)).not.toContain("SECRETVALUE");
+    });
+
+    it("treats 'no providers connected' as key accepted, with a routes warning", async () => {
+      const link = "https://platform.sbox-sdk.dev/providers";
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: wireError(
+          400,
+          "Validation",
+          `no providers connected: add a provider key at ${link}`
+        ),
+      });
+      const report = await run(fetch);
+      expect(report.ok).toBe(true);
+      expect(check(report, "auth")).toMatchObject({
+        httpStatus: 400,
+        status: "ok",
+      });
+      expect(check(report, "auth").message).toContain("key accepted");
+      expect(check(report, "routes")).toMatchObject({ status: "warn" });
+      expect(check(report, "routes").message).toBe(
+        `no provider connected: add one at ${link}`
+      );
+    });
+
+    it("treats a project with no enabled providers the same way", async () => {
+      const link =
+        "https://platform.sbox-sdk.dev/~/projects/p1/settings/routing";
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: wireError(
+          400,
+          "Validation",
+          `project 'Web' has no enabled providers: pick some at ${link}`
+        ),
+      });
+      const report = await run(fetch);
+      expect(report.ok).toBe(true);
+      expect(check(report, "auth").status).toBe("ok");
+      expect(check(report, "routes").message).toContain(link);
+    });
+
+    it("keeps other 400s as failures with their message", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: wireError(400, "Validation", "bad sbox-requires header"),
+      });
+      const report = await run(fetch);
+      expect(check(report, "auth").status).toBe("fail");
+      expect(check(report, "auth").message).toContain(
+        "gateway answered HTTP 400: bad sbox-requires header"
+      );
+    });
+
+    it("falls back to the status when the body is not a protocol error", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: () =>
+          new Response("<html>bad gateway</html>", { status: 502 }),
+      });
+      const report = await run(fetch);
+      expect(check(report, "auth").message).toContain(
+        "gateway answered HTTP 502 ("
+      );
+    });
+
+    it("words a 403 as a proxy or firewall block, not an access problem", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: () => new Response("Forbidden", { status: 403 }),
+      });
+      const report = await run(fetch);
+      const message = check(report, "auth").message;
+      expect(message).toContain("blocked before reaching the gateway");
+      expect(message).toContain("proxy or firewall");
+      expect(message).not.toMatch(/workspace|project/);
+    });
+  });
+
+  describe("insecure base URLs", () => {
+    it("warns on http to a remote host and skips the authenticated call", async () => {
+      const { calls, fetch } = mockFetch({
+        health: healthy,
+        session: () => session(["a"]),
+      });
+      const report = await run(fetch, {
+        SBOX_API_KEY: KEY,
+        SBOX_BASE_URL: "http://gw.example.test",
+      });
+      expect(check(report, "gateway").status).toBe("warn");
+      expect(check(report, "gateway").message).toContain(
+        "your API key would be sent unencrypted"
+      );
+      expect(check(report, "auth").status).toBe("skip");
+      expect(check(report, "auth").message).toContain("--allow-insecure");
+      expect(check(report, "routes").status).toBe("skip");
+      expect(report.ok).toBe(true);
+      expect(calls.map((c) => c.url)).toEqual([
+        "http://gw.example.test/healthz",
+      ]);
+    });
+
+    it("sends the key over http only with allowInsecure", async () => {
+      const { calls, fetch } = mockFetch({
+        health: healthy,
+        session: () => session(["a"]),
+      });
+      const report = await run(
+        fetch,
+        { SBOX_API_KEY: KEY, SBOX_BASE_URL: "http://gw.example.test" },
+        { allowInsecure: true }
+      );
+      expect(check(report, "gateway").status).toBe("warn");
+      expect(check(report, "auth").status).toBe("ok");
+      expect(calls).toHaveLength(2);
+    });
+
+    it.each([
+      "http://localhost:8787",
+      "http://127.0.0.1:8787",
+      "http://127.1.2.3",
+      "http://[::1]:8787",
+      "http://dev.localhost",
+    ])("does not warn for loopback %s", async (base) => {
+      const { calls, fetch } = mockFetch({
+        health: healthy,
+        session: () => session(["a"]),
+      });
+      const report = await run(fetch, {
+        SBOX_API_KEY: KEY,
+        SBOX_BASE_URL: base,
+      });
+      expect(check(report, "gateway").status).toBe("ok");
+      expect(check(report, "auth").status).toBe("ok");
+      expect(calls).toHaveLength(2);
+    });
+
+    it("strips userinfo from the printed base URL and never sends it", async () => {
+      const { calls, fetch } = mockFetch({
+        health: healthy,
+        session: () => session(["a"]),
+      });
+      const report = await run(fetch, {
+        SBOX_API_KEY: KEY,
+        SBOX_BASE_URL: "https://alice:hunter2@gw.example.test/",
+      });
+      const output = [formatDoctorReport(report), JSON.stringify(report)].join(
+        "\n"
+      );
+      expect(report.baseUrl).toBe("https://gw.example.test");
+      expect(output).not.toContain("hunter2");
+      expect(output).not.toContain("alice");
+      expect(calls.every((c) => !c.url.includes("hunter2"))).toBe(true);
+      expect(check(report, "gateway").status).toBe("warn");
+      expect(check(report, "gateway").message).toContain("are ignored");
+    });
+
+    it("does not echo userinfo from an unparseable base URL", async () => {
+      const { fetch } = mockFetch({ health: healthy });
+      const report = await run(fetch, {
+        SBOX_API_KEY: KEY,
+        SBOX_BASE_URL: "://alice:hunter2@",
+      });
+      expect(check(report, "gateway").status).toBe("fail");
+      expect(JSON.stringify(report)).not.toContain("hunter2");
+    });
+  });
+
+  describe("session body problems", () => {
+    it("reports a stalled body as timed out, not invalid", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: (_url, init) => {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              init.signal?.addEventListener("abort", () =>
+                controller.error(init.signal?.reason)
+              );
+            },
+          });
+          return new Response(body, { status: 200 });
+        },
+      });
+      const report = await run(fetch);
+      expect(check(report, "auth").status).toBe("fail");
+      expect(check(report, "auth").message).toContain(
+        "session response timed out after 50 ms"
+      );
+      expect(check(report, "auth").message).not.toContain("not valid");
+    });
+
+    it("says 'not a sbox gateway' when the session has no protocol", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: () => new Response(JSON.stringify({ hello: "world" })),
+      });
+      const report = await run(fetch);
+      expect(check(report, "auth").status).toBe("fail");
+      expect(check(report, "auth").message).toContain("not a sbox gateway");
+    });
+
+    it("fails cleanly on a JSON body that is not an object", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: () => new Response("null"),
+      });
+      const report = await run(fetch);
+      expect(check(report, "auth").status).toBe("fail");
+      expect(check(report, "auth").message).toContain("not valid");
+    });
+  });
+
+  describe("transport error causes", () => {
+    const withCause = (code: string) => () => {
+      throw new TypeError("fetch failed", { cause: { code } });
+    };
+
+    it.each(["ECONNREFUSED", "ENOTFOUND"])(
+      "appends %s to the offline message",
+      async (code) => {
+        const { fetch } = mockFetch({ health: withCause(code) });
+        const report = await run(fetch);
+        expect(check(report, "gateway").message).toContain(
+          `is unreachable: fetch failed (${code})`
+        );
+      }
+    );
+
+    it("appends the cause to a failed session request too", async () => {
+      const { fetch } = mockFetch({
+        health: healthy,
+        session: withCause("ECONNRESET"),
+      });
+      const report = await run(fetch);
+      expect(check(report, "auth").message).toContain(
+        "session request failed: fetch failed (ECONNRESET)"
+      );
+    });
   });
 
   describe("secrecy", () => {

@@ -54,10 +54,17 @@ export interface CloudDoctorOptions {
   now?: () => number;
   /** Per-request timeout. Default 10 000 ms. */
   timeoutMs?: number;
+  /**
+   * Send the API key even when the base URL is not https (and not loopback).
+   * Default false: the authenticated call is skipped instead.
+   */
+  allowInsecure?: boolean;
 }
 
 const LIVE_PREFIX = "sbox_live_";
+/** Matches `engines.node` in package.json (>=20.10.0). */
 const MIN_NODE_MAJOR = 20;
+const MIN_NODE_MINOR = 10;
 const DEFAULT_TIMEOUT_MS = 10_000;
 /** Keys shorter than this are not worth showing any characters of. */
 const MIN_KEY_LENGTH_FOR_SUFFIX = 12;
@@ -74,13 +81,73 @@ function scrub(text: string, key: string | undefined): string {
   return key ? text.split(key).join("[redacted]") : text;
 }
 
-function describeError(error: unknown, key: string | undefined): string {
+function isTimeout(error: unknown): boolean {
   const name = (error as { name?: unknown } | null)?.name;
-  if (name === "TimeoutError" || name === "AbortError") {
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+function describeError(error: unknown, key: string | undefined): string {
+  if (isTimeout(error)) {
     return "timed out";
   }
-  const message = error instanceof Error ? error.message : String(error);
-  return scrub(message, key);
+  const message = scrub(
+    error instanceof Error ? error.message : String(error),
+    key
+  );
+  // undici reports "fetch failed" and keeps the real reason (ECONNREFUSED,
+  // ENOTFOUND, ...) on `cause.code`.
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof code === "string" && /^[A-Z0-9_]{3,40}$/.test(code)
+    ? `${message} (${code})`
+    : message;
+}
+
+/** Text from the network, made safe to print: key scrubbed, one line, bounded. */
+function cleanText(text: string, key: string | undefined): string {
+  return scrub(text, key)
+    .replace(/\p{Cc}+/gu, " ")
+    .trim()
+    .slice(0, 300);
+}
+
+interface BaseTarget {
+  /** Base URL without userinfo or a trailing slash. Safe to print. */
+  display: string;
+  /** True when the URL carried a username or password (they are never sent). */
+  hadCredentials: boolean;
+  /** Not https, and not a loopback host: a key sent there is readable on the wire. */
+  insecure: boolean;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h === "[::1]" ||
+    /^127(\.\d{1,3}){3}$/.test(h)
+  );
+}
+
+function parseBase(raw: string): BaseTarget | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  const hadCredentials = Boolean(url.username || url.password);
+  let display = raw;
+  if (hadCredentials) {
+    url.username = "";
+    url.password = "";
+    display = url.href;
+  }
+  return {
+    display: display.replace(/\/$/, ""),
+    hadCredentials,
+    insecure: url.protocol !== "https:" && !isLoopbackHost(url.hostname),
+  };
 }
 
 function ms(n: number): number {
@@ -88,13 +155,15 @@ function ms(n: number): number {
 }
 
 function checkNode(version: string): DoctorCheck {
-  const major = Number(version.split(".")[0]);
-  const ok = major >= MIN_NODE_MAJOR;
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  const ok =
+    major > MIN_NODE_MAJOR ||
+    (major === MIN_NODE_MAJOR && minor >= MIN_NODE_MINOR);
   return {
     id: "node",
     message: ok
       ? `node ${version}`
-      : `node ${version} (requires >= ${MIN_NODE_MAJOR})`,
+      : `node ${version} (requires >= ${MIN_NODE_MAJOR}.${MIN_NODE_MINOR})`,
     status: ok ? "ok" : "fail",
   };
 }
@@ -131,22 +200,24 @@ function checkKey(key: string | undefined): DoctorCheck {
 }
 
 async function checkGateway(
-  baseUrl: string,
+  target: BaseTarget,
   fetchImpl: typeof fetch,
   now: () => number,
   timeoutMs: number
 ): Promise<DoctorCheck> {
+  const baseUrl = target.display;
   // Health lives at the origin root. The key is deliberately not sent.
-  let url: string;
-  try {
-    url = new URL("/healthz", baseUrl).href;
-  } catch {
-    return {
-      id: "gateway",
-      message: `SBOX_BASE_URL is not a valid URL: ${baseUrl}`,
-      status: "fail",
-    };
+  const url = new URL("/healthz", baseUrl).href;
+  const notes: string[] = [];
+  if (target.insecure) {
+    notes.push(
+      "SBOX_BASE_URL is not https: your API key would be sent unencrypted"
+    );
   }
+  if (target.hadCredentials) {
+    notes.push("the username and password in SBOX_BASE_URL are ignored");
+  }
+  const note = notes.length > 0 ? `. Warning: ${notes.join("; ")}` : "";
   const start = now();
   let res: Response;
   try {
@@ -160,8 +231,8 @@ async function checkGateway(
       id: "gateway",
       message:
         reason === "timed out"
-          ? `${url} timed out after ${timeoutMs} ms`
-          : `${url} is unreachable: ${reason}`,
+          ? `${url} timed out after ${timeoutMs} ms${note}`
+          : `${url} is unreachable: ${reason}${note}`,
       status: "fail",
     };
   }
@@ -172,8 +243,8 @@ async function checkGateway(
       id: "gateway",
       httpStatus: res.status,
       latencyMs,
-      message: `gateway reachable at ${baseUrl} (${latencyMs} ms)`,
-      status: "ok",
+      message: `gateway reachable at ${baseUrl} (${latencyMs} ms)${note}`,
+      status: notes.length > 0 ? "warn" : "ok",
     };
   }
   if (res.status === 404) {
@@ -181,7 +252,7 @@ async function checkGateway(
       id: "gateway",
       httpStatus: res.status,
       latencyMs,
-      message: `${baseUrl} answered but has no /healthz (a self-hosted gateway?). Continuing (${latencyMs} ms)`,
+      message: `${baseUrl} answered but has no /healthz (a self-hosted gateway?). Continuing (${latencyMs} ms)${note}`,
       status: "warn",
     };
   }
@@ -189,7 +260,7 @@ async function checkGateway(
     id: "gateway",
     httpStatus: res.status,
     latencyMs,
-    message: `${url} answered HTTP ${res.status} (${latencyMs} ms)`,
+    message: `${url} answered HTTP ${res.status} (${latencyMs} ms)${note}`,
     status: "fail",
   };
 }
@@ -197,6 +268,32 @@ async function checkGateway(
 interface AuthResult {
   check: DoctorCheck;
   session?: SessionInfo;
+  /** The gateway accepted the key but the account has no provider connected. */
+  noProvider?: { link?: string };
+}
+
+const NO_PROVIDER_PATTERN = /no providers connected|no enabled providers/i;
+
+/** `{ error: { code, message } }` from a non-2xx body, key scrubbed. */
+async function readWireError(
+  res: Response,
+  key: string
+): Promise<{ code?: string; message?: string }> {
+  try {
+    const wire = decode<{ error?: { code?: unknown; message?: unknown } }>(
+      await res.text()
+    ).error;
+    return {
+      code: typeof wire?.code === "string" ? wire.code : undefined,
+      message:
+        typeof wire?.message === "string"
+          ? cleanText(wire.message, key) || undefined
+          : undefined,
+    };
+  } catch {
+    // Not a protocol error body, or the body stalled until the timeout.
+    return {};
+  }
 }
 
 async function checkAuth(
@@ -237,19 +334,46 @@ async function checkAuth(
   const httpStatus = res.status;
 
   if (!res.ok) {
-    await res.body?.cancel().catch(() => undefined);
     const retryAfter = res.headers.get(RETRY_AFTER_HEADER);
+    if (httpStatus === 401 || httpStatus === 429) {
+      await res.body?.cancel().catch(() => undefined);
+    }
     let message: string;
     if (httpStatus === 401) {
       message =
         "key invalid or revoked (HTTP 401): create a new key in the dashboard";
-    } else if (httpStatus === 403) {
-      message =
-        "key lacks access (HTTP 403): check the key's project and workspace";
     } else if (httpStatus === 429) {
       message = `rate limited (HTTP 429)${retryAfter ? `, retry after ${retryAfter}s` : ""}`;
     } else {
-      message = `gateway answered HTTP ${httpStatus}`;
+      const wire = await readWireError(res, key);
+      if (
+        httpStatus === 400 &&
+        wire.code === "Validation" &&
+        wire.message &&
+        NO_PROVIDER_PATTERN.test(wire.message)
+      ) {
+        // The key was accepted: the gateway got as far as routing.
+        const link = wire.message
+          .match(/https?:\/\/[^\s)"']+/)?.[0]
+          ?.replace(/[.,;:]+$/, "");
+        return {
+          check: {
+            id: "auth",
+            httpStatus,
+            latencyMs,
+            message: `key accepted (${latencyMs} ms)`,
+            status: "ok",
+          },
+          noProvider: { link },
+        };
+      }
+      message =
+        httpStatus === 403
+          ? "blocked before reaching the gateway (HTTP 403): check your proxy or firewall"
+          : `gateway answered HTTP ${httpStatus}`;
+      if (wire.message) {
+        message += `: ${wire.message}`;
+      }
     }
     return {
       check: {
@@ -264,14 +388,31 @@ async function checkAuth(
 
   let session: SessionInfo;
   try {
-    session = decode<SessionInfo>(await res.text());
-  } catch {
+    const body = decode<SessionInfo>(await res.text());
+    if (typeof body !== "object" || body === null) {
+      throw new TypeError("not an object");
+    }
+    session = body;
+  } catch (error) {
     return {
       check: {
         id: "auth",
         httpStatus,
         latencyMs,
-        message: "gateway answered but the session response was not valid",
+        message: isTimeout(error)
+          ? `session response timed out after ${timeoutMs} ms`
+          : "gateway answered but the session response was not valid",
+        status: "fail",
+      },
+    };
+  }
+  if (session.protocol === undefined || session.protocol === null) {
+    return {
+      check: {
+        id: "auth",
+        httpStatus,
+        latencyMs,
+        message: `${baseUrl} is not a sbox gateway (the session response has no protocol)`,
         status: "fail",
       },
     };
@@ -301,8 +442,16 @@ async function checkAuth(
 
 function checkRoutes(
   session: SessionInfo | undefined,
-  why: string
+  why: string,
+  noProvider?: { link?: string }
 ): DoctorCheck {
+  if (noProvider) {
+    return {
+      id: "routes",
+      message: `no provider connected: ${noProvider.link ? `add one at ${noProvider.link}` : "add a provider key in the dashboard"}`,
+      status: "warn",
+    };
+  }
   if (!session) {
     return {
       id: "routes",
@@ -343,25 +492,51 @@ export async function runCloudDoctor(
   const now = opts.now ?? (() => performance.now());
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const key = env.SBOX_API_KEY || undefined;
-  const baseUrl = (env.SBOX_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
+  const rawBase = (env.SBOX_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
+  const target = parseBase(rawBase);
+  const nodeCheck = checkNode(opts.nodeVersion ?? process.versions.node);
 
-  const gateway = await checkGateway(baseUrl, fetchImpl, now, timeoutMs);
-  const checks: DoctorCheck[] = [
-    checkNode(opts.nodeVersion ?? process.versions.node),
-    checkKey(key),
-    gateway,
-  ];
+  if (!target) {
+    // Never echo userinfo from a URL we could not even parse.
+    const shown = rawBase.replace(/\/\/[^/@]*@/, "//");
+    const checks: DoctorCheck[] = [
+      nodeCheck,
+      checkKey(key),
+      {
+        id: "gateway",
+        message: `SBOX_BASE_URL is not a valid URL: ${shown}`,
+        status: "fail",
+      },
+      {
+        id: "auth",
+        message: "key check skipped (gateway unreachable)",
+        status: "skip",
+      },
+      checkRoutes(undefined, "gateway unreachable"),
+    ];
+    return { baseUrl: shown, checks, ok: false };
+  }
+
+  const baseUrl = target.display;
+  const gateway = await checkGateway(target, fetchImpl, now, timeoutMs);
+  const checks: DoctorCheck[] = [nodeCheck, checkKey(key), gateway];
 
   let session: SessionInfo | undefined;
+  let noProvider: { link?: string } | undefined;
   let skipReason = "no API key";
-  if (key && gateway.status !== "fail") {
+  const blockInsecure = target.insecure && !opts.allowInsecure;
+  if (key && gateway.status !== "fail" && !blockInsecure) {
     const result = await checkAuth(baseUrl, key, fetchImpl, now, timeoutMs);
     checks.push(result.check);
     session = result.session;
+    noProvider = result.noProvider;
     skipReason = "key not accepted";
   } else {
     if (key) {
-      skipReason = "gateway unreachable";
+      skipReason =
+        gateway.status === "fail"
+          ? "gateway unreachable"
+          : "insecure base URL: pass --allow-insecure to send the key anyway";
     }
     checks.push({
       id: "auth",
@@ -369,7 +544,7 @@ export async function runCloudDoctor(
       status: "skip",
     });
   }
-  checks.push(checkRoutes(session, skipReason));
+  checks.push(checkRoutes(session, skipReason, noProvider));
 
   return {
     baseUrl,
