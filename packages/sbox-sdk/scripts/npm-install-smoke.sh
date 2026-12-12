@@ -27,6 +27,31 @@ scenario() {
   echo "ok: npm install sbox-sdk $*"
 }
 
+# Install weight: npm fetches one packument per declared peerDependency, even an
+# optional one. With ~35 provider SDKs declared that was ~44 requests and 12-31 s
+# for a cold `npm install sbox-sdk`. Only the few peers whose range steers a
+# plain `npm install <sdk>` to a supported version stay declared (~8 requests);
+# the rest are peerDependenciesMeta-only. Count requests instead of timing them.
+MAX_REGISTRY_REQUESTS=12
+guard_registry_requests() {
+  local dir="$WORK/registry-requests"
+  mkdir -p "$dir"
+  cd "$dir"
+  npm init -y >/dev/null
+  local log="$dir/install.log"
+  npm install --no-audit --no-fund --loglevel http --cache "$dir/cache" "$TARBALL" >"$log" 2>&1
+  local requests
+  requests="$(grep -c 'http fetch' "$log" || true)"
+  echo "registry requests during install: $requests (max $MAX_REGISTRY_REQUESTS)"
+  if [ "$requests" -gt "$MAX_REGISTRY_REQUESTS" ]; then
+    grep 'http fetch' "$log" | head -20
+    echo "error: npm made $requests registry requests installing sbox-sdk;" \
+      "did a peerDependencies entry come back? Use peerDependenciesMeta only." >&2
+    exit 1
+  fi
+}
+guard_registry_requests
+
 scenario plain '
   const { createSandboxClient } = await import("sbox-sdk");
   const { memory } = await import("sbox-sdk/memory");

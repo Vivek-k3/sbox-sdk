@@ -69,7 +69,13 @@ The checklist:
    `<provider>.test.ts`.
 2. Type the provider SDK for real (`typeof import("<pkg>")`), import it lazily
    inside `create` / `connect`, and add it as an **optional** peer dependency
-   (`peerDependencies` and `peerDependenciesMeta`) plus a dev dependency.
+   in `peerDependenciesMeta` only (`{ "optional": true }`) plus a dev dependency.
+   Do not add it to `peerDependencies`: npm fetches a packument for every
+   declared peer, even optional ones, which made `npm install sbox-sdk` take
+   12-31 s. pnpm still links a meta-only optional peer, so types and the lazy
+   import resolve under strict pnpm. `src/internal/install-weight.test.ts`
+   enforces this; it also keeps a short allowlist of peers whose range steers
+   `npm install <sdk>` away from an unsupported latest major.
 3. Add the subpath export to `packages/sbox-sdk/package.json` and register the
    provider in the CLI (`src/cli.ts`) if it takes credentials from env vars.
 4. Declare only the capabilities you really implement. The conformance suite
