@@ -4,10 +4,16 @@
  * exercises the full wire protocol (JSON, NDJSON streams, raw file bodies)
  * without a network.
  */
+import { mkdir, rm, writeFile } from "node:fs/promises";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runConformance } from "../conformance/index.js";
 import { createSandboxClient } from "../internal/client.js";
+import {
+  removeStoredApiKey,
+  writeStoredApiKey,
+} from "../internal/credentials.js";
 import {
   SandboxError,
   isBudgetError,
@@ -221,6 +227,80 @@ describe("cloud: session", () => {
     expect(p.capabilities.templateBuild).toBe("unsupported");
     expect(p.capabilities.snapshot).toBe("native");
     expect(p.routes).toEqual(["a", "b"]);
+  });
+});
+
+describe("cloud: saved login key", () => {
+  afterEach(async () => {
+    await removeStoredApiKey();
+    vi.unstubAllEnvs();
+  });
+
+  it("uses the key saved by `sbox login`", async () => {
+    await writeStoredApiKey(KEY);
+    vi.stubEnv("SBOX_API_KEY", "");
+    const p = await cloud({
+      baseUrl: BASE,
+      fetch: gateway().fetch,
+    });
+    expect(p.routes).toEqual(["a", "b"]);
+  });
+
+  it("prefers an explicit apiKey over SBOX_API_KEY and the saved key", async () => {
+    await writeStoredApiKey("sbox_live_stored");
+    vi.stubEnv("SBOX_API_KEY", "sbox_live_wrong");
+    const p = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: gateway().fetch,
+    });
+    expect(p.routes).toEqual(["a", "b"]);
+  });
+
+  it("says so when the saved key is corrupt, instead of 'missing API key'", async () => {
+    const path = await writeStoredApiKey(KEY);
+    await writeFile(path, `${KEY}\nsecond-secret\n`);
+    vi.stubEnv("SBOX_API_KEY", "");
+    const error = await cloud({ baseUrl: BASE, fetch: gateway().fetch }).catch(
+      (e: unknown) => e
+    );
+    expect(error).toMatchObject({ code: "Unauthorized" });
+    expect((error as Error).message).toContain("corrupt");
+    expect((error as Error).message).not.toContain("missing API key");
+    expect((error as Error).message).not.toContain("second-secret");
+  });
+
+  it("says so when the saved key cannot be read", async () => {
+    const path = await writeStoredApiKey(KEY);
+    await rm(path);
+    await mkdir(path);
+    vi.stubEnv("SBOX_API_KEY", "");
+    try {
+      const error = await cloud({
+        baseUrl: BASE,
+        fetch: gateway().fetch,
+      }).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: "Unauthorized" });
+      expect((error as Error).message).toContain("cannot read the saved key");
+    } finally {
+      await rm(path, { force: true, recursive: true });
+    }
+  });
+
+  it("ignores an unusable saved key when SBOX_API_KEY or apiKey is set", async () => {
+    const path = await writeStoredApiKey(KEY);
+    await writeFile(path, "two tokens\n");
+    vi.stubEnv("SBOX_API_KEY", KEY);
+    const p = await cloud({ baseUrl: BASE, fetch: gateway().fetch });
+    expect(p.routes).toEqual(["a", "b"]);
+  });
+
+  it("prefers SBOX_API_KEY over the saved key", async () => {
+    await writeStoredApiKey(KEY);
+    vi.stubEnv("SBOX_API_KEY", "sbox_live_wrong");
+    await expect(
+      cloud({ baseUrl: BASE, fetch: gateway().fetch })
+    ).rejects.toMatchObject({ code: "Unauthorized" });
   });
 });
 

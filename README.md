@@ -235,10 +235,17 @@ Full details: [www.sbox-sdk.dev/general/telemetry](https://www.sbox-sdk.dev/gene
 
 ## CLI
 
-The package ships a `sbox` bin. Credentials come from the environment
-(`E2B_API_KEY`, `DAYTONA_API_KEY`, …); `caps` and `doctor` run fully offline:
+The package ships a `sbox` bin. Provider credentials come from the environment
+(`E2B_API_KEY`, `DAYTONA_API_KEY`, …); `caps` and `doctor` run fully offline.
+`cloud()` and the CLI use `SBOX_API_KEY` first, then the key saved by
+`sbox login`; an explicit `apiKey` passed to `cloud()` wins over both. The saved
+key lives at `~/.config/sbox/credentials` (mode `0600`) or `%APPDATA%\sbox` on
+Windows, where the file relies on the `%APPDATA%` ACL rather than mode bits:
 
 ```bash
+npx sbox login                           # browser sign-in; saves a cloud key
+npx sbox whoami                          # show the key in use (last 4 only)
+npx sbox logout                          # remove the saved key
 npx sbox caps daytona                        # print a provider's capability matrix
 npx sbox doctor e2b                          # check node + the provider SDK
 npx sbox verify e2b                          # check credentials without creating anything

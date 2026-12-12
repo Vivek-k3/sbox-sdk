@@ -1,0 +1,83 @@
+---
+title: Sign in from the CLI
+description: Save an sbox API key with sbox login, check the key in use with sbox whoami, and remove it with sbox logout.
+---
+
+<Callout type="warn" title="Rolling out">
+  `sbox login` needs the device authorization endpoints on the platform. Until
+  they are live, create a key on the API keys page and set `SBOX_API_KEY`
+  instead.
+</Callout>
+
+`sbox login` saves a key for the hosted gateway without copying a secret through
+chat. It asks the platform for a short code, opens the approval page in your
+browser, and polls until someone with access to a workspace approves the
+request. The key is created in that workspace and can be revoked with the other
+API keys.
+
+```bash
+npx sbox login
+```
+
+The browser opens the approval page with the code filled in. If it cannot open,
+the command prints the URL and the code. Approve the request in the workspace
+you want the key to belong to. The key is written to
+`~/.config/sbox/credentials` (`%APPDATA%\sbox\credentials` on Windows) with mode
+`0600`; the directory is `0700`. Nothing prints the key.
+
+On macOS and Linux the directory must be a real directory (not a symlink) owned
+by you. If group or other permission bits are set, `sbox login` removes them,
+and refuses to save the key if it cannot. Windows has no mode bits: the file
+relies on the access control list that `%APPDATA%` already has, which limits it
+to your account, SYSTEM and administrators. `sbox login` does not change that
+ACL, so keep `%APPDATA%` unshared.
+
+The browser only opens an `https` link on the platform's own host. Anything
+else is not launched; open the printed URL yourself.
+
+Use `--no-browser` (or set `SBOX_NO_BROWSER=1`, handy in CI and agents) to
+skip opening a browser, and `--platform-url` or
+`SBOX_PLATFORM_URL` for a staging platform. The platform URL must be `https`
+(`http` is accepted only for `localhost`), and `sbox login` prints the host
+whenever it is not the default:
+
+```bash
+npx sbox login --no-browser --platform-url https://platform.staging.example
+```
+
+Each request times out after 15 seconds. A dropped, timed out or `5xx` poll is
+retried up to three times in a row. If the answer to a poll is lost and the
+next one says the request is no longer valid, a key may already have been
+created: check the API keys page and revoke it. If the key cannot be saved,
+`sbox login` prints its `key_id` so you can revoke it.
+
+## Check the key
+
+```bash
+npx sbox whoami
+```
+
+This makes no network call. It prints whether a key is in use and its last four
+characters, never the key. If the saved file exists but cannot be read (for
+example, wrong permissions) or is corrupt, it says so instead of reporting no
+key. `whoami` and `logout` take no flags other than `--help`.
+
+## Sign out
+
+```bash
+npx sbox logout
+```
+
+This deletes the saved file. The key stays valid until you revoke it on the
+workspace's API keys page.
+
+## Which key wins
+
+`cloud()` and the CLI use keys in this order:
+
+1. An explicit `apiKey` passed to `cloud()`.
+2. `SBOX_API_KEY` from the environment.
+3. The key saved by `sbox login`.
+
+A saved key is convenient locally. In CI and deployed apps, set `SBOX_API_KEY`
+so there is no dependency on a home directory.
