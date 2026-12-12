@@ -611,53 +611,169 @@ function stripCookie(headers: Headers, name: string): void {
 type PreviewScrub =
   | {
       mode: "subdomain";
+      /** Normalized preview domain under which private preview hosts carry tokens. */
+      domain: string;
       /** Token-less preview host the app should see (includes any port). */
       publicHost: string;
-      /** Host the browser actually requested (carries the token). */
-      requestedHost: string;
       token?: string;
     }
-  | { mode: "path"; token?: string };
+  | { mode: "path"; domain?: string; token?: string };
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const PRIVATE_LABEL_LIKE_RE = new RegExp(
+  `(?:^|\\.)\\d+-[^.-]+-[a-z2-7]{${PREVIEW_TOKEN_LENGTH}}(?:\\.|$)`,
+  "i"
+);
+
+function previewAuthorityRe(domain: string): RegExp {
+  return new RegExp(
+    `(?<![a-z0-9-])(\\d{1,5}-[un][a-z2-7]+-[a-z2-7]{${PREVIEW_TOKEN_LENGTH}})\\.${escapeRegExp(domain)}(?![a-z0-9.-])`,
+    "gi"
+  );
+}
+
+function privateAuthorityLikeRe(domain: string): RegExp {
+  return new RegExp(
+    `(?<![a-z0-9-])\\d+-[^.-]+-[a-z2-7]{${PREVIEW_TOKEN_LENGTH}}\\.${escapeRegExp(domain)}(?![a-z0-9.-])`,
+    "i"
+  );
+}
+
+function stripSubdomainPreviewTokens(
+  value: string,
+  domain: string,
+  foundTokens: Set<string>
+): string {
+  return value.replace(previewAuthorityRe(domain), (full, sub: string) => {
+    const parsed = parsePreviewSubdomain(sub.toLowerCase());
+    if (parsed?.token) {
+      foundTokens.add(parsed.token);
+      return `${encodePreviewSubdomain(parsed.id, parsed.port)}.${domain}`;
+    }
+    return full;
+  });
+}
+
+function containsAnyToken(value: string, tokens: Set<string>): boolean {
+  if (tokens.size === 0) {
+    return false;
+  }
+  const lower = value.toLowerCase();
+  for (const token of tokens) {
+    if (lower.includes(token)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sanitizeSubdomainReferer(
+  headers: Headers,
+  domain: string,
+  foundTokens: Set<string>
+): void {
+  const referer = headers.get("Referer");
+  if (referer === null) {
+    return;
+  }
+  try {
+    const ref = new URL(referer);
+    const refHost = ref.hostname.toLowerCase();
+    if (refHost.endsWith(`.${domain}`)) {
+      if (ref.username !== "" || ref.password !== "") {
+        headers.delete("Referer");
+        return;
+      }
+      const sub = refHost.slice(0, -(domain.length + 1));
+      const parsed = parsePreviewSubdomain(sub);
+      if (parsed?.token) {
+        foundTokens.add(parsed.token);
+        ref.hostname = `${encodePreviewSubdomain(parsed.id, parsed.port)}.${domain}`;
+      } else if (!parsed && PRIVATE_LABEL_LIKE_RE.test(sub)) {
+        headers.delete("Referer");
+        return;
+      }
+    }
+    const rewritten = ref.toString();
+    if (
+      privateAuthorityLikeRe(domain).test(rewritten) ||
+      containsAnyToken(rewritten, foundTokens)
+    ) {
+      headers.delete("Referer");
+      return;
+    }
+    headers.set("Referer", rewritten);
+  } catch {
+    headers.delete("Referer");
+  }
 }
 
 /**
  * Remove the preview credential from every header the browser derives from the
  * tokenized URL, so it never reaches the app:
  *
- * - subdomain mode: the token lives in the host label, so `Origin`, `Referer`,
- *   `Sec-WebSocket-Origin`, `X-Forwarded-Host` and `Forwarded` have the
- *   tokenized host swapped for the token-less one. `Host` is *set* (not
- *   deleted) to that token-less host: the Durable Object forwards the request
- *   to `container.getTcpPort(port).fetch()`, which passes headers through
- *   as-is, so an explicit token-less `Host` matches the (already rewritten)
- *   target URL whether or not the runtime re-derives it.
+ * - subdomain mode: the token lives in the host label, so `Origin`,
+ *   `Sec-WebSocket-Origin`, `X-Forwarded-Host` and `Forwarded` have ANY
+ *   private preview authority under `previewDomain` (`<port>-<label>-<token>`)
+ *   swapped for its token-less host (not just the destination's, so
+ *   navigating from private preview A to preview B never leaks A's token).
+ *   `Referer` is URL-parsed and its preview host rewritten to the token-less
+ *   host; if it cannot be parsed or safely rewritten, `Referer` is deleted.
+ *   `Host` is *set* (not deleted) to the destination's token-less host: the
+ *   Durable Object forwards the request to `container.getTcpPort(port).fetch()`,
+ *   which passes headers through as-is, so an explicit token-less `Host`
+ *   matches the (already rewritten) target URL whether or not the runtime
+ *   re-derives it.
  * - path mode: sub-resource requests carry `Referer: …?token=…`; the `token`
  *   query parameter is dropped from it, and the header is deleted if it cannot
  *   be parsed.
  *
- * As a backstop, any other header whose value still contains the credential is
- * deleted rather than forwarded.
+ * As a backstop, any other header whose value still contains a discovered
+ * token or private-label preview authority is deleted rather than forwarded.
  */
 function scrubPreviewHeaders(headers: Headers, scrub: PreviewScrub): void {
+  const foundTokens = new Set<string>();
+  if (scrub.token) {
+    foundTokens.add(scrub.token.toLowerCase());
+  }
+
   if (scrub.mode === "subdomain") {
-    const from = new RegExp(escapeRegExp(scrub.requestedHost), "gi");
     for (const name of [
       "Origin",
-      "Referer",
       "Sec-WebSocket-Origin",
       "X-Forwarded-Host",
       "Forwarded",
     ]) {
       const value = headers.get(name);
       if (value !== null) {
-        headers.set(name, value.replace(from, scrub.publicHost));
+        headers.set(
+          name,
+          stripSubdomainPreviewTokens(value, scrub.domain, foundTokens)
+        );
       }
     }
+    sanitizeSubdomainReferer(headers, scrub.domain, foundTokens);
     headers.set("Host", scrub.publicHost);
   } else {
+    if (scrub.domain) {
+      for (const name of [
+        "Origin",
+        "Sec-WebSocket-Origin",
+        "X-Forwarded-Host",
+        "Forwarded",
+      ]) {
+        const value = headers.get(name);
+        if (value !== null) {
+          headers.set(
+            name,
+            stripSubdomainPreviewTokens(value, scrub.domain, foundTokens)
+          );
+        }
+      }
+    }
     const referer = headers.get("Referer");
     if (referer !== null) {
       try {
@@ -667,19 +783,27 @@ function scrubPreviewHeaders(headers: Headers, scrub: PreviewScrub): void {
           ref.searchParams.delete("token");
         }
         headers.set("Referer", ref.toString());
+        if (scrub.domain) {
+          sanitizeSubdomainReferer(headers, scrub.domain, foundTokens);
+        }
       } catch {
         headers.delete("Referer");
       }
     }
   }
 
-  const token = scrub.token?.toLowerCase();
-  if (token) {
+  const authorityLeakRe = scrub.domain
+    ? privateAuthorityLikeRe(scrub.domain)
+    : undefined;
+  if (foundTokens.size > 0 || authorityLeakRe) {
     // The worker lib omits `Headers` iteration typings; the runtime has them.
     const all = headers as unknown as Iterable<[string, string]>;
     const leaking: string[] = [];
     for (const [name, value] of all) {
-      if (value.toLowerCase().includes(token)) {
+      if (
+        containsAnyToken(value, foundTokens) ||
+        authorityLeakRe?.test(value)
+      ) {
         leaking.push(name);
       }
     }
@@ -687,6 +811,58 @@ function scrubPreviewHeaders(headers: Headers, scrub: PreviewScrub): void {
       headers.delete(name);
     }
   }
+}
+
+function withResponseHeader(
+  res: Response,
+  name: string,
+  value: string
+): Response {
+  const headers = new Headers(res.headers);
+  headers.set(name, value);
+  const ws = (res as UpgradeResponse).webSocket;
+  if (ws) {
+    let out: Response;
+    try {
+      out = new Response(null, {
+        headers,
+        status: res.status,
+        webSocket: ws,
+      } as ResponseInit);
+    } catch (error) {
+      if (!(error instanceof RangeError)) {
+        throw error;
+      }
+      out = new Response(null, { headers, status: res.status });
+    }
+    // Runtimes without `webSocket` init support drop it silently: re-attach.
+    return (out as UpgradeResponse).webSocket
+      ? out
+      : Object.assign(out, { webSocket: ws });
+  }
+  return new Response(res.body, {
+    headers,
+    status: res.status,
+    statusText: res.statusText,
+  });
+}
+
+function mapCorsAllowOrigin(
+  res: Response,
+  browserOrigin: string | null,
+  upstreamOrigin: string | null
+): Response {
+  if (
+    browserOrigin === null ||
+    upstreamOrigin === null ||
+    browserOrigin === upstreamOrigin
+  ) {
+    return res;
+  }
+  if (res.headers.get("Access-Control-Allow-Origin") !== upstreamOrigin) {
+    return res;
+  }
+  return withResponseHeader(res, "Access-Control-Allow-Origin", browserOrigin);
 }
 
 /**
@@ -719,9 +895,12 @@ function forwardToSandbox(
  * first request; the response then sets an `HttpOnly` cookie scoped to that
  * preview's path so sub-resources, fetches and WebSockets keep working. The
  * token and that cookie are stripped before the request reaches the sandbox,
- * as is the token from `Referer` (path mode) or the tokenized host from `Host`,
- * `Origin`, `Referer`, `Sec-WebSocket-Origin`, `X-Forwarded-Host` and
- * `Forwarded` (subdomain mode). The app's own `Authorization` header and
+ * as is the token from `Referer` (path mode) or any tokenized host under
+ * `previewDomain` from `Host`, `Origin`, `Referer`, `Sec-WebSocket-Origin`,
+ * `X-Forwarded-Host` and `Forwarded` (subdomain mode). In subdomain mode, apps
+ * see a token-less `Origin` and `Host`; if a response reflects that token-less
+ * origin in `Access-Control-Allow-Origin`, the Worker maps it back to the
+ * browser's real (tokenized) origin. The app's own `Authorization` header and
  * cookies are never touched.
  */
 export async function handlePreviewRequest(
@@ -730,8 +909,8 @@ export async function handlePreviewRequest(
   options: { previewDomain?: string; pathPrefix?: string } = {}
 ): Promise<Response | undefined> {
   const url = new URL(request.url);
-  if (options.previewDomain) {
-    const domain = options.previewDomain.replace(/^\.+/, "").toLowerCase();
+  const domain = options.previewDomain?.replace(/^\.+/, "").toLowerCase();
+  if (domain) {
     const host = url.hostname.toLowerCase();
     if (host.endsWith(`.${domain}`)) {
       const parsed = parsePreviewSubdomain(host.slice(0, -(domain.length + 1)));
@@ -745,19 +924,22 @@ export async function handlePreviewRequest(
       // Forward the token-less hostname so the credential never reaches the app.
       const target = new URL(request.url);
       target.hostname = `${encodePreviewSubdomain(parsed.id, parsed.port)}.${domain}`;
-      return forwardToSandbox(
+      const browserOrigin = request.headers.get("Origin");
+      const headers = new Headers(request.headers);
+      const res = await forwardToSandbox(
         stub,
         request,
         target,
         parsed.port,
-        new Headers(request.headers),
+        headers,
         {
+          domain,
           mode: "subdomain",
           publicHost: target.host,
-          requestedHost: url.host,
           token: parsed.token,
         }
       );
+      return mapCorsAllowOrigin(res, browserOrigin, headers.get("Origin"));
     }
   }
 
@@ -816,13 +998,18 @@ export async function handlePreviewRequest(
   if (queryCredential !== undefined) {
     targetUrl.searchParams.delete("token");
   }
+  const browserOrigin = request.headers.get("Origin");
   const headers = new Headers(request.headers);
   stripCookie(headers, PREVIEW_COOKIE);
 
-  const res = await forwardToSandbox(stub, request, targetUrl, port, headers, {
+  let res = await forwardToSandbox(stub, request, targetUrl, port, headers, {
+    ...(domain ? { domain } : {}),
     mode: "path",
     token,
   });
+  if (domain) {
+    res = mapCorsAllowOrigin(res, browserOrigin, headers.get("Origin"));
+  }
 
   // Remember a query token for this preview only (path-scoped, not readable by
   // page scripts) so sub-resources and sockets don't need `?token=` too.

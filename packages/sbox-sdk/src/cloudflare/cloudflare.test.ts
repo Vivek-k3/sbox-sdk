@@ -92,6 +92,13 @@ const state = vi.hoisted(
 const runtime = vi.hoisted(() => ({
   /** When true, the fake Worker exports no `Outbound` entrypoint. */
   omitOutbound: false,
+  tcpFetchHandler: undefined as
+    | ((
+        req: Request,
+        port: number,
+        id: string
+      ) => Response | Promise<Response> | undefined)
+    | undefined,
   getVM: undefined as unknown as (id: string) => unknown,
   storageFor: undefined as unknown as (id: string) => Map<string, unknown>,
   makeDOState: undefined as unknown as (id: string) => unknown,
@@ -538,6 +545,12 @@ vi.mock("@cloudflare/sandbox", async () => {
             port,
             url: req.url,
           });
+          if (runtime.tcpFetchHandler) {
+            const custom = await runtime.tcpFetchHandler(req, port, box.id);
+            if (custom) {
+              return custom;
+            }
+          }
           if (req.headers.get("Upgrade")?.toLowerCase() === "websocket") {
             const pair = new (
               globalThis as unknown as {
@@ -820,6 +833,7 @@ vi.mock("@cloudflare/sandbox", async () => {
 
   state.ids = () => [...boxes.keys()].filter((k) => boxes.get(k)?.running);
   state.reset = () => {
+    runtime.tcpFetchHandler = undefined;
     boxes.clear();
     savedSnapshots.clear();
     savedBackups.clear();
@@ -1683,6 +1697,128 @@ describe("review fixes: preview token never reaches the app via headers", () => 
     expect(call.headers["sec-websocket-origin"]).toBe(`https://${publicHost}`);
   });
 
+  it("subdomain: forwarding from private preview A to private or public preview B never leaks A's token in any header", async () => {
+    const binding = await makeBinding();
+    const boxA = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: "priv-a" }, ctx);
+    const boxB = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: "priv-b" }, ctx);
+
+    const prevA = await boxA.exposePort!(3000, { private: true }, ctx);
+    const tokenA = /-([a-z2-7]{26})\./.exec(prevA.url)![1]!;
+    const tokenHostA = new URL(prevA.url).host;
+    const publicHostA = tokenHostA.replace(`-${tokenA}`, "");
+
+    const privB = await boxB.exposePort!(4000, { private: true }, ctx);
+    const tokenB = /-([a-z2-7]{26})\./.exec(privB.url)![1]!;
+    const tokenHostB = new URL(privB.url).host;
+    const publicHostB = tokenHostB.replace(`-${tokenB}`, "");
+
+    const pubB = await boxB.exposePort!(5000, { private: false }, ctx);
+    const publicHostB5000 = new URL(pubB.url).host;
+
+    // 1. Private preview A -> Private preview B (every header + stray leak headers)
+    const resPriv = await handlePreviewRequest(
+      new Request(`${privB.url}target`, {
+        headers: {
+          Forwarded: `for=1.2.3.4;host=${tokenHostA};proto=https, for=5.6.7.8;host=${tokenHostB}`,
+          Host: tokenHostA,
+          Origin: `https://${tokenHostA}`,
+          Referer: `https://${tokenHostA}/dashboard?tab=1`,
+          "Sec-WebSocket-Origin": `https://${tokenHostA}`,
+          "X-App": "keep",
+          "X-App-Token": tokenA,
+          "X-Forwarded-Host": `${tokenHostA}, ${tokenHostB}`,
+          "X-Original-Host": prevA.url,
+        },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(resPriv?.status).toBe(200);
+    const callPriv = state.tcpFetchCalls.at(-1)!;
+    expectNoToken(callPriv, tokenA);
+    expectNoToken(callPriv, tokenB);
+    expect(callPriv.headers.host).toBe(publicHostB);
+    expect(callPriv.headers.origin).toBe(`https://${publicHostA}`);
+    expect(callPriv.headers.referer).toBe(
+      `https://${publicHostA}/dashboard?tab=1`
+    );
+    expect(callPriv.headers["sec-websocket-origin"]).toBe(
+      `https://${publicHostA}`
+    );
+    expect(callPriv.headers["x-forwarded-host"]).toBe(
+      `${publicHostA}, ${publicHostB}`
+    );
+    expect(callPriv.headers.forwarded).toBe(
+      `for=1.2.3.4;host=${publicHostA};proto=https, for=5.6.7.8;host=${publicHostB}`
+    );
+    expect(callPriv.headers["x-original-host"]).toBeUndefined();
+    expect(callPriv.headers["x-app-token"]).toBeUndefined();
+    expect(callPriv.headers["x-app"]).toBe("keep");
+
+    // 2. Private preview A -> Public preview B (destination has no token, A still must not leak)
+    const resPub = await handlePreviewRequest(
+      new Request(`${pubB.url}public-page`, {
+        headers: {
+          Origin: `https://${tokenHostA}`,
+          Referer: `https://${tokenHostA}/from-a`,
+          "X-Original-Host": prevA.url,
+        },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(resPub?.status).toBe(200);
+    const callPub = state.tcpFetchCalls.at(-1)!;
+    expectNoToken(callPub, tokenA);
+    expect(callPub.headers.host).toBe(publicHostB5000);
+    expect(callPub.headers.origin).toBe(`https://${publicHostA}`);
+    expect(callPub.headers.referer).toBe(`https://${publicHostA}/from-a`);
+    expect(callPub.headers["x-original-host"]).toBeUndefined();
+  });
+
+  it("subdomain: unrewritable Referer is dropped, while safe external Referer is kept", async () => {
+    const { binding, p, token } = await subdomainPrivate("hdr-sub-ref");
+    const { p: prevA, token: tokenA } = await subdomainPrivate("hdr-sub-ref-a");
+    const tokenHostA = new URL(prevA.url).host;
+
+    const cases: { referer: string; expected?: string }[] = [
+      // Unparseable Referer containing A's host -> dropped
+      { referer: `not a url https://${tokenHostA}/` },
+      // Protocol-relative Referer -> dropped
+      { referer: `//${tokenHostA}/path` },
+      // Malformed private-label host under previewDomain -> dropped
+      { referer: `https://3000-badlabel-${tokenA}.${PREVIEW_DOMAIN}/page` },
+      // Preview authority embedded in an external query param -> dropped
+      { referer: `https://other.example/?next=https://${tokenHostA}/` },
+      // Safe external Referer -> kept
+      {
+        expected: "https://other.example/page?q=1",
+        referer: "https://other.example/page?q=1",
+      },
+    ];
+
+    for (const c of cases) {
+      const res = await handlePreviewRequest(
+        new Request(`${p.url}check`, {
+          headers: { Referer: c.referer },
+        }),
+        binding,
+        { previewDomain: PREVIEW_DOMAIN }
+      );
+      expect(res?.status).toBe(200);
+      const call = state.tcpFetchCalls.at(-1)!;
+      expectNoToken(call, token);
+      expectNoToken(call, tokenA);
+      expect(call.headers.referer).toBe(c.expected);
+    }
+  });
+
   it("path: ?token= is removed from Referer (other params and app Referer kept); unparseable Referer is dropped", async () => {
     const binding = await makeBinding();
     const h = await cloudflare({
@@ -1761,6 +1897,247 @@ describe("review fixes: preview token never reaches the app via headers", () => 
     expectNoToken(call, token);
     expect(call.headers.referer).toBe(
       `${PREVIEW_ORIGIN}/__sbox/preview/hdr-path-ws/8080/`
+    );
+  });
+});
+
+describe("review fixes: subdomain CORS origin contract", () => {
+  it("maps reflected Access-Control-Allow-Origin back to the browser's tokenized origin (GET, OPTIONS, cross-preview), and leaves * and other values alone", async () => {
+    const binding = await makeBinding();
+    const boxB = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: "cors-b" }, ctx);
+    const privB = await boxB.exposePort!(3000, { private: true }, ctx);
+    const tokenB = /-([a-z2-7]{26})\./.exec(privB.url)![1]!;
+    const tokenHostB = new URL(privB.url).host;
+    const publicHostB = tokenHostB.replace(`-${tokenB}`, "");
+
+    const boxA = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: "cors-a" }, ctx);
+    const privA = await boxA.exposePort!(4000, { private: true }, ctx);
+    const tokenA = /-([a-z2-7]{26})\./.exec(privA.url)![1]!;
+    const tokenHostA = new URL(privA.url).host;
+    const publicHostA = tokenHostA.replace(`-${tokenA}`, "");
+
+    let nextMode: "reflect" | "wildcard" | "other" | "fixed-public" = "reflect";
+    runtime.tcpFetchHandler = (req) => {
+      const seenOrigin = req.headers.get("Origin");
+      const headers = new Headers({ Vary: "Origin" });
+      if (nextMode === "reflect" && seenOrigin) {
+        headers.set("Access-Control-Allow-Origin", seenOrigin);
+        headers.set("Access-Control-Allow-Credentials", "true");
+      } else if (nextMode === "wildcard") {
+        headers.set("Access-Control-Allow-Origin", "*");
+      } else if (nextMode === "other") {
+        headers.set("Access-Control-Allow-Origin", "https://other.example");
+      } else if (nextMode === "fixed-public") {
+        headers.set("Access-Control-Allow-Origin", `https://${publicHostB}`);
+      }
+      if (req.method === "OPTIONS") {
+        headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        return new Response(null, { headers, status: 204 });
+      }
+      return Response.json(
+        { seenHost: req.headers.get("Host"), seenOrigin },
+        { headers }
+      );
+    };
+
+    // 1. Preflight OPTIONS reflecting same-preview Origin
+    const preflight = await handlePreviewRequest(
+      new Request(`${privB.url}api/data`, {
+        headers: {
+          "Access-Control-Request-Method": "POST",
+          Origin: `https://${tokenHostB}`,
+        },
+        method: "OPTIONS",
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(preflight?.status).toBe(204);
+    expect(preflight?.headers.get("Access-Control-Allow-Origin")).toBe(
+      `https://${tokenHostB}`
+    );
+    expect(preflight?.headers.get("Access-Control-Allow-Credentials")).toBe(
+      "true"
+    );
+    expect(state.tcpFetchCalls.at(-1)!.headers.origin).toBe(
+      `https://${publicHostB}`
+    );
+
+    // 2. GET reflecting same-preview Origin
+    const getRes = await handlePreviewRequest(
+      new Request(`${privB.url}api/data`, {
+        headers: { Origin: `https://${tokenHostB}` },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(getRes?.status).toBe(200);
+    expect(getRes?.headers.get("Access-Control-Allow-Origin")).toBe(
+      `https://${tokenHostB}`
+    );
+    expect(await getRes?.json()).toEqual({
+      seenHost: publicHostB,
+      seenOrigin: `https://${publicHostB}`,
+    });
+
+    // 3. Cross-preview CORS: private preview A -> private preview B
+    const crossRes = await handlePreviewRequest(
+      new Request(`${privB.url}api/data`, {
+        headers: { Origin: `https://${tokenHostA}` },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(crossRes?.status).toBe(200);
+    expect(crossRes?.headers.get("Access-Control-Allow-Origin")).toBe(
+      `https://${tokenHostA}`
+    );
+    expect(await crossRes?.json()).toEqual({
+      seenHost: publicHostB,
+      seenOrigin: `https://${publicHostA}`,
+    });
+
+    // 4. Never rewrite `*`
+    nextMode = "wildcard";
+    const starRes = await handlePreviewRequest(
+      new Request(`${privB.url}api/data`, {
+        headers: { Origin: `https://${tokenHostB}` },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(starRes?.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+    // 5. Never rewrite other origins
+    nextMode = "other";
+    const otherRes = await handlePreviewRequest(
+      new Request(`${privB.url}api/data`, {
+        headers: { Origin: `https://${tokenHostB}` },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(otherRes?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://other.example"
+    );
+
+    // 6. Never rewrite if request sent no Origin or sent an unrelated Origin
+    nextMode = "fixed-public";
+    const noOriginRes = await handlePreviewRequest(
+      new Request(`${privB.url}api/data`),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(noOriginRes?.headers.get("Access-Control-Allow-Origin")).toBe(
+      `https://${publicHostB}`
+    );
+    const evilOriginRes = await handlePreviewRequest(
+      new Request(`${privB.url}api/data`, {
+        headers: { Origin: "https://evil.example" },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(evilOriginRes?.headers.get("Access-Control-Allow-Origin")).toBe(
+      `https://${publicHostB}`
+    );
+  });
+
+  it("origin-checking/reflecting app works on WebSocket upgrades through a private subdomain preview", async () => {
+    const binding = await makeBinding();
+    const box = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: "cors-ws" }, ctx);
+    const priv = await box.exposePort!(3000, { private: true }, ctx);
+    const token = /-([a-z2-7]{26})\./.exec(priv.url)![1]!;
+    const tokenHost = new URL(priv.url).host;
+    const publicHost = tokenHost.replace(`-${token}`, "");
+
+    // Enforce same-origin WebSocket check inside the container: Origin must match https://${Host}.
+    runtime.tcpFetchHandler = (req) => {
+      if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return undefined;
+      }
+      const origin = req.headers.get("Origin");
+      const host = req.headers.get("Host");
+      if (!origin || origin !== `https://${host}`) {
+        return new Response("Forbidden origin", { status: 403 });
+      }
+      return undefined; // fall through to default echo WebSocketPair
+    };
+
+    const res = await handlePreviewRequest(
+      new Request(`${priv.url}sock`, {
+        headers: {
+          Origin: `https://${tokenHost}`,
+          "Sec-WebSocket-Origin": `https://${tokenHost}`,
+          Upgrade: "websocket",
+        },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    const ws = (
+      res as Response & {
+        webSocket?: EventTarget & { accept(): void; send(d: string): void };
+      }
+    ).webSocket;
+    expect(ws).toBeTruthy();
+    ws!.accept();
+    const echoed = new Promise<string>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("no echo")), 2000);
+      ws!.addEventListener("message", (ev) => {
+        clearTimeout(t);
+        resolve(String((ev as MessageEvent).data));
+      });
+    });
+    ws!.send("hello-cors-ws");
+    expect(await echoed).toBe("echo:hello-cors-ws");
+
+    const call = state.tcpFetchCalls.at(-1)!;
+    expect(call.headers.host).toBe(publicHost);
+    expect(call.headers.origin).toBe(`https://${publicHost}`);
+    expect(call.headers["sec-websocket-origin"]).toBe(`https://${publicHost}`);
+
+    // Also verify response-path ACAO rewriting preserves `webSocket` if an upgrade carries ACAO.
+    const fakeWs = { accept() {}, send() {} };
+    const directBinding = {
+      idFromName: (name: string) => name,
+      getByName: () => ({
+        async validatePortToken() {
+          return true;
+        },
+        async fetch(req: Request) {
+          const seenOrigin = req.headers.get("Origin")!;
+          return Object.assign(
+            new Response(null, {
+              headers: { "Access-Control-Allow-Origin": seenOrigin },
+              status: 200,
+            }),
+            { webSocket: fakeWs }
+          );
+        },
+      }),
+    };
+    const upgradeCors = await handlePreviewRequest(
+      new Request(`${priv.url}sock`, {
+        headers: { Origin: `https://${tokenHost}`, Upgrade: "websocket" },
+      }),
+      directBinding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(upgradeCors?.headers.get("Access-Control-Allow-Origin")).toBe(
+      `https://${tokenHost}`
+    );
+    expect((upgradeCors as Response & { webSocket?: unknown }).webSocket).toBe(
+      fakeWs
     );
   });
 });
