@@ -445,11 +445,15 @@ async function pause(ms: number, signal?: AbortSignal): Promise<void> {
 export function boxd(
   opts: BoxdOptions = {}
 ): SandboxProvider<BoxdCaps, BoxdRaw> {
-  assertSecureBaseUrl(opts.baseUrl ?? envValue("BOXD_BASE_URL"), {
-    allow: opts.allowInsecureBaseUrl,
-    option: "baseUrl",
-    provider: "boxd",
-  });
+  // The SDK falls back to `BOXD_BASE_URL`, then the deprecated `BOXD_API_URL`.
+  assertSecureBaseUrl(
+    opts.baseUrl ?? envValue("BOXD_BASE_URL") ?? envValue("BOXD_API_URL"),
+    {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseUrl",
+      provider: "boxd",
+    }
+  );
   if (opts.timeoutMs !== undefined) {
     seconds(opts.timeoutMs);
   }

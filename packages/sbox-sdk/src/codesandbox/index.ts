@@ -18,7 +18,13 @@
  *
  * Requires the optional peer dependency `@codesandbox/sdk`.
  */
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  defineProvider,
+  envValue,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CapabilityFlags,
   CapabilityMap,
@@ -131,6 +137,13 @@ export interface CsbSdk {
 export interface CodeSandboxOptions {
   /** API key. Defaults to `CSB_API_KEY`. */
   apiKey?: string;
+  /** Management API base URL. Defaults to the `CSB_BASE_URL` env var. */
+  baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default template/sandbox id to fork from when `spec.template` is unset. */
   templateId?: string;
 }
@@ -305,10 +318,19 @@ export const codesandbox = defineProvider<
   CsbSandbox,
   CodeSandboxOptions
 >((opts = {}) => {
+  // `@codesandbox/sdk` defaults its base URL to `CSB_BASE_URL`.
+  assertSecureBaseUrl(opts.baseUrl ?? envValue("CSB_BASE_URL"), {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: PROVIDER,
+  });
   warnDeprecated();
   let sdkP: Promise<CsbSdk> | null = null;
   const getSdk = (): Promise<CsbSdk> => {
-    sdkP ??= loadCsb().then((mod): CsbSdk => new mod.CodeSandbox(opts.apiKey));
+    sdkP ??= loadCsb().then(
+      (mod): CsbSdk =>
+        new mod.CodeSandbox(opts.apiKey, { baseUrl: opts.baseUrl })
+    );
     return sdkP;
   };
 

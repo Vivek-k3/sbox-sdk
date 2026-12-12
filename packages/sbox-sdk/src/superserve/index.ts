@@ -28,6 +28,7 @@ import {
   assertSecureBaseUrl,
   AsyncQueue,
   defaultTemplateName,
+  envValue,
   joinPath,
   loadTemplateContext,
   NotSupportedError,
@@ -657,7 +658,8 @@ async function toFileInput(
 export function superserve(
   opts: SuperserveOptions = {}
 ): SandboxProvider<SuperserveCaps, SsSandbox> {
-  assertSecureBaseUrl(opts.baseUrl, {
+  // The SDK falls back to `SUPERSERVE_BASE_URL` when `baseUrl` is unset.
+  assertSecureBaseUrl(opts.baseUrl ?? envValue("SUPERSERVE_BASE_URL"), {
     allow: opts.allowInsecureBaseUrl,
     option: "baseUrl",
     provider: NAME,

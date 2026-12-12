@@ -22,12 +22,34 @@ export interface InsecureBaseUrlOption {
 
 /** True when `hostname` (from a parsed URL) is loopback-only. */
 export function isLoopbackHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  let h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  // A trailing DNS root dot (`localhost.`, `127.0.0.1.`) changes nothing.
+  if (h.endsWith(".")) {
+    h = h.slice(0, -1);
+  }
   if (h === "localhost" || h.endsWith(".localhost")) {
     return true;
   }
   if (h === "::1" || h === "0:0:0:0:0:0:0:1") {
     return true;
+  }
+  // IPv4-mapped IPv6 (`::ffff:a.b.c.d`): `new URL()` normalizes the dotted
+  // quad to two hex groups (`[::ffff:127.0.0.1]` -> `[::ffff:7f00:1]`), so
+  // both spellings get the IPv4 check. `::`/`0.0.0.0` never reach here.
+  const mapped = /^(?:::ffff:|0:0:0:0:0:ffff:)([0-9a-f:.]+)$/.exec(h);
+  if (mapped) {
+    const rest = mapped[1]!;
+    if (rest.includes(":")) {
+      const groups = rest.split(":");
+      if (groups.length !== 2) {
+        return false;
+      }
+      const hi = Number.parseInt(groups[0]!, 16);
+      const lo = Number.parseInt(groups[1]!, 16);
+      h = `${Math.floor(hi / 256)}.${hi % 256}.${Math.floor(lo / 256)}.${lo % 256}`;
+    } else {
+      h = rest;
+    }
   }
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   return (
@@ -81,7 +103,7 @@ export function assertSecureBaseUrl(
   }
   throw new SandboxError(
     "Validation",
-    `${option} must be an https:// URL; http:// is only allowed for loopback hosts or with allowInsecureBaseUrl (got '${parsed.protocol}//${parsed.host}')`,
+    `${option} must be an https:// URL; http:// is only allowed for loopback hosts or with allowInsecureBaseUrl: true in code (SBOX_ALLOW_INSECURE_BASE_URL=1 for the sbox CLI) (got '${parsed.protocol}//${parsed.host}')`,
     { provider: opts.provider }
   );
 }

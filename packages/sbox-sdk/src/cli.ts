@@ -121,6 +121,17 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   },
 };
 
+/**
+ * CLI-only escape hatch for the https-only base-URL check: setting
+ * `SBOX_ALLOW_INSECURE_BASE_URL=1` (or `true`) passes `allowInsecureBaseUrl`
+ * to whichever provider the CLI builds, so self-hosted and VPC `http://`
+ * endpoints still work without code changes. It is deliberately NOT a
+ * library-level env var: adapters only honor the code option, so an injected
+ * environment cannot disable the check for `sbox-sdk` callers — only for a
+ * user who set the variable for their own `sbox` invocation.
+ */
+const ALLOW_INSECURE_ENV = "SBOX_ALLOW_INSECURE_BASE_URL";
+
 function optionsFromEnv(id: string): Record<string, unknown> {
   const opts: Record<string, unknown> = {};
   for (const [option, env] of Object.entries(ENV_OPTIONS[id] ?? {})) {
@@ -138,9 +149,17 @@ function optionsFromEnv(id: string): Record<string, unknown> {
     opts[option] = value;
     // Surface credential-bearing endpoint overrides: a redirected key should
     // never be sent somewhere the user did not see.
-    if (/url|endpoint|domain/i.test(option) && /^https?:/i.test(value)) {
+    if (
+      /url|endpoint|domain/i.test(option) &&
+      /^https?:/i.test(value) &&
+      URL.canParse(value)
+    ) {
       writeErr(`sbox: using ${env}=${new URL(value).origin}`);
     }
+  }
+  const insecure = process.env[ALLOW_INSECURE_ENV];
+  if (insecure === "1" || insecure?.toLowerCase() === "true") {
+    opts.allowInsecureBaseUrl = true;
   }
   return opts;
 }
@@ -289,6 +308,10 @@ function printHelp(): void {
       "Credentials are read from the environment (e.g. E2B_API_KEY, DAYTONA_API_KEY,",
       "MODAL_TOKEN_ID/MODAL_TOKEN_SECRET; see each provider's docs). caps and doctor",
       "run fully offline; docker and agentos need no credentials.",
+      "",
+      "Credential-bearing endpoints must be https:// (http:// only for loopback).",
+      `Set ${ALLOW_INSECURE_ENV}=1 to opt out explicitly for self-hosted/VPC`,
+      "endpoints (CLI only; the library option is `allowInsecureBaseUrl`).",
     ].join("\n")
   );
 }

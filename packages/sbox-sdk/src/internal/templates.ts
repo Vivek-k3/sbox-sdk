@@ -47,8 +47,9 @@ export interface LoadContextOptions {
  * Normalize a context into a sorted `relativePath -> bytes` map. A string is a
  * local directory (Node/Bun/Deno with node compat). `.dockerignore` glob
  * semantics are honored (`*`, `**`, `!`), and secret-shaped paths
- * (`PROTECTED_PATTERNS`: `.env*`, `*.pem`, `*.key`, `id_*`, `.git`) are always
- * excluded.
+ * (`PROTECTED_PATTERNS`: `.env`, `.env.*` minus the committed templates
+ * `.env.example`/`.sample`/`.template`/`.dist`, `.envrc`, `*.pem`, `*.key`,
+ * `id_*`, `.git`) are always excluded.
  */
 export async function loadTemplateContext(
   context: TemplateContext | undefined,

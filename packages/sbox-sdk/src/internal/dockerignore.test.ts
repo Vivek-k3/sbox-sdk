@@ -68,6 +68,8 @@ describe("isProtectedPath", () => {
       ".env",
       ".env.local",
       "config/.env.production",
+      ".envrc",
+      "sub/dir/.envrc",
       "server.pem",
       "tls/site.pem",
       "ssh/id_rsa",
@@ -77,6 +79,22 @@ describe("isProtectedPath", () => {
       "vendor/x/.git/HEAD",
       "private.key",
     ]) {
+      expect(isProtectedPath(p), p).toBe(true);
+    }
+  });
+
+  it("lets committed env templates through", () => {
+    for (const p of [
+      ".env.example",
+      ".env.sample",
+      ".env.template",
+      ".env.dist",
+      "config/.env.example",
+    ]) {
+      expect(isProtectedPath(p), p).toBe(false);
+    }
+    // Anything else under `.env.*` is still protected.
+    for (const p of [".env.local", ".env.production", ".env.examples"]) {
       expect(isProtectedPath(p), p).toBe(true);
     }
   });
@@ -100,6 +118,9 @@ describe("loadTemplateContext", () => {
     const root = await fixture({
       ".env": "KEY=secret",
       ".env.local": "x",
+      ".envrc": "export KEY=secret",
+      ".env.example": "KEY=",
+      "config/.env.template": "KEY=",
       Dockerfile: "FROM scratch\n",
       "server.pem": "pem",
       "tls/site.key": "key",
@@ -107,7 +128,12 @@ describe("loadTemplateContext", () => {
       "src/app.ts": "code",
     });
     const map = await loadTemplateContext(root);
-    expect([...map.keys()].toSorted()).toEqual(["Dockerfile", "src/app.ts"]);
+    expect([...map.keys()].toSorted()).toEqual([
+      ".env.example",
+      "Dockerfile",
+      "config/.env.template",
+      "src/app.ts",
+    ]);
   });
 
   it("reports excluded paths and reasons", async () => {

@@ -34,6 +34,7 @@ import {
   assertSecureBaseUrl,
   AsyncQueue,
   defineProvider,
+  envValue,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -556,8 +557,12 @@ export const daytona = defineProvider<
   DaytonaCaps,
   DaytonaSandbox,
   DaytonaOptions
->((opts) => {
-  assertSecureBaseUrl(opts.apiUrl, {
+>((opts = {}) => {
+  // Without `opts.apiUrl` the v0 client is built by the SDK root, whose
+  // `v0ApiUrl()` reads `DAYTONA_V0_API_URL` (root-config.js). The older
+  // `DAYTONA_API_URL`/`DAYTONA_SERVER_URL` are never consulted on this path —
+  // the root always passes `apiUrl` explicitly — so they are not validated.
+  assertSecureBaseUrl(opts.apiUrl ?? envValue("DAYTONA_V0_API_URL"), {
     allow: opts.allowInsecureBaseUrl,
     option: "apiUrl",
     provider: PROVIDER,

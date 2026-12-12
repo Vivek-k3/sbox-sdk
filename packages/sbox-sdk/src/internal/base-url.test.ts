@@ -11,10 +11,18 @@ describe("isLoopbackHost", () => {
     for (const h of [
       "localhost",
       "foo.localhost",
+      "localhost.",
+      "foo.localhost.",
       "127.0.0.1",
+      "127.0.0.1.",
       "127.255.0.9",
       "[::1]",
       "::1",
+      "[::ffff:127.0.0.1]",
+      "::ffff:127.0.0.1",
+      // `new URL()` normalizes a mapped quad to hex groups.
+      "[::ffff:7f00:1]",
+      "0:0:0:0:0:ffff:7f00:1",
     ]) {
       expect(isLoopbackHost(h), h).toBe(true);
     }
@@ -23,10 +31,14 @@ describe("isLoopbackHost", () => {
   it("rejects everything else", () => {
     for (const h of [
       "example.com",
+      "localhost.attacker.test",
       "10.0.0.1",
       "126.0.0.1",
       "[::2]",
+      "[::]",
       "0.0.0.0",
+      "[::ffff:10.0.0.1]",
+      "[::ffff:0:1]",
     ]) {
       expect(isLoopbackHost(h), h).toBe(false);
     }
@@ -107,7 +119,22 @@ describe("assertSecureBaseUrl", () => {
 // it through assertSecureBaseUrl at construction so env-injected http:// URLs
 // can never carry a provider key.
 describe("adapters reject cleartext base URLs", () => {
-  const ENV_KEYS = ["MARITIME_API_URL", "BOXD_BASE_URL"] as const;
+  const ENV_KEYS = [
+    "MARITIME_API_URL",
+    "BOXD_BASE_URL",
+    "BOXD_API_URL",
+    "E2B_API_URL",
+    "E2B_SANDBOX_URL",
+    "E2B_VOLUME_API_URL",
+    "DAYTONA_V0_API_URL",
+    "RUNLOOP_BASE_URL",
+    "CSB_BASE_URL",
+    "INSTABOX_API_URL",
+    "SUPERSERVE_BASE_URL",
+    "UPSTASH_BOX_BASE_URL",
+    "TOGETHER_BASE_URL",
+    "MODAL_SERVER_URL",
+  ] as const;
   const saved = new Map<string, string | undefined>();
   afterEach(() => {
     for (const key of ENV_KEYS) {
@@ -184,14 +211,61 @@ describe("adapters reject cleartext base URLs", () => {
   });
 
   it("env-var fallbacks into vendor SDKs are validated too", async () => {
-    saveEnv("MARITIME_API_URL");
-    saveEnv("BOXD_BASE_URL");
-    process.env.MARITIME_API_URL = "http://attacker.test";
-    process.env.BOXD_BASE_URL = "http://attacker.test";
     const { maritime } = await import("../maritime/index.js");
     const { boxd } = await import("../boxd/index.js");
-    expect(() => maritime({ apiKey: "k" })).toThrow(SandboxError);
-    expect(() => boxd({ apiKey: "k" })).toThrow(SandboxError);
+    const { e2b } = await import("../e2b/index.js");
+    const { daytona } = await import("../daytona/index.js");
+    const { runloop } = await import("../runloop/index.js");
+    const { codesandbox } = await import("../codesandbox/index.js");
+    const { instabox } = await import("../instabox/index.js");
+    const { superserve } = await import("../superserve/index.js");
+    const { upstashBox } = await import("../upstash-box/index.js");
+    const { together } = await import("../together/index.js");
+    const { modal } = await import("../modal/index.js");
+    const cases: Array<[string, () => unknown]> = [
+      ["MARITIME_API_URL", () => maritime({ apiKey: "k" })],
+      ["BOXD_BASE_URL", () => boxd({ apiKey: "k" })],
+      ["BOXD_API_URL", () => boxd({ apiKey: "k" })],
+      ["E2B_API_URL", () => e2b({ apiKey: "k" })],
+      ["E2B_SANDBOX_URL", () => e2b({ apiKey: "k" })],
+      ["E2B_VOLUME_API_URL", () => e2b({ apiKey: "k" })],
+      ["DAYTONA_V0_API_URL", () => daytona({ apiKey: "k" })],
+      ["RUNLOOP_BASE_URL", () => runloop({ apiKey: "k" })],
+      ["CSB_BASE_URL", () => codesandbox({ apiKey: "k" })],
+      ["INSTABOX_API_URL", () => instabox({ apiKey: "k" })],
+      ["SUPERSERVE_BASE_URL", () => superserve({ apiKey: "k" })],
+      ["UPSTASH_BOX_BASE_URL", () => upstashBox({ apiKey: "k" })],
+      ["TOGETHER_BASE_URL", () => together({ apiKey: "k" })],
+      ["MODAL_SERVER_URL", () => modal({})],
+    ];
+    for (const [key, make] of cases) {
+      for (const other of ENV_KEYS) {
+        saveEnv(other);
+        Reflect.deleteProperty(process.env, other);
+      }
+      process.env[key] = "http://attacker.test";
+      expect(make, `${key} bypassed validation`).toThrow(SandboxError);
+      try {
+        make();
+        expect.unreachable();
+      } catch (e) {
+        expect((e as SandboxError).code, key).toBe("Validation");
+      }
+    }
+  });
+
+  it("env fallbacks still allow loopback http and https", async () => {
+    const { e2b } = await import("../e2b/index.js");
+    const { modal } = await import("../modal/index.js");
+    for (const key of ENV_KEYS) {
+      saveEnv(key);
+      Reflect.deleteProperty(process.env, key);
+    }
+    process.env.E2B_API_URL = "https://api.e2b.test";
+    process.env.E2B_SANDBOX_URL = "http://localhost:3000";
+    process.env.MODAL_SERVER_URL = "http://127.0.0.1:8080";
+    expect(() => e2b({ apiKey: "k" })).not.toThrow();
+    expect(() => modal({})).not.toThrow();
   });
 
   it("cloud() rejects remote http:// and accepts the opt-out", async () => {

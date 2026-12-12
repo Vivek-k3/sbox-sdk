@@ -34,6 +34,7 @@ import {
   AsyncQueue,
   base64ToBytes,
   bytesToBase64,
+  envValue,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -999,7 +1000,8 @@ export function upstashBox(
   opts: UpstashBoxOptions
 ): SandboxProvider<AnyCaps, AnyBox> {
   {
-    assertSecureBaseUrl(opts.baseUrl, {
+    // `@upstash/box` falls back to `UPSTASH_BOX_BASE_URL` when unset.
+    assertSecureBaseUrl(opts.baseUrl ?? envValue("UPSTASH_BOX_BASE_URL"), {
       allow: opts.allowInsecureBaseUrl,
       option: "baseUrl",
       provider: PROVIDER,

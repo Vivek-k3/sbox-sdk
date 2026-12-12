@@ -12,6 +12,7 @@ import {
   AsyncQueue,
   base64ToBytes,
   defineProvider,
+  envValue,
   loadTemplateContext,
   SandboxError,
 } from "../adapter/index.js";
@@ -56,8 +57,8 @@ type ExecItem = Awaited<ReturnType<TSandbox["execs"]["create"]>>;
 type ExecBody = Parameters<TSandbox["execs"]["create"]>[0];
 
 export interface TogetherOptions {
-  /** Together AI API key (`TOGETHER_API_KEY`). */
-  apiKey: string;
+  /** Together AI API key. Defaults to `TOGETHER_API_KEY`. */
+  apiKey?: string;
   /** Management API host (`TOGETHER_BASE_URL`), without `/v1`. */
   baseUrl?: string;
   /**
@@ -619,8 +620,9 @@ export const together = defineProvider<
   TogetherCaps,
   TogetherRaw,
   TogetherOptions
->((opts) => {
-  assertSecureBaseUrl(opts.baseUrl, {
+>((opts = {}) => {
+  // `together-sandbox` falls back to `TOGETHER_BASE_URL` when `baseUrl` is unset.
+  assertSecureBaseUrl(opts.baseUrl ?? envValue("TOGETHER_BASE_URL"), {
     allow: opts.allowInsecureBaseUrl,
     option: "baseUrl",
     provider: PROVIDER,

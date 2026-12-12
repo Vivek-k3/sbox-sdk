@@ -1113,6 +1113,9 @@ export function microsandboxCloud(
   options: MicrosandboxCloudOptions = {}
 ): SandboxProvider<MicrosandboxCloudCaps, NativeSandbox> {
   // With a stored profile the transport comes from the profile, not options.
+  // The profile's URL is user-authored config (written by `msb login` into
+  // `~/.microsandbox`), not an injectable env override, so it skips the
+  // cleartext-URL check — same call as the `~/.modal.toml` profile.
   if (!options.profile) {
     assertSecureBaseUrl(options.apiUrl ?? envValue("MSB_API_URL"), {
       allow: options.allowInsecureBaseUrl,

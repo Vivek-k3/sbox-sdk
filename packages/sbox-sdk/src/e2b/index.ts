@@ -34,7 +34,9 @@ import type {
 import {
   AsyncQueue,
   assertEnvKeys,
+  assertSecureBaseUrl,
   defineProvider,
+  envValue,
   loadTemplateContext,
   numExit,
   SandboxError,
@@ -82,6 +84,16 @@ export interface E2BOptions {
   apiKey?: string;
   /** Self-hosted / BYOC E2B domain. Defaults to `E2B_DOMAIN` or `e2b.app`. */
   domain?: string;
+  /**
+   * E2B API URL override. Defaults to the `E2B_API_URL` environment variable
+   * (deprecated upstream) or `https://api.${domain}`.
+   */
+  apiUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /**
    * Whether sandbox URLs accept traffic without the per-sandbox traffic
    * access token. `false` makes every preview private (header auth, see
@@ -514,6 +526,26 @@ async function writeContextDir(
 
 export const e2b = defineProvider<E2BCaps, E2BSandbox, E2BOptions>(
   (opts = {}) => {
+    // The vendored SDK reads base-URL env vars our options don't cover; each
+    // can redirect the API key (or a sandbox/volume token) to cleartext http.
+    assertSecureBaseUrl(opts.apiUrl ?? envValue("E2B_API_URL"), {
+      allow: opts.allowInsecureBaseUrl,
+      option: "apiUrl",
+      provider: "e2b",
+    });
+    assertSecureBaseUrl(envValue("E2B_SANDBOX_URL"), {
+      allow: opts.allowInsecureBaseUrl,
+      option: "E2B_SANDBOX_URL",
+      provider: "e2b",
+    });
+    assertSecureBaseUrl(envValue("E2B_VOLUME_API_URL"), {
+      allow: opts.allowInsecureBaseUrl,
+      option: "E2B_VOLUME_API_URL",
+      provider: "e2b",
+    });
+    // `domain`/`E2B_DOMAIN` need no check: the SDK only ever builds
+    // `https://api.${domain}` and `https://{port}-{id}.${domain}` from it (or
+    // `http://localhost` under E2B_DEBUG), never a caller-chosen scheme.
     let clientP: Promise<E2BClient> | undefined;
     const getClient = (): Promise<E2BClient> => {
       clientP ??= loadE2B()
@@ -522,6 +554,7 @@ export const e2b = defineProvider<E2BCaps, E2BSandbox, E2BOptions>(
             new mod.E2B({
               ...(opts.apiKey === undefined ? {} : { apiKey: opts.apiKey }),
               ...(opts.domain === undefined ? {} : { domain: opts.domain }),
+              ...(opts.apiUrl === undefined ? {} : { apiUrl: opts.apiUrl }),
               ...(opts.requestTimeoutMs === undefined
                 ? {}
                 : { requestTimeoutMs: opts.requestTimeoutMs }),

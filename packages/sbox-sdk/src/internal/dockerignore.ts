@@ -110,9 +110,21 @@ export class DockerIgnore {
 /**
  * Secret-shaped paths never sent to a remote builder, whatever `.dockerignore`
  * says. Covers `.env` files, private keys and `.git` at any depth.
+ *
+ * `.env` and `.env.*` are protected, with four exceptions for the documented
+ * non-secret templates everyone commits on purpose: `.env.example`,
+ * `.env.sample`, `.env.template`, `.env.dist`. `.envrc` stays excluded: direnv
+ * files routinely `export` real credentials, and a missing `.envrc` in a build
+ * context costs nothing.
  */
 export const PROTECTED_PATTERNS = [
-  "**/.env*",
+  "**/.env",
+  "**/.env.*",
+  "!**/.env.example",
+  "!**/.env.sample",
+  "!**/.env.template",
+  "!**/.env.dist",
+  "**/.envrc",
   "**/*.pem",
   "**/*.key",
   "**/id_*",

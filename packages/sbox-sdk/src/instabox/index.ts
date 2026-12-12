@@ -16,6 +16,7 @@ import {
   assertSecureBaseUrl,
   AsyncQueue,
   buildExecCommand,
+  envValue,
   SandboxError,
   shellQuote,
 } from "../adapter/index.js";
@@ -360,7 +361,8 @@ function preview(p: PublicPort): Preview {
 export function instabox(
   options: InstaboxOptions = {}
 ): SandboxProvider<InstaboxCaps, InstaboxRaw> {
-  assertSecureBaseUrl(options.apiUrl, {
+  // The SDK defaults `apiUrl` to `INSTABOX_API_URL` (then its hosted default).
+  assertSecureBaseUrl(options.apiUrl ?? envValue("INSTABOX_API_URL"), {
     allow: options.allowInsecureBaseUrl,
     option: "apiUrl",
     provider,

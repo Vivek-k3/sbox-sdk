@@ -21,6 +21,7 @@ import {
   assertSecureBaseUrl,
   AsyncQueue,
   defineProvider,
+  envValue,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -241,7 +242,8 @@ function tunnelPreview(tunnel: TunnelView, port: number): Preview {
  */
 export const runloop = defineProvider<RunloopCaps, DevboxView, RunloopOptions>(
   (opts = {}) => {
-    assertSecureBaseUrl(opts.baseURL, {
+    // `@runloop/api-client` defaults `baseURL` to `RUNLOOP_BASE_URL`.
+    assertSecureBaseUrl(opts.baseURL ?? envValue("RUNLOOP_BASE_URL"), {
       allow: opts.allowInsecureBaseUrl,
       option: "baseURL",
       provider: PROVIDER,
