@@ -53,19 +53,31 @@ export const script = async (sandbox: Sandbox): Promise<Results> => {
   };
 };
 
+const PROBE_TIMEOUT_MS = 5000;
+
 /** memory always; docker when its daemon answers a ping. */
 const localProviders = async (): Promise<Map<string, SandboxProvider>> => {
   const found = new Map<string, SandboxProvider>([["memory", memory()]]);
   const local = docker();
   // Bound the probe: verify() has no signal/timeout, so a stuck daemon ping
-  // must not block the example forever. (The pending request is not cancelled.)
-  const ping = await Promise.race([
-    createSandboxClient({
-      provider: local,
-      telemetry: false,
-    }).verify(),
-    delay(5000).then(() => ({ ok: false as const })),
-  ]);
+  // must not block the example forever. The timer is cancelled once the race
+  // settles so it never holds the process open. The pending verify() request
+  // itself cannot be cancelled; the entry point exits explicitly (see below).
+  const timer = new AbortController();
+  let ping: { ok: boolean };
+  try {
+    ping = await Promise.race([
+      createSandboxClient({
+        provider: local,
+        telemetry: false,
+      }).verify(),
+      delay(PROBE_TIMEOUT_MS, undefined, { signal: timer.signal }).then(() => ({
+        ok: false,
+      })),
+    ]);
+  } finally {
+    timer.abort();
+  }
   if (ping.ok) {
     found.set("docker", local);
   }
@@ -164,4 +176,7 @@ if (
     console.error(error);
     process.exitCode = 1;
   }
+  // A Docker daemon that accepts and never answers leaves the probe's socket
+  // open (verify() takes no signal), which would keep the process alive.
+  process.exit(process.exitCode ?? 0);
 }
