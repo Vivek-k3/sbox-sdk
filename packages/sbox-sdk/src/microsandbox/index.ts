@@ -1,6 +1,8 @@
 /** Microsandbox 0.8.3: explicit retained contexts, with no ambient backend mutation. */
 import { createHash, randomUUID } from "node:crypto";
-import { posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, posix } from "node:path";
 
 import type {
   Checkpoint,
@@ -101,6 +103,107 @@ type Mod = typeof import("microsandbox");
 let modulePromise: Promise<Mod> | undefined;
 const sdk = () => (modulePromise ??= import("microsandbox"));
 const PROVIDER = "microsandbox";
+
+/**
+ * The `@superradcompany/microsandbox-<triple>` package carrying this host's
+ * native binding — mirrors the napi-rs loader table in
+ * `microsandbox/native/index.cjs`. Undefined on a platform with no package.
+ */
+export function microsandboxPlatformPackage(): string | undefined {
+  if (typeof process === "undefined") {
+    return undefined;
+  }
+  const { arch, platform } = process;
+  let triple: string | undefined;
+  if (platform === "darwin") {
+    triple = `darwin-${arch}`;
+  } else if (platform === "linux") {
+    const glibc = (
+      process.report?.getReport?.() as
+        | { header?: { glibcVersionRuntime?: string } }
+        | undefined
+    )?.header?.glibcVersionRuntime;
+    triple = `linux-${arch}-${glibc === undefined ? "musl" : "gnu"}`;
+  } else if (platform === "win32") {
+    triple = `win32-${arch}-msvc`;
+  } else if (platform === "android") {
+    triple = `android-${arch === "arm" ? "arm-eabi" : arch}`;
+  } else if (platform === "freebsd") {
+    triple = `freebsd-${arch}`;
+  }
+  return triple ? `@superradcompany/microsandbox-${triple}` : undefined;
+}
+
+/** Version of the installed `microsandbox` package, when resolvable. */
+export function microsandboxSdkVersion(): string | undefined {
+  try {
+    const req = createRequire(import.meta.url);
+    const entry = req.resolve("microsandbox");
+    const pkg = JSON.parse(
+      readFileSync(join(dirname(entry), "../package.json"), "utf-8")
+    ) as { version?: unknown };
+    return typeof pkg.version === "string" ? pkg.version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `npm install` line that restores the missing binding (for error hints). */
+export function microsandboxBindingInstall(): string {
+  const pkg = microsandboxPlatformPackage();
+  const version = microsandboxSdkVersion();
+  const spec =
+    pkg === undefined
+      ? "@microsandbox/local"
+      : `${pkg}${version ? `@${version}` : ""}`;
+  return `npm install ${spec}`;
+}
+
+/**
+ * `sbox doctor` hook: the npm package can install while its platform binary
+ * does not (npm's optional-dependency bug), so resolve AND load the binding.
+ */
+export function checkNativeBinding():
+  | { ok: true }
+  | { ok: false; message: string } {
+  try {
+    createRequire(import.meta.url)("microsandbox/native");
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("Cannot find native binding")) {
+      return {
+        ok: false,
+        message: `native binding missing — run: ${microsandboxBindingInstall()}`,
+      };
+    }
+    if (/Cannot find (?:module|package) 'microsandbox/.test(message)) {
+      return {
+        ok: false,
+        message:
+          "provider SDK 'microsandbox' is missing — run: npm install microsandbox",
+      };
+    }
+    return { ok: false, message: `native binding failed to load: ${message}` };
+  }
+}
+
+/** Turn a missing-binding throw into a SandboxError naming the platform pkg. */
+function bindingError(error: unknown, remote: boolean): unknown {
+  if (
+    !(error instanceof Error) ||
+    !error.message.includes("Cannot find native binding")
+  ) {
+    return error;
+  }
+  return new SandboxError(
+    "Provider",
+    remote
+      ? `no microsandbox binding available — run: npm install @microsandbox/remote, or ${microsandboxBindingInstall()}`
+      : `the microsandbox native binding is missing for this platform — run: ${microsandboxBindingInstall()}`,
+    { cause: error, provider: remote ? "microsandbox-cloud" : PROVIDER }
+  );
+}
 const SOURCE_LABEL = "sbox.source";
 
 function unsupported(feature: string): never {
@@ -906,7 +1009,13 @@ function provider<Caps extends CapabilityMap>(
   destination: (mod: Mod) => Context
 ): SandboxProvider<Caps, NativeSandbox> {
   let context: Promise<Context> | undefined;
-  const getContext = () => (context ??= sdk().then(destination));
+  const getContext = () =>
+    (context ??= sdk()
+      .then(destination)
+      .catch((error: unknown) => {
+        context = undefined;
+        throw bindingError(error, remote);
+      }));
   const make = async (
     spec: ResolvedSandboxSpec,
     ctx: CallContext,

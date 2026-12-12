@@ -94,12 +94,26 @@ export class SandboxError extends Error {
         provider,
       });
     }
-    return new SandboxError(
-      fallback,
-      err instanceof Error ? err.message : String(err),
-      { cause: err, provider }
-    );
+    const message = err instanceof Error ? err.message : String(err);
+    return new SandboxError(fallback, withPeerInstallHint(message), {
+      cause: err,
+      provider,
+    });
   }
+}
+
+/**
+ * Node reports a missing optional peer as `Cannot find package '<name>'`
+ * (ESM) or `Cannot find module '<name>'` (CJS). Name the fix the same way
+ * `sbox doctor` does: append `— run: npm install <name>`. Relative and
+ * absolute specifiers are internal, so they get no hint.
+ */
+export function withPeerInstallHint(message: string): string {
+  const spec = /Cannot find (?:package|module) '([^']+)'/.exec(message)?.[1];
+  if (!spec || spec.startsWith(".") || spec.startsWith("/")) {
+    return message;
+  }
+  return `${message} — run: npm install ${spec}`;
 }
 
 /** Thrown synchronously by a namespace facade before any network call. */

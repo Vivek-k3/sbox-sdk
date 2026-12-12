@@ -39,7 +39,7 @@ export interface MemoryOptions {
   idPrefix?: string;
 }
 
-const MEMORY_CAPS = {
+export const MEMORY_CAPS = {
   background: "native",
   codeInterpreter: "unsupported",
   egressControl: "native",

@@ -17,6 +17,7 @@ import {
   NotSupportedError,
   SandboxError,
   isBudgetError,
+  withPeerInstallHint,
 } from "./errors.js";
 import type { ProviderAttempt } from "./errors.js";
 import type { MergePlugins, SandboxPlugin } from "./plugin.js";
@@ -171,7 +172,9 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
     }
     return new SandboxError(
       "Provider",
-      error instanceof Error ? error.message : String(error),
+      withPeerInstallHint(
+        error instanceof Error ? error.message : String(error)
+      ),
       { cause: error, provider: p.name, retryable: false }
     );
   };

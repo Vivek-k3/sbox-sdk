@@ -322,7 +322,8 @@ function info(inst: MorphInstance): SandboxInfo {
   };
 }
 
-export const morph = defineProvider<MorphCaps, MorphInstance, MorphOptions>(
+type MorphOpts = MorphOptions | undefined;
+export const morph = defineProvider<MorphCaps, MorphInstance, MorphOpts>(
   (opts = {}) => {
     let clientP: Promise<MorphClient> | null = null;
     const getClient = (): Promise<MorphClient> => {
