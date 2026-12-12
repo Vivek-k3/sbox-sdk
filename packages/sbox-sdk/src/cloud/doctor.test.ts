@@ -579,6 +579,13 @@ describe("sbox doctor cloud", () => {
           throw new Error(`connect failed for Bearer ${KEY}`);
         },
       ],
+      ["route names that echo the key", healthy, () => session([`r-${KEY}`])],
+      [
+        "Retry-After that echoes the key",
+        healthy,
+        () =>
+          new Response("{}", { headers: { "retry-after": KEY }, status: 429 }),
+      ],
     ];
 
     it.each(failures)(

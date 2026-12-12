@@ -334,7 +334,8 @@ async function checkAuth(
   const httpStatus = res.status;
 
   if (!res.ok) {
-    const retryAfter = res.headers.get(RETRY_AFTER_HEADER);
+    const rawRetryAfter = res.headers.get(RETRY_AFTER_HEADER);
+    const retryAfter = rawRetryAfter ? cleanText(rawRetryAfter, key) : null;
     if (httpStatus === 401 || httpStatus === 429) {
       await res.body?.cancel().catch(() => undefined);
     }
@@ -443,7 +444,8 @@ async function checkAuth(
 function checkRoutes(
   session: SessionInfo | undefined,
   why: string,
-  noProvider?: { link?: string }
+  noProvider?: { link?: string },
+  key?: string
 ): DoctorCheck {
   if (noProvider) {
     return {
@@ -459,7 +461,11 @@ function checkRoutes(
       status: "skip",
     };
   }
-  const routes = Array.isArray(session.routes) ? session.routes : undefined;
+  // Route names come from the server: scrub them like any other network text,
+  // so a gateway that echoes the key never gets it printed.
+  const routes = Array.isArray(session.routes)
+    ? session.routes.map((r) => cleanText(String(r), key))
+    : undefined;
   if (!routes) {
     return {
       id: "routes",
@@ -544,7 +550,7 @@ export async function runCloudDoctor(
       status: "skip",
     });
   }
-  checks.push(checkRoutes(session, skipReason, noProvider));
+  checks.push(checkRoutes(session, skipReason, noProvider, key));
 
   return {
     baseUrl,
