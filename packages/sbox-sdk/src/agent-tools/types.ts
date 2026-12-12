@@ -1,7 +1,7 @@
 /**
  * The provider- AND framework-agnostic tool model. A `ToolSpec` is the single
  * source of truth for one sandbox tool; every framework adapter is a pure
- * projection `ToolSpec -> that framework's tool object`, and the (future) MCP
+ * projection `ToolSpec -> that framework's tool object`, and the MCP
  * server + Agent Skills read from the very same specs.
  */
 import type { z } from "zod";
@@ -25,7 +25,7 @@ export type ToolName =
 /** Drives the default approval posture (see SandboxPolicy). */
 export type Risk = "safe" | "mutating" | "destructive";
 
-/** MCP-aligned behavioral hints, reused verbatim by the future MCP server. */
+/** MCP-aligned behavioral hints, reused verbatim by the MCP server (`sbox-sdk/mcp`). */
 export interface ToolAnnotations {
   readOnlyHint: boolean;
   destructiveHint: boolean;

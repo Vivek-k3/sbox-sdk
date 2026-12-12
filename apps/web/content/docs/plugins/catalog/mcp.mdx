@@ -1,10 +1,274 @@
 ---
-title: MCP server (coming soon)
-description: An MCP plugin will expose the sandbox's tools over the Model Context Protocol for any MCP client. Planned.
+title: MCP server
+description: Give Claude Code, Cursor, Codex and any other MCP client sandboxes on any sbox provider, or on sbox cloud. Run `sbox mcp` over stdio, or embed createMcpServer() from sbox-sdk/mcp.
 ---
 
-<Callout type="info">Planned — not shipped yet.</Callout>
+`sbox mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. Add it to your coding agent and the agent can create sandboxes, run commands, read and write files, run dev servers in the background and open preview URLs, on whichever provider you point it at.
 
-An MCP plugin (`kind: "mcp"`) will expose the sandbox's [tools](/ai/tools) over the [Model Context Protocol](https://modelcontextprotocol.io), so any MCP client — Claude Desktop, Cursor, VS Code — can drive the sandbox.
+The tools share their schemas and descriptions with the [agent tools](/ai/tools) the framework adapters use, with a `sandboxId` added, because one MCP session can hold several sandboxes.
 
-Because the tools come from the same provider-neutral registry the AI providers use, the MCP server projects from exactly the same source. Until it ships, you can reach the tools directly with [`createSandboxTools(sandbox)`](/ai/tools).
+## Quick start
+
+The server runs over stdio through `npx`. The extra `-p` flags pull in `@modelcontextprotocol/sdk` and `zod`, which are optional peer dependencies — they exist so `npm i sbox-sdk` stays a single package.
+
+**No account needed:** the `memory` provider serves a fake shell and filesystem entirely offline, so the agent can exercise every tool end to end:
+
+<Tabs items={["Claude Code", "Cursor", "Codex"]}>
+  <Tab value="Claude Code">
+    ```bash
+    claude mcp add --transport stdio sbox -- \
+      npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod sbox mcp memory
+    ```
+
+    Or commit it for the team in `.mcp.json`:
+
+    ```json title=".mcp.json"
+    {
+      "mcpServers": {
+        "sbox": {
+          "command": "npx",
+          "args": [
+            "-y", "-p", "sbox-sdk",
+            "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+            "sbox", "mcp", "memory"
+          ]
+        }
+      }
+    }
+    ```
+
+  </Tab>
+  <Tab value="Cursor">
+    ```json title=".cursor/mcp.json"
+    {
+      "mcpServers": {
+        "sbox": {
+          "command": "npx",
+          "args": [
+            "-y", "-p", "sbox-sdk",
+            "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+            "sbox", "mcp", "memory"
+          ]
+        }
+      }
+    }
+    ```
+
+    Use `~/.cursor/mcp.json` instead to enable it in every project.
+
+  </Tab>
+  <Tab value="Codex">
+    ```toml title="~/.codex/config.toml"
+    [mcp_servers.sbox]
+    command = "npx"
+    args = [
+      "-y", "-p", "sbox-sdk",
+      "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+      "sbox", "mcp", "memory"
+    ]
+    ```
+  </Tab>
+</Tabs>
+
+Setup takes about a minute — the first `npx` run downloads the package, and no credentials are needed.
+
+### With an account
+
+With an [sbox cloud](/cloud) key, the gateway holds the provider keys (the hosted gateway is not generally available yet):
+
+<Tabs items={["Claude Code", "Cursor", "Codex"]}>
+  <Tab value="Claude Code">
+    ```bash
+    claude mcp add --transport stdio --env SBOX_API_KEY=sbox_... sbox -- \
+      npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod sbox mcp
+    ```
+
+    Or commit it for the team in `.mcp.json`:
+
+    ```json title=".mcp.json"
+    {
+      "mcpServers": {
+        "sbox": {
+          "command": "npx",
+          "args": [
+            "-y", "-p", "sbox-sdk",
+            "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+            "sbox", "mcp"
+          ],
+          "env": { "SBOX_API_KEY": "${SBOX_API_KEY}" }
+        }
+      }
+    }
+    ```
+
+  </Tab>
+  <Tab value="Cursor">
+    ```json title=".cursor/mcp.json"
+    {
+      "mcpServers": {
+        "sbox": {
+          "command": "npx",
+          "args": [
+            "-y", "-p", "sbox-sdk",
+            "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+            "sbox", "mcp"
+          ],
+          "env": { "SBOX_API_KEY": "sbox_..." }
+        }
+      }
+    }
+    ```
+
+    Use `~/.cursor/mcp.json` instead to enable it in every project.
+
+  </Tab>
+  <Tab value="Codex">
+    ```toml title="~/.codex/config.toml"
+    [mcp_servers.sbox]
+    command = "npx"
+    args = [
+      "-y", "-p", "sbox-sdk",
+      "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+      "sbox", "mcp"
+    ]
+    env = { SBOX_API_KEY = "sbox_..." }
+    ```
+  </Tab>
+</Tabs>
+
+With your own provider account, name the provider and pass its own credentials. Add one more `-p` with that provider's SDK (`sbox doctor <provider>` names it; the REST-only adapters need none). For E2B:
+
+<Tabs items={["Claude Code", "Cursor", "Codex"]}>
+  <Tab value="Claude Code">
+    ```bash
+    claude mcp add --transport stdio --env E2B_API_KEY=e2b_... sbox -- \
+      npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod -p @e2b/code-interpreter sbox mcp e2b
+    ```
+  </Tab>
+  <Tab value="Cursor">
+    ```json title=".cursor/mcp.json"
+    {
+      "mcpServers": {
+        "sbox": {
+          "command": "npx",
+          "args": [
+            "-y", "-p", "sbox-sdk",
+            "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+            "-p", "@e2b/code-interpreter", "sbox", "mcp", "e2b"
+          ],
+          "env": { "E2B_API_KEY": "e2b_..." }
+        }
+      }
+    }
+    ```
+  </Tab>
+  <Tab value="Codex">
+    ```toml title="~/.codex/config.toml"
+    [mcp_servers.sbox]
+    command = "npx"
+    args = [
+      "-y", "-p", "sbox-sdk",
+      "-p", "@modelcontextprotocol/sdk", "-p", "zod",
+      "-p", "@e2b/code-interpreter", "sbox", "mcp", "e2b"
+    ]
+    env = { E2B_API_KEY = "e2b_..." }
+    ```
+  </Tab>
+</Tabs>
+
+## Configuration
+
+Everything is read from the environment, so it fits any client's `env` block.
+
+| Variable                     | Meaning                                                                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SBOX_PROVIDER`              | Provider id (`e2b`, `daytona`, `vercel`, …). Same as the positional argument to `sbox mcp`.                                                                                   |
+| provider credentials         | That provider's own variables, e.g. `E2B_API_KEY`, `DAYTONA_API_KEY`, `MODAL_TOKEN_ID` + `MODAL_TOKEN_SECRET`. See the provider's page, e.g. [E2B](/adapters/e2b).            |
+| `SBOX_API_KEY`               | With no provider set, use [sbox cloud](/cloud) with this key. Keys issued by the platform start with `sbox_`.                                                                 |
+| `SBOX_BASE_URL`              | Gateway URL for sbox cloud, if not the hosted one.                                                                                                                            |
+| `SBOX_CUSTOMER_ID`           | sbox cloud only: tag the session's sandboxes with your end customer's id, so usage breaks down per customer.                                                                  |
+| `SBOX_MCP_TOOLS`             | Comma-separated subset of tools to expose (also `--tools`).                                                                                                                   |
+| `SBOX_MCP_KEEP_ALIVE`        | `1` leaves sandboxes running when the session ends (also `--keep-alive`).                                                                                                     |
+| `SBOX_MCP_ALLOW_EXISTING`    | `1` lets the agent reach sandboxes it did not create, by id (also `--allow-existing`). **`--allow-existing` also allows exec and file writes in any sandbox on the account.** |
+| `SBOX_MCP_ALLOW_PRIVILEGED`  | `1` enables `sbox_expose_port` (also `--allow-privileged`). See Safety.                                                                                                       |
+| `SBOX_MCP_ALLOW_DESTRUCTIVE` | `1` lets destructive tools act on sandboxes this session did not create (also `--allow-destructive`). See Safety.                                                             |
+
+Diagnostics go to stderr; stdout carries the protocol.
+
+**Telemetry.** The SDK sends anonymous usage telemetry (provider name, event counts, durations — never credentials, ids, or command strings) to PostHog, including in `memory` mode. Set `DO_NOT_TRACK=1`, `SBOX_TELEMETRY=0`, `SBOX_TELEMETRY_DISABLED=1` or `SBOX_DISABLE_TELEMETRY=1` in the client's `env` block to disable it; embedded servers can also pass `telemetry: false` to `createMcpServer`. Details: [Telemetry](/general/telemetry).
+
+## Tools
+
+| Tool                  | Does                                                                                             | Available                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `sbox_create`         | Create a sandbox. Takes `template`, `env`, and `size` / `ttlMs` where the provider honours them. | always                                                                                    |
+| `sbox_list`           | List the session's sandboxes (and the account's, with `--allow-existing`).                       | always                                                                                    |
+| `sbox_destroy`        | Destroy a sandbox.                                                                               | session-created sandboxes only, by default                                                |
+| `sbox_exec`           | Run a command; returns exit code, stdout and stderr.                                             | session-created sandboxes; with `--allow-existing`, **any sandbox on the account**        |
+| `sbox_fs_write`       | Write a text file.                                                                               | session-created sandboxes; with `--allow-existing`, **any sandbox on the account**        |
+| `sbox_fs_read`        | Read a text file.                                                                                | session-created sandboxes; any on the account with `--allow-existing`                     |
+| `sbox_fs_list`        | List a directory.                                                                                | session-created sandboxes; any on the account with `--allow-existing`                     |
+| `sbox_process_start`  | Start a background command (a dev server, a watcher) and return a `processId`.                   | needs `background`; session-created sandboxes; any on the account with `--allow-existing` |
+| `sbox_process_output` | Read what the process wrote since the last call, and whether it exited.                          | needs `background`; session-created sandboxes; any on the account with `--allow-existing` |
+| `sbox_process_kill`   | Stop a background process.                                                                       | needs `background`; session-created sandboxes only, by default                            |
+| `sbox_expose_port`    | Expose a port and return its public preview URL.                                                 | needs `exposePort` **and** `--allow-privileged`                                           |
+
+`--allow-existing` is broader than it sounds: it is not just `sbox_list` — **`--allow-existing` also allows exec and file writes in any sandbox on the account.**
+
+Tools follow the provider's [capabilities](/general/capabilities): a provider without port exposure gets no `sbox_expose_port`, and `sbox_create` only lists the sizes the provider offers. Every input schema is strict, so unknown arguments are rejected rather than ignored.
+
+## Safety
+
+- **Server-side policy.** The server enforces the same risk classes the [agent tools](/ai/tools) use — it does not rely on MCP tool annotations, which clients are free to ignore. `sbox_expose_port` is `privileged`: off unless you start the server with `--allow-privileged` (or `SBOX_MCP_ALLOW_PRIVILEGED=1`). `sbox_destroy` and `sbox_process_kill` are `destructive`: they may only act on sandboxes created by this MCP session, unless you also pass `--allow-destructive` (`SBOX_MCP_ALLOW_DESTRUCTIVE=1`) to let them act on anything reachable. Denied calls return a tool error the agent can read, explaining the opt-in. Everything else — `mutating` and read-only calls — runs unchecked.
+- **Session scope.** The agent can only reach sandboxes it created in this session, unless you allow existing ones — and `--allow-existing` is wide: it also allows exec and file writes in any sandbox on the account.
+- **Egress.** The privileged gate blocks `sbox_expose_port`, but a model can still open tunnels out through `sbox_exec` (cloudflared, ngrok, `ssh -R`). For untrusted use, run sandboxes behind an egress policy.
+- **Cleanup.** When the client disconnects or the process gets `SIGINT`/`SIGTERM`, the session's sandboxes are destroyed (unless keep-alive is on). A process killed outright can't clean up, so on providers that support a lifetime, each sandbox also gets a one-hour limit unless the agent asks for another (up to 24 hours).
+- **Limits.** At most 5 sandboxes at once. Commands time out after 2 minutes by default, 10 at most; long-running work belongs in `sbox_process_start`.
+- **Output caps.** Each stream is capped at 20 000 characters per call. Command output keeps its start and end around a `[sbox: output truncated: N of M characters omitted]` marker; file reads keep the start.
+- **Public previews only.** When enabled, `sbox_expose_port` returns public URLs, which anyone with the link can open. It never returns tokens; if a provider only offers a private preview, the tool unexposes the port and reports an error.
+- **No credentials in output.** Values of the provider's key and token variables (and `SBOX_API_KEY`) are replaced with `[redacted]` in every tool result.
+
+## In your own server
+
+`sbox-sdk/mcp` exports the same server for any transport. Pass a provider, or a client you built (with `router()`, plugins, or `cloud()`):
+
+```package-install
+sbox-sdk @modelcontextprotocol/sdk zod
+```
+
+```ts
+import { createMcpServer } from "sbox-sdk/mcp";
+import { daytona } from "sbox-sdk/daytona";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+
+const mcp = createMcpServer({
+  allow: { privileged: true },
+  provider: daytona(),
+  tools: [
+    "sbox_create",
+    "sbox_exec",
+    "sbox_fs_read",
+    "sbox_fs_write",
+    "sbox_destroy",
+  ],
+  limits: { sandboxes: 2, outputChars: 10_000 },
+  redact: [process.env.DAYTONA_API_KEY!],
+});
+
+await mcp.connect(new StdioServerTransport());
+process.on("SIGTERM", () => mcp.close());
+```
+
+| Option      | Default    | Meaning                                                                                                                                                |
+| ----------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provider`  |            | Provider to build a client from. The server owns that client and disposes it on close.                                                                 |
+| `client`    |            | A `SandboxClient` you built instead. Not disposed on close.                                                                                            |
+| `tools`     | all        | Subset of tools to register.                                                                                                                           |
+| `allow`     | `{}`       | `existingSandboxes` reaches foreign sandboxes; `privileged` enables `sbox_expose_port`; `destructive` lets destructive tools act on foreign sandboxes. |
+| `limits`    | see Safety | `sandboxes`, `outputChars`, `commandTimeoutMs`, `maxCommandTimeoutMs`, `ttlMs`, `maxTtlMs`.                                                            |
+| `keepAlive` | `false`    | Leave the session's sandboxes running on close.                                                                                                        |
+| `redact`    | `[]`       | Secret values to scrub from tool results.                                                                                                              |
+| `telemetry` | on         | `false` disables anonymous usage telemetry (env opt-outs also work). Only applies when `provider` is used.                                             |
+| `name`      | `"sbox"`   | Server name reported to clients.                                                                                                                       |
+
+`createMcpServer()` returns `{ server, tools, connect, sandboxIds, close }`. `server` is the MCP SDK's `McpServer`, if you want to add your own tools or resources; `close()` destroys the session's sandboxes and closes the transport.

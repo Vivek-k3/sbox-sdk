@@ -52,14 +52,14 @@ The properties a plugin contributes via `extend` are **typed**: pass `SandboxPlu
 
 ## Plugin kinds
 
-The `kind` field groups plugins by what they do. Today the AI-provider kind ships; the others are reserved and on the roadmap — see the [catalog](/plugins/catalog).
+The `kind` field groups plugins by what they do. Today the AI-provider kind ships; the others are reserved and on the roadmap — see the [catalog](/plugins/catalog). To serve sandboxes to MCP clients now, use the standalone [MCP server](/plugins/catalog/mcp).
 
 | Kind          | Purpose                                                | Status    |
 | ------------- | ------------------------------------------------------ | --------- |
 | `ai-provider` | Shape `sandbox.tools` for an agent framework           | Available |
 | `middleware`  | Wrap tool / command calls — audit, redaction, metrics  | Planned   |
 | `lifecycle`   | Bootstrap a sandbox on create — seed, install, warm up | Planned   |
-| `mcp`         | Expose the sandbox over the Model Context Protocol     | Planned   |
+| `mcp`         | Expose the sandbox over the Model Context Protocol     | Reserved  |
 
 The client enforces **at most one `ai-provider` plugin** (an agent runs in one framework, so `sandbox.tools` has one shape). Plugins of other kinds stack freely.
 
