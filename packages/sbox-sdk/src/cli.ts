@@ -9,6 +9,7 @@
  */
 import { createRequire } from "node:module";
 
+import { parseAuthFlags, runLogin, runLogout, runWhoami } from "./cli-auth.js";
 import type { CapabilityLevel } from "./internal/capabilities.js";
 import type { SandboxProvider } from "./internal/types.js";
 
@@ -274,6 +275,10 @@ function printHelp(): void {
       "  sbox exec <provider> -- <cmd>   run one command in a fresh sandbox",
       "  sbox list <provider>            list a provider's live sandboxes",
       "  sbox verify <provider>          check credentials without creating a sandbox",
+      "  sbox login [--no-browser] [--platform-url <url>]",
+      "                                  save a cloud API key from the browser",
+      "  sbox logout                     remove the saved key",
+      "  sbox whoami                     show the key in use (last 4 only)",
       "  sbox templates build <provider> <dir> [--name <alias>] [--force]",
       "                                  build <dir>/Dockerfile as a reusable template",
       "",
@@ -281,7 +286,8 @@ function printHelp(): void {
       "",
       "Credentials are read from the environment (e.g. E2B_API_KEY, DAYTONA_API_KEY,",
       "MODAL_TOKEN_ID/MODAL_TOKEN_SECRET; see each provider's docs). caps and doctor",
-      "run fully offline; docker and agentos need no credentials.",
+      "run fully offline; docker and agentos need no credentials. Cloud commands use",
+      "SBOX_API_KEY first, then the key saved by `sbox login`.",
     ].join("\n")
   );
 }
@@ -538,6 +544,32 @@ async function main(argv: string[]): Promise<number> {
       return await cmdList(rest[0]);
     case "verify":
       return await cmdVerify(rest[0]);
+    case "login": {
+      const flags = parseAuthFlags(rest);
+      if (flags.help) {
+        write(
+          "Usage: sbox login [--no-browser] [--platform-url <url>] [--label <text>]"
+        );
+        return 0;
+      }
+      return await runLogin(flags);
+    }
+    case "logout": {
+      const flags = parseAuthFlags(rest);
+      if (flags.help) {
+        write("Usage: sbox logout");
+        return 0;
+      }
+      return await runLogout(flags);
+    }
+    case "whoami": {
+      const flags = parseAuthFlags(rest);
+      if (flags.help) {
+        write("Usage: sbox whoami");
+        return 0;
+      }
+      return await runWhoami(flags);
+    }
     case "templates":
       return await cmdTemplatesBuild(rest);
     default:

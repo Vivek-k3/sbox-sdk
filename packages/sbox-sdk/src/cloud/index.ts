@@ -54,7 +54,11 @@ import type {
 export * from "./protocol.js";
 
 export interface CloudOptions<Req extends CapabilityName = never> {
-  /** Gateway API key. Default: `process.env.SBOX_API_KEY`. */
+  /**
+   * Gateway API key. Default: `process.env.SBOX_API_KEY`, then the key saved
+   * by `sbox login` (`~/.config/sbox/credentials`, or `%APPDATA%\sbox` on
+   * Windows). The explicit option always wins.
+   */
   apiKey?: string;
   /**
    * Gateway origin (+ mount path). Default: `process.env.SBOX_BASE_URL`, else
@@ -92,6 +96,24 @@ function env(key: string): string | undefined {
   ).process?.env?.[key];
 }
 
+/**
+ * Read the file saved by `sbox login`, but only on Node. The import stays
+ * dynamic and guarded so edge and browser builds never load `node:fs`.
+ */
+async function storedApiKey(): Promise<string | undefined> {
+  const proc = (globalThis as { process?: { versions?: { node?: string } } })
+    .process;
+  if (!proc?.versions?.node) {
+    return undefined;
+  }
+  try {
+    const { readStoredApiKey } = await import("../internal/credentials.js");
+    return await readStoredApiKey();
+  } catch {
+    return undefined;
+  }
+}
+
 function stripCtx(args: unknown[]): unknown[] {
   return args.slice(0, -1);
 }
@@ -111,7 +133,9 @@ function execBody(cmd: string, opts: ExecOptions): ExecRequest {
 export async function cloud<const Req extends CapabilityName = never>(
   opts: CloudOptions<Req> = {}
 ): Promise<CloudProvider<Req>> {
-  const apiKey = opts.apiKey ?? env("SBOX_API_KEY");
+  const explicit = opts.apiKey?.trim();
+  const fromEnv = env("SBOX_API_KEY")?.trim();
+  const apiKey = explicit || fromEnv || (await storedApiKey());
   const baseUrl = (
     opts.baseUrl ??
     env("SBOX_BASE_URL") ??
@@ -120,7 +144,7 @@ export async function cloud<const Req extends CapabilityName = never>(
   if (!apiKey) {
     throw new SandboxError(
       "Unauthorized",
-      "missing API key: pass `apiKey` or set SBOX_API_KEY",
+      "missing API key: pass `apiKey`, set SBOX_API_KEY, or run `sbox login`",
       { provider: NAME }
     );
   }
