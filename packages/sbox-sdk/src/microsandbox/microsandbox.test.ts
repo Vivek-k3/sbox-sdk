@@ -1238,6 +1238,24 @@ it.each([
   expect(e.retryable).toBe(code === "QuotaExceeded" || code === "Timeout");
 });
 
+it("hints npm install when the microsandbox peer is not installed", () => {
+  const e = mapMicrosandboxError(
+    Object.assign(
+      new Error("Cannot find package 'microsandbox' imported from /app/x.mjs"),
+      { code: "ERR_MODULE_NOT_FOUND" }
+    )
+  );
+  expect(e.message).toMatch(/ — run: npm install microsandbox$/);
+  expect(e.code).toBe("Provider");
+});
+
+it("adds no install hint to a provider error that only mentions a missing module", () => {
+  const e = mapMicrosandboxError(
+    new Error("Cannot find module 'microsandbox' in guest")
+  );
+  expect(e.message).not.toContain("npm install");
+});
+
 it.each([
   ["sandboxNotFound", "NotFound"],
   ["volumeNotFound", "NotFound"],

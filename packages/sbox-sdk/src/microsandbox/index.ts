@@ -33,6 +33,7 @@ import type {
   SnapshotRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { withPeerInstallHint } from "../internal/errors.js";
 import { acquire, checkAbort, exec } from "./execution.js";
 import { attach, spawn } from "./jobs.js";
 
@@ -324,7 +325,7 @@ export function mapMicrosandboxError(error: unknown): SandboxError {
   ) {
     normalized = "Validation";
   }
-  return new SandboxError(normalized, message, {
+  return new SandboxError(normalized, withPeerInstallHint(message, error), {
     aborted: error instanceof Error && error.name === "AbortError",
     cause: error,
     provider: PROVIDER,
