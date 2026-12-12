@@ -78,6 +78,90 @@ iteration attempts A first. The matrix records time-to-success on B, the
 failover rate, and the surfaced error code per cell — including the cases that
 deliberately do _not_ fail over (`safe` + ambiguous error + no key).
 
+## Live providers (`bench/live.ts`)
+
+The in-process harness above never contacts a provider. `bench/live.ts` is a
+small companion that does. For each provider whose credentials are in the
+environment it times a short lifecycle (`create`, `echo bench`, `destroy`)
+three ways, in a rotating order so drift hits all three:
+
+- **direct**: `createSandboxClient({ provider })`
+- **routed**: `router({ candidates: [provider] })`, one candidate
+- **failover**: `router([A, provider])` where A is an in-process stub that fails
+  every create with an immediate 503 and an `idempotencyKey` is set. The time
+  is create-to-success on the real provider.
+
+Client retry and telemetry are off. Sandboxes use each provider's default size.
+Results from one run are in [`RESULTS.md`](./RESULTS.md).
+
+> **Cost warning.** This creates real sandboxes on your accounts and they are
+> billable. Each iteration creates 3 per provider, plus the warmup ones. The
+> default (8 iterations, 1 warmup, 4 providers) creates up to 100. Run
+> `--dry-run` first.
+
+```sh
+pnpm bench:live -- --dry-run                       # print the plan, create nothing
+pnpm bench:live -- --providers e2b --iterations 3  # a small first run
+pnpm bench:live -- --iterations 8 --out /tmp/live.json
+pnpm bench:live -- --sweep-only --run-id <id>      # clean up a run that was interrupted
+```
+
+Flags: `--providers e2b,daytona,modal,vercel` (default all), `--iterations N`
+(default 8), `--warmup N` (default 1), `--out FILE`, `--run-id ID` (default
+`bench-<timestamp>`; 3 to 63 characters of letters, digits, `.`, `_`, `-`),
+`--dry-run`, `--yes`, `--sweep-only` (needs an explicit `--run-id`).
+
+### Credentials
+
+Credentials are read only from environment variables. A provider whose
+variables are missing is skipped, not an error.
+
+| provider | environment variables                                                                       |
+| -------- | ------------------------------------------------------------------------------------------- |
+| e2b      | `E2B_API_KEY`                                                                               |
+| daytona  | `DAYTONA_API_KEY` (optional `DAYTONA_TARGET`)                                               |
+| modal    | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` (optional `MODAL_APP_NAME`, default `sbox-sdk-live`) |
+| vercel   | `VERCEL_OIDC_TOKEN`, or `VERCEL_TOKEN` with `VERCEL_TEAM_ID` and `VERCEL_PROJECT_ID`        |
+
+The script never prints a credential. If a credential value appears inside a
+provider error message it is replaced with `[redacted]` before the message is
+logged or written to `--out`. Sandbox ids are never written either, only counts.
+
+### Cost guard
+
+The guard works on the **total** number of sandboxes a run would create, not on
+any one flag. Each provider that will run creates `warmup + 3 x iterations`
+sandboxes (direct, routed and failover), and the guard sums that over every
+selected provider whose credentials are present. A run over **40 sandboxes in
+total** is refused unless you pass `--yes`. So `--iterations 8 --warmup 1` is
+25 sandboxes and is accepted for one provider, but is 50 and refused for two,
+while `--iterations 1 --warmup 500` is refused however few providers you pick.
+
+`--warmup` is also capped at 5 per provider. That cap is a hard limit: `--yes`
+does not lift it, because more than a few warmup sandboxes add no information.
+
+`--dry-run` reports the per-provider and total sandbox counts and whether a real
+run would be refused, without contacting any provider. A sweep-only run creates
+nothing and is never refused.
+
+### Cleanup behaviour
+
+- Every sandbox is tagged `sbox-bench=<run id>` and has a 10 minute max-age as a
+  backstop where the provider supports it.
+- Each sandbox is destroyed in a `finally` right after its lifecycle. A failed
+  timed destroy is retried untimed so the sandbox does not leak.
+- After each provider, also after an error or Ctrl-C, a sweep lists the account,
+  destroys only sandboxes whose tag equals this run id, then lists again. It
+  reports counts: tagged found, destroyed, still remaining. Untagged sandboxes
+  and other runs' sandboxes are never touched.
+- Ctrl-C stops after the current sandbox and then sweeps. A second Ctrl-C exits
+  at once. Use `--sweep-only --run-id <id>` afterwards to finish cleanup.
+- Some providers keep listing a sandbox for a short time after it is destroyed,
+  so a re-list straight after the sweep can show leftovers that a later sweep
+  shows are gone. This sweep relies on the provider returning sandbox metadata
+  from `list()`. If a provider does not, the sweep finds nothing, so check the
+  provider dashboard after a run.
+
 ## Methodology and caveats
 
 - **In-process fakes measure SDK overhead only.** `withLatency` sleeps on the
@@ -109,3 +193,5 @@ deliberately do _not_ fail over (`safe` + ambiguous error + no key).
 
 Committed runs live in `bench/results/` as `<date>-<sha>.json` (per-cell sample
 summaries: n/mean/min/p50/p95/p99/max) and a matching `.md` with the tables.
+[`RESULTS.md`](./RESULTS.md) summarizes the 2026-12-12 run, including the live
+provider run.
