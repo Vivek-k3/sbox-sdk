@@ -163,7 +163,12 @@ export {
 export type { ResolvedCopy } from "../internal/dockerfile.js";
 
 // ---- preview helpers ----
-export { normalizePreview, browserUrl } from "../internal/preview.js";
+export {
+  normalizePreview,
+  browserUrl,
+  assertPreviewFetchPath,
+  previewFetchUrl,
+} from "../internal/preview.js";
 export type { BuiltExec } from "../internal/shell.js";
 
 // ---- runtime probe ----

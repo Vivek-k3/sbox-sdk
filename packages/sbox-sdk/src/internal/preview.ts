@@ -4,7 +4,7 @@
  * `browserUrl()` turns a preview into something a browser (incl. a WebSocket)
  * can open directly.
  */
-import { NotSupportedError } from "./errors.js";
+import { NotSupportedError, SandboxError } from "./errors.js";
 import type { Preview, PreviewAuth } from "./types.js";
 
 /** Fill `wsUrl` and `auth` defaults on an adapter-returned preview. */
@@ -27,6 +27,64 @@ export function normalizePreview(p: Preview): Preview {
     }
   }
   return { ...p, auth, ...(wsUrl ? { wsUrl } : {}) };
+}
+
+/**
+ * A caller-supplied `ports.fetch` path must be a `'/...'` path. `//host`
+ * (scheme-relative), a scheme (`https://...`), a backslash (URL parsers treat
+ * `\` as `/` on special schemes) and control characters are all rejected —
+ * anything else could make the request leave the preview's origin with
+ * preview credentials attached.
+ */
+export function assertPreviewFetchPath(
+  path: string | undefined,
+  provider?: string
+): void {
+  const unsafeChar = (p: string): boolean => {
+    for (const ch of p) {
+      const cp = ch.codePointAt(0) ?? 0;
+      // backslash, C0/C1 controls and DEL are all meaningful to URL parsers
+      if (cp === 0x5c || cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (
+    path !== undefined &&
+    path !== "" &&
+    (!path.startsWith("/") || path.startsWith("//") || unsafeChar(path))
+  ) {
+    throw new SandboxError(
+      "Validation",
+      "ports.fetch path must start with a single '/' and must not contain backslashes or control characters",
+      { provider }
+    );
+  }
+}
+
+/**
+ * Resolve `path` against a preview/base URL and assert the result stays on
+ * the same origin. `new URL()` normalizes `.`/`..` segments, and a validated
+ * `'/...'` path can never change the origin — the assertion is a last guard
+ * so preview credentials are provably never attached to a foreign origin.
+ */
+export function previewFetchUrl(
+  path: string | undefined,
+  baseUrl: string,
+  provider?: string
+): URL {
+  assertPreviewFetchPath(path, provider);
+  const base = new URL(baseUrl);
+  const url = new URL(path ?? "/", base);
+  if (url.origin !== base.origin) {
+    throw new SandboxError(
+      "Validation",
+      "ports.fetch path must stay on the preview origin",
+      { provider }
+    );
+  }
+  return url;
 }
 
 export interface BrowserUrlOptions {

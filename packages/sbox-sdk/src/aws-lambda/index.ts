@@ -32,6 +32,7 @@ import {
   AsyncQueue,
   defineProvider,
   loadTemplateContext,
+  previewFetchUrl,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -792,13 +793,15 @@ export const awsLambda = defineProvider<
       },
       async proxyFetch(p, path, init, ctx) {
         const pv = await previewFor(p);
+        // Pinned to the preview origin before the auth headers are attached.
+        const url = previewFetchUrl(path, pv.url, P);
         const headers = new Headers(init?.headers);
         if (pv.auth?.type === "header") {
           for (const [k, v] of Object.entries(pv.auth.headers)) {
             headers.set(k, v);
           }
         }
-        return dpFetch(ctx)(new URL(path ?? "/", pv.url).toString(), {
+        return dpFetch(ctx)(url.toString(), {
           ...init,
           headers,
         });

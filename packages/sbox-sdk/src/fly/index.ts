@@ -32,6 +32,7 @@ import {
   defineProvider,
   parseLsOutput,
   parseStatOutput,
+  previewFetchUrl,
   resolveTailStreaming,
   SandboxError,
   shellQuote as sq,
@@ -926,9 +927,11 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
           );
         }
         const preview = previewFor(svc);
+        // Pinned to the preview origin before routing headers are attached.
+        const url = previewFetchUrl(path, preview.url, P);
         const headers = new Headers(init?.headers);
         headers.set("fly-force-instance-id", id);
-        return doFetch(ctx)(new URL(path ?? "/", preview.url).toString(), {
+        return doFetch(ctx)(url.toString(), {
           ...init,
           headers,
         });
