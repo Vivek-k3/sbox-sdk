@@ -5,25 +5,49 @@ description: What the live conformance suite checks, which adapters have passed 
 
 Every adapter passes the shared [conformance suite](/general/capabilities) offline, against a fake of its provider's SDK. That proves the adapter maps calls correctly. It does not prove the real service behaves the same way. The **live** run uses the same suite against the real API with a real account.
 
-An adapter is marked **verified live** only when a live run finished with no failed checks. The mark shows the run date and sits in the [capability matrix](/general/capabilities/graph), on the adapter's page and in the README provider table. Adapters without a record show nothing.
+An adapter is marked **verified live** when a live run finishes with no failed checks. The mark shows the run date and sits in the [capability matrix](/general/capabilities/graph), on the adapter's page and in the README provider table. Scheduled runs publish dated JSON reports to the `live-results` branch; if a scheduled run later fails, the badge is never silently removed—it shows `last verified <date>` and `failing since <date>`. Adapters without any record show nothing.
 
 ## Current records
 
-| Adapter       | Last run   | SDK version | Passed | Skipped | Failed |
-| ------------- | ---------- | ----------- | ------ | ------- | ------ |
-| E2B           | 2026-12-12 | 0.2.7       | 41     | 0       | 0      |
-| Daytona       | 2026-12-12 | 0.2.7       | 36     | 4       | 0      |
-| Modal         | 2026-12-12 | 0.2.7       | 37     | 0       | 0      |
-| Vercel        | 2026-12-12 | 0.2.7       | 39     | 0       | 0      |
-| Docker        | earlier    | not dated   | n/a    | n/a     | n/a    |
-| Rivet agentOS | earlier    | not dated   | n/a    | n/a     | n/a    |
+<LiveResultsTable />
 
+- Scheduled weekly runs (`.github/workflows/live-verify.yml`) publish dated JSON reports per provider to the `live-results` branch (`<provider>.json` and `history/<date>/<provider>.json`), and the docs fetch those reports with fallback to the static baseline in `packages/sbox-sdk/src/live/verified.json`.
 - The four cloud runs of 2026-12-12 started from the 0.2.7 package plus the fixes in [PR #73](https://github.com/Vivek-k3/sbox-sdk/pull/73).
 - Docker and agentOS passed the live suite in earlier runs. Those runs were not recorded with a date or check count, and they were not repeated on 2026-12-12.
 - The counts differ because the suite only runs the checks for capabilities an adapter declares.
 - Every other adapter has no live record yet. That means the suite has not been run against it, not that it fails.
 
-The records live in `packages/sbox-sdk/src/live/verified.json`. A unit test checks that each entry names a real adapter and that no entry has a failed check.
+The static baseline lives in `packages/sbox-sdk/src/live/verified.json`. A unit test checks that each entry names a real adapter and that no entry has a failed check.
+
+## Scheduled CI and repository secrets
+
+The workflow [`.github/workflows/live-verify.yml`](https://github.com/Vivek-k3/sbox-sdk/blob/main/.github/workflows/live-verify.yml) runs `pnpm --filter sbox-sdk test:live` weekly (and on demand via `workflow_dispatch` with a `provider` input) across a matrix of `e2b`, `daytona`, `modal`, and `vercel`. It has two stages with different permissions:
+
+- **`verify`** (one matrix job per provider) holds the provider keys and installs dependencies, but its GitHub token is read-only and checkout does not persist it. Each job receives only its own provider's secrets, from the `live-verify` environment. Providers whose secrets are not configured skip cleanly. Each provider runs under its own `concurrency` group with a 25-minute job timeout (and an 18-minute test command timeout, with a 30-second kill grace period). A cleanup step destroys leftover sandboxes tagged `sbox-conformance=gh<run id>-…` (only this run's), then the job uploads the raw report as a workflow artifact.
+- **`publish`** is the only job with a write token. It has no provider secrets and installs nothing: it downloads the report artifacts, runs the dependency-free `scripts/live-report.mjs`, and commits dated JSON reports (`date`, `sdkVersion`, `passed`, `skipped`, `failed`, `failures`, `lastVerified`, `failingSince`) to the `live-results` branch rather than `main` (merges to `main` trigger npm releases). Publishes are serialized by the `live-results-publish` concurrency group.
+
+The reports are public. A crashed suite is published as a fixed sentence (`live suite crashed before producing a report`) plus at most the error class or code. The merge script keeps only failure entries that match known check names, truncates them and strips every environment value that could be a secret, so raw error text never reaches the branch. If the suite passes but no report is produced, nothing is published.
+
+<Callout type="warn">
+  Because this is a public repository, scheduled workflows run with provider
+  secrets. Scope every provider API key to the minimum permissions needed
+  (sandbox-only, with no billing, admin, or organization-wide access) and set
+  hard spend limits or budget caps at each provider.
+</Callout>
+
+Configure these as secrets of a GitHub **environment** named `live-verify` under **Settings → Environments**, and restrict that environment's deployment branches to `main`:
+
+| Provider | Required environment secrets                                                   | Optional environment secrets          |
+| -------- | ------------------------------------------------------------------------------ | ------------------------------------- |
+| E2B      | `E2B_API_KEY`                                                                  | `E2B_DOMAIN`                          |
+| Daytona  | `DAYTONA_API_KEY`                                                              | `DAYTONA_TARGET`, `DAYTONA_LIVE_ALL`  |
+| Modal    | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`                                         | `MODAL_APP_NAME`, `MODAL_ENVIRONMENT` |
+| Vercel   | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` (or `VERCEL_OIDC_TOKEN`) | —                                     |
+
+Two things to know about the published results:
+
+- The docs render them **client-side**: the browser fetches `<provider>.json` from the `live-results` branch after the page loads, validates it, and falls back to the static baseline if the fetch or the validation fails. Crawlers and no-JavaScript readers see the static baseline.
+- GitHub **disables scheduled workflows after 60 days without repository activity**. If the weekly runs stop, re-enable the workflow under the repository's **Actions** tab, or start it with `workflow_dispatch`.
 
 ## What the suite checks
 
@@ -102,7 +126,7 @@ No credentials. It needs Node 22 or newer on macOS, or on Linux with glibc, on x
   afterwards.
 </Callout>
 
-- The suite creates small sandboxes with the adapter's defaults, and destroys each one, including the children made for fork, template and `getOrCreate` checks. Sandboxes are tagged `sbox-conformance=<run id>` so you can find leftovers.
+- The suite creates small sandboxes with the adapter's defaults, and destroys each one, including the children made for fork, template and `getOrCreate` checks. Sandboxes are tagged `sbox-conformance=<run id>` so you can find leftovers (CI runs prefix the id with `gh<workflow run id>-`).
 - If a run is killed or loses its connection, a sandbox can be left running. List and delete anything with the tag.
 - Some checks leave things behind on purpose. E2B keeps the template it builds. Snapshots and template builds take time and may cost more than a plain sandbox. Vercel stops the source sandbox briefly to take a snapshot for fork.
 - sbox does not pay for your run. The keys, sandboxes and bill are yours.

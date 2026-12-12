@@ -9,6 +9,7 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 
 import { AuthEnv } from "@/components/auth-env";
+import { LiveResultsTable } from "@/components/live-results-table";
 import { LiveVerified } from "@/components/live-verified";
 import { ProviderLinks } from "@/components/provider-links";
 import { ProviderLogo } from "@/components/provider-logo";
@@ -27,6 +28,7 @@ export const getMDXComponents = (
     <AutoTypeTable {...props} generator={typeGenerator} />
   ),
   CapabilityMatrix,
+  LiveResultsTable,
   LiveVerified,
   ProviderLinks,
   ProviderLogo,

@@ -4,10 +4,22 @@
  * real API for providers whose credentials are present. Sandboxes are tagged
  * with `sbox-conformance=<run id>` and destroyed at the end.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { runConformance } from "../conformance/index.js";
+import type { ConformanceReport } from "../conformance/index.js";
+import { writeLiveReport } from "../internal/live-report-writer.js";
 import type { LiveConfig } from "./types.js";
+
+const pkgRoot = join(import.meta.dirname, "..", "..");
+const sdkVersion = (
+  JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf-8")) as {
+    version: string;
+  }
+).version;
 
 const modules = import.meta.glob<{
   live: LiveConfig;
@@ -36,17 +48,32 @@ describe("live conformance", () => {
           ctx.skip();
           return;
         }
-        const provider = await cfg.make();
-        const report = await runConformance(provider, {
-          ...cfg.conformance,
-          live: true,
-          realTime: true,
-          onCheck: (c) =>
-            console.log(
-              `[${cfg.name}] ${c.ok ? "ok  " : "FAIL"} ${c.name} (${c.ms}ms)${c.error ? ` — ${c.error}` : ""}`
-            ),
-        });
-        const failed = report.checks.filter((c) => !c.ok);
+        let report: ConformanceReport | null = null;
+        let fatalError: unknown;
+        try {
+          const provider = await cfg.make();
+          report = await runConformance(provider, {
+            ...cfg.conformance,
+            live: true,
+            realTime: true,
+            ...(process.env.SBOX_LIVE_TAG_PREFIX
+              ? { tagPrefix: process.env.SBOX_LIVE_TAG_PREFIX }
+              : {}),
+            onCheck: (c) =>
+              console.log(
+                `[${cfg.name}] ${c.ok ? "ok  " : "FAIL"} ${c.name} (${c.ms}ms)${c.error ? ` — ${c.error}` : ""}`
+              ),
+          });
+        } catch (error) {
+          fatalError = error;
+        }
+        writeLiveReport(cfg.name, report, fatalError, sdkVersion);
+        if (fatalError !== undefined) {
+          throw fatalError instanceof Error
+            ? fatalError
+            : new Error(String(fatalError));
+        }
+        const failed = (report?.checks ?? []).filter((c) => !c.ok);
         expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
       },
       15 * 60_000

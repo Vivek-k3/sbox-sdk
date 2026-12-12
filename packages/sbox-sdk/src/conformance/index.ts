@@ -40,6 +40,8 @@ export interface ConformanceReport {
   provider: string;
   checks: ConformanceCheck[];
   passed: boolean;
+  /** Names of checks skipped via `ConformanceOptions.skip`. */
+  skipped?: string[];
 }
 
 export interface ConformanceOptions {
@@ -51,6 +53,11 @@ export interface ConformanceOptions {
   spec?: SandboxSpec;
   /** Run the heavier live-only checks. */
   live?: boolean;
+  /**
+   * Prefix for the `sbox-conformance` tag value (`<prefix>-<run id>`). CI sets
+   * it per workflow run so the cleanup step only touches its own sandboxes.
+   */
+  tagPrefix?: string;
   /**
    * The provider drives a real sandbox in real time (not a fake SDK). Adds
    * wall-clock checks, e.g. that kill() stops the command itself and not
@@ -207,11 +214,13 @@ export async function runConformance(
 ): Promise<ConformanceReport> {
   const client = createSandboxClient({ provider, telemetry: false });
   const checks: ConformanceCheck[] = [];
+  const skipped: string[] = [];
   const skip = new Set(options.skip ?? []);
   const caps = provider.capabilities;
   const wd = options.workdir ?? "/tmp";
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const tag = { "sbox-conformance": runId };
+  const tagValue = options.tagPrefix ? `${options.tagPrefix}-${runId}` : runId;
+  const tag = { "sbox-conformance": tagValue };
   const baseSpec: SandboxSpec = {
     ...options.spec,
     metadata: { ...options.spec?.metadata, ...tag },
@@ -225,6 +234,7 @@ export async function runConformance(
     timeoutMs = checkTimeout
   ): Promise<void> => {
     if (skip.has(name)) {
+      skipped.push(name);
       return;
     }
     const started = Date.now();
@@ -272,7 +282,7 @@ export async function runConformance(
   });
   if (!sb) {
     await client.dispose();
-    return { checks, passed: false, provider: provider.name };
+    return { checks, passed: false, provider: provider.name, skipped };
   }
   const s = sb;
   let destroyed = false;
@@ -321,7 +331,7 @@ export async function runConformance(
       assert(info.provider === provider.name, "info.provider matches");
       assert(info.state === "running", `state 'running' (got '${info.state}')`);
       assert(
-        info.metadata["sbox-conformance"] === runId || !has("list"),
+        info.metadata["sbox-conformance"] === tagValue || !has("list"),
         "metadata round-trips"
       );
     });
@@ -789,7 +799,7 @@ export async function runConformance(
       let found = false;
       for await (const info of client.list({ metadata: tag })) {
         assert(
-          info.metadata["sbox-conformance"] === runId,
+          info.metadata["sbox-conformance"] === tagValue,
           `filter leaked a non-matching sandbox (${info.id})`
         );
         if (info.id === s.id) {
@@ -863,5 +873,6 @@ export async function runConformance(
     checks,
     passed: checks.every((c) => c.ok),
     provider: provider.name,
+    skipped,
   };
 }

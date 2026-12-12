@@ -1,0 +1,311 @@
+name: Live Verification
+
+# Runs the live conformance suite against real sandbox providers on a weekly
+# schedule (or on demand via workflow_dispatch) and commits dated per-provider
+# JSON reports to the dedicated `live-results` branch so the docs site can
+# fetch them without touching `main` (which triggers npm releases).
+#
+# Trust boundaries:
+#   - `verify` holds the provider keys and installs dependencies, but its token
+#     is read-only and checkout does not persist it. Each matrix job receives
+#     only its own provider's secrets, from the `live-verify` environment.
+#   - `publish` holds the write token but has no provider secrets and installs
+#     nothing. It only runs `scripts/live-report.mjs` (no dependencies) on the
+#     report artifacts, which that script validates and sanitizes.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC. GitHub disables scheduled workflows after 60 days
+    # without repository activity; re-enable under the Actions tab if needed.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "Provider to verify (or all)"
+        type: choice
+        default: all
+        options:
+          - all
+          - e2b
+          - daytona
+          - modal
+          - vercel
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      providers: ${{ steps.pick.outputs.providers }}
+    steps:
+      - name: Select providers
+        id: pick
+        env:
+          SELECTED: ${{ inputs.provider }}
+        run: |
+          if [ -z "${SELECTED:-}" ] || [ "$SELECTED" = "all" ]; then
+            providers='["e2b","daytona","modal","vercel"]'
+          else
+            providers="[\"${SELECTED}\"]"
+          fi
+          echo "providers=${providers}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Provider keys live in this environment, which the repository owner
+    # restricts to the `main` branch.
+    environment: live-verify
+    concurrency:
+      group: live-verify-${{ matrix.provider }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: ${{ fromJson(needs.select.outputs.providers) }}
+    env:
+      PROVIDER: ${{ matrix.provider }}
+
+    steps:
+      - name: Check provider secrets
+        id: secrets
+        env:
+          E2B_API_KEY: ${{ matrix.provider == 'e2b' && secrets.E2B_API_KEY || '' }}
+          DAYTONA_API_KEY: ${{ matrix.provider == 'daytona' && secrets.DAYTONA_API_KEY || '' }}
+          MODAL_TOKEN_ID: ${{ matrix.provider == 'modal' && secrets.MODAL_TOKEN_ID || '' }}
+          MODAL_TOKEN_SECRET: ${{ matrix.provider == 'modal' && secrets.MODAL_TOKEN_SECRET || '' }}
+          VERCEL_TOKEN: ${{ matrix.provider == 'vercel' && secrets.VERCEL_TOKEN || '' }}
+          VERCEL_TEAM_ID: ${{ matrix.provider == 'vercel' && secrets.VERCEL_TEAM_ID || '' }}
+          VERCEL_PROJECT_ID: ${{ matrix.provider == 'vercel' && secrets.VERCEL_PROJECT_ID || '' }}
+          VERCEL_OIDC_TOKEN: ${{ matrix.provider == 'vercel' && secrets.VERCEL_OIDC_TOKEN || '' }}
+        run: |
+          ready=false
+          case "$PROVIDER" in
+            e2b)
+              [ -n "${E2B_API_KEY:-}" ] && ready=true
+              ;;
+            daytona)
+              [ -n "${DAYTONA_API_KEY:-}" ] && ready=true
+              ;;
+            modal)
+              [ -n "${MODAL_TOKEN_ID:-}" ] && [ -n "${MODAL_TOKEN_SECRET:-}" ] && ready=true
+              ;;
+            vercel)
+              if [ -n "${VERCEL_OIDC_TOKEN:-}" ] || { [ -n "${VERCEL_TOKEN:-}" ] && [ -n "${VERCEL_TEAM_ID:-}" ] && [ -n "${VERCEL_PROJECT_ID:-}" ]; }; then
+                ready=true
+              fi
+              ;;
+          esac
+          if [ "$ready" != "true" ]; then
+            echo "::notice::Skipping ${PROVIDER}: required secrets are not configured in the live-verify environment."
+          fi
+          echo "ready=${ready}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        if: steps.secrets.outputs.ready == 'true'
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - name: Use Node.js 22.x
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.secrets.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        if: steps.secrets.outputs.ready == 'true'
+        run: pnpm --filter sbox-sdk build
+
+      - name: Run live conformance suite
+        id: live
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SBOX_LIVE: ${{ matrix.provider }}
+          SBOX_LIVE_REPORT_DIR: ${{ runner.temp }}/live-reports
+          SBOX_LIVE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SBOX_LIVE_TAG_PREFIX: gh${{ github.run_id }}
+          E2B_API_KEY: ${{ matrix.provider == 'e2b' && secrets.E2B_API_KEY || '' }}
+          E2B_DOMAIN: ${{ matrix.provider == 'e2b' && secrets.E2B_DOMAIN || '' }}
+          DAYTONA_API_KEY: ${{ matrix.provider == 'daytona' && secrets.DAYTONA_API_KEY || '' }}
+          DAYTONA_TARGET: ${{ matrix.provider == 'daytona' && secrets.DAYTONA_TARGET || '' }}
+          DAYTONA_LIVE_ALL: ${{ matrix.provider == 'daytona' && secrets.DAYTONA_LIVE_ALL || '' }}
+          MODAL_TOKEN_ID: ${{ matrix.provider == 'modal' && secrets.MODAL_TOKEN_ID || '' }}
+          MODAL_TOKEN_SECRET: ${{ matrix.provider == 'modal' && secrets.MODAL_TOKEN_SECRET || '' }}
+          MODAL_APP_NAME: ${{ matrix.provider == 'modal' && secrets.MODAL_APP_NAME || '' }}
+          MODAL_ENVIRONMENT: ${{ matrix.provider == 'modal' && secrets.MODAL_ENVIRONMENT || '' }}
+          VERCEL_TOKEN: ${{ matrix.provider == 'vercel' && secrets.VERCEL_TOKEN || '' }}
+          VERCEL_TEAM_ID: ${{ matrix.provider == 'vercel' && secrets.VERCEL_TEAM_ID || '' }}
+          VERCEL_PROJECT_ID: ${{ matrix.provider == 'vercel' && secrets.VERCEL_PROJECT_ID || '' }}
+          VERCEL_OIDC_TOKEN: ${{ matrix.provider == 'vercel' && secrets.VERCEL_OIDC_TOKEN || '' }}
+        run: |
+          for k in E2B_DOMAIN DAYTONA_TARGET DAYTONA_LIVE_ALL MODAL_APP_NAME MODAL_ENVIRONMENT VERCEL_OIDC_TOKEN VERCEL_TOKEN VERCEL_TEAM_ID VERCEL_PROJECT_ID; do
+            [ -n "${!k:-}" ] || unset "$k"
+          done
+          SBOX_LIVE_DATE="$(date -u +%Y-%m-%d)"
+          export SBOX_LIVE_DATE
+          timeout --kill-after=30s 18m pnpm --filter sbox-sdk test:live
+
+      - name: Record suite outcome
+        if: ${{ always() && steps.secrets.outputs.ready == 'true' }}
+        env:
+          LIVE_OUTCOME: ${{ steps.live.outcome }}
+          REPORT_DIR: ${{ runner.temp }}/live-reports
+        run: |
+          mkdir -p "$REPORT_DIR"
+          printf '%s' "$LIVE_OUTCOME" > "${REPORT_DIR}/${PROVIDER}.outcome"
+
+      - name: Cleanup sandboxes tagged sbox-conformance
+        if: ${{ always() && steps.secrets.outputs.ready == 'true' }}
+        timeout-minutes: 5
+        env:
+          SBOX_LIVE: ${{ matrix.provider }}
+          # Only sandboxes created by this workflow run, never a developer's
+          # concurrent local run of the same suite.
+          SBOX_LIVE_TAG_PREFIX: gh${{ github.run_id }}
+          E2B_API_KEY: ${{ matrix.provider == 'e2b' && secrets.E2B_API_KEY || '' }}
+          E2B_DOMAIN: ${{ matrix.provider == 'e2b' && secrets.E2B_DOMAIN || '' }}
+          DAYTONA_API_KEY: ${{ matrix.provider == 'daytona' && secrets.DAYTONA_API_KEY || '' }}
+          DAYTONA_TARGET: ${{ matrix.provider == 'daytona' && secrets.DAYTONA_TARGET || '' }}
+          MODAL_TOKEN_ID: ${{ matrix.provider == 'modal' && secrets.MODAL_TOKEN_ID || '' }}
+          MODAL_TOKEN_SECRET: ${{ matrix.provider == 'modal' && secrets.MODAL_TOKEN_SECRET || '' }}
+          MODAL_APP_NAME: ${{ matrix.provider == 'modal' && secrets.MODAL_APP_NAME || '' }}
+          MODAL_ENVIRONMENT: ${{ matrix.provider == 'modal' && secrets.MODAL_ENVIRONMENT || '' }}
+          VERCEL_TOKEN: ${{ matrix.provider == 'vercel' && secrets.VERCEL_TOKEN || '' }}
+          VERCEL_TEAM_ID: ${{ matrix.provider == 'vercel' && secrets.VERCEL_TEAM_ID || '' }}
+          VERCEL_PROJECT_ID: ${{ matrix.provider == 'vercel' && secrets.VERCEL_PROJECT_ID || '' }}
+          VERCEL_OIDC_TOKEN: ${{ matrix.provider == 'vercel' && secrets.VERCEL_OIDC_TOKEN || '' }}
+        run: |
+          for k in E2B_DOMAIN DAYTONA_TARGET MODAL_APP_NAME MODAL_ENVIRONMENT VERCEL_OIDC_TOKEN VERCEL_TOKEN VERCEL_TEAM_ID VERCEL_PROJECT_ID; do
+            [ -n "${!k:-}" ] || unset "$k"
+          done
+          node packages/sbox-sdk/scripts/cleanup-live.mjs
+
+      - name: Upload report artifact
+        if: ${{ always() && steps.secrets.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-report-${{ matrix.provider }}
+          path: ${{ runner.temp }}/live-reports
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job with a write token. It has no provider secrets and installs
+    # no dependencies.
+    permissions:
+      contents: write
+    concurrency:
+      group: live-results-publish
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.x
+
+      - name: Download report artifacts
+        # No artifacts exist when every provider was skipped.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: live-report-*
+          path: ${{ runner.temp }}/live-artifacts
+
+      - name: Publish reports to live-results
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_DIR: ${{ runner.temp }}/live-artifacts
+          RESULTS_DIR: ${{ runner.temp }}/live-results
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          run_date="$(date -u +%Y-%m-%d)"
+          export GIT_TERMINAL_PROMPT=0
+
+          auth_b64="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${auth_b64}"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}"
+
+          rm -rf "$RESULTS_DIR"
+          if git ls-remote --exit-code --heads "$REPO_URL" live-results >/dev/null 2>&1; then
+            git clone --depth 1 --branch live-results "$REPO_URL" "$RESULTS_DIR"
+          else
+            git init -b live-results "$RESULTS_DIR"
+            git -C "$RESULTS_DIR" remote add origin "$REPO_URL"
+          fi
+          git -C "$RESULTS_DIR" config user.name "github-actions[bot]"
+          git -C "$RESULTS_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          published=0
+          for dir in "$ARTIFACT_DIR"/live-report-*; do
+            [ -d "$dir" ] || continue
+            provider="${dir##*/live-report-}"
+            case "$provider" in
+              e2b | daytona | modal | vercel) ;;
+              *)
+                echo "::warning::Ignoring artifact for unknown provider."
+                continue
+                ;;
+            esac
+
+            raw_report="${dir}/${provider}.json"
+            outcome=""
+            if [ -f "${dir}/${provider}.outcome" ]; then
+              outcome="$(head -c 32 "${dir}/${provider}.outcome")"
+            fi
+
+            input_args=()
+            if [ -f "$raw_report" ]; then
+              input_args=(--input "$raw_report")
+            elif [ "$outcome" = "failure" ]; then
+              echo "::warning::${provider}: live suite failed without a report; recording a failure."
+            else
+              echo "::notice::${provider}: no report and suite outcome '${outcome:-unknown}'; nothing to publish."
+              continue
+            fi
+
+            node packages/sbox-sdk/scripts/live-report.mjs \
+              --provider "$provider" \
+              "${input_args[@]}" \
+              --previous "${RESULTS_DIR}/${provider}.json" \
+              --out "${RESULTS_DIR}/${provider}.json" \
+              --history-out "${RESULTS_DIR}/history/${run_date}/${provider}.json" \
+              --date "$run_date" \
+              --run-url "$RUN_URL"
+            git -C "$RESULTS_DIR" add "${provider}.json" "history/${run_date}/${provider}.json"
+            published=$((published + 1))
+          done
+
+          if [ "$published" -eq 0 ] || git -C "$RESULTS_DIR" diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+
+          git -C "$RESULTS_DIR" commit --no-verify -m "chore(live): record results for ${run_date} [skip ci]"
+          git -C "$RESULTS_DIR" push origin HEAD:live-results

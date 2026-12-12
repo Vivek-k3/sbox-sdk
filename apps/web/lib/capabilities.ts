@@ -150,8 +150,12 @@ export interface Provider {
 export interface LiveVerification {
   date: string | null;
   failed: number | null;
+  failingSince?: string | null;
+  failures?: string[];
+  lastVerified?: string | null;
   notes: string;
   passed: number | null;
+  runUrl?: string;
   sdkVersion: string | null;
   skipped: number | null;
 }
@@ -460,6 +464,14 @@ export const liveVerification = (id: string): LiveVerification | null =>
 
 /** One line for a record: "verified live 2026-12-12 (41 checks passed)". */
 export const describeLiveVerification = (v: LiveVerification): string => {
+  if ((v.failed ?? 0) > 0) {
+    const last = v.lastVerified
+      ? `last verified ${v.lastVerified}`
+      : "no passing live run";
+    const since = `failing since ${v.failingSince ?? v.date ?? "unknown"}`;
+    const names = v.failures?.length ? `: ${v.failures.join(", ")}` : "";
+    return `${last} · ${since} (${v.failed} failed${names})`;
+  }
   if (v.date === null || v.passed === null) {
     return "verified live in an earlier run (no dated record)";
   }
