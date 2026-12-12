@@ -1,0 +1,85 @@
+---
+title: Getting started
+description: Connect your code to Sandbox Cloud with one API key, and fix setup problems with `sbox doctor cloud`.
+---
+
+Sandbox Cloud gives your code one API key for every provider. Provider keys, routing rules and spend caps live in the dashboard, and your code holds a single `SBOX_API_KEY`.
+
+## Connect
+
+Set your key in the environment:
+
+```bash
+export SBOX_API_KEY=sbox_live_...
+```
+
+Then use the `cloud` provider:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { cloud } from "sbox-sdk/cloud";
+
+const client = createSandboxClient({ provider: await cloud() });
+const sandbox = await client.create();
+```
+
+`cloud()` reads `SBOX_API_KEY` by default. It talks to `https://api.sbox-sdk.dev` unless you set `SBOX_BASE_URL` or pass `baseUrl`.
+
+## Check your setup
+
+If something does not work, run one command before anything else:
+
+```bash
+npx sbox doctor cloud
+```
+
+It runs these checks in order and prints a line for each one:
+
+1. Node version (20 or newer).
+2. An API key is set in `SBOX_API_KEY`, and whether it starts with `sbox_live_`.
+3. The gateway answers at `/healthz`, and how long it took.
+4. The gateway accepts your key. This makes the same session request `cloud()` makes first. It never creates a sandbox.
+5. Your account has routes. These are the providers your sandboxes can run on.
+
+A line starts with ✔ when the check passed, ⚠ when it passed with a warning, ✖ when it failed, and - when it was skipped because an earlier check failed. The command exits with 0 when nothing failed and 1 when any check failed. A warning does not change the exit code.
+
+The key is never printed. The output shows only its last four characters.
+
+For scripts and agents, add `--json`:
+
+```bash
+npx sbox doctor cloud --json
+```
+
+```json
+{
+  "ok": true,
+  "baseUrl": "https://api.sbox-sdk.dev",
+  "checks": [
+    { "id": "node", "status": "ok", "message": "node 22.1.0" },
+    { "id": "gateway", "status": "ok", "latencyMs": 84, "message": "..." }
+  ]
+}
+```
+
+Each check has an `id` (`node`, `apiKey`, `gateway`, `auth` or `routes`), a `status` (`ok`, `warn`, `fail` or `skip`) and a `message`. Some checks add fields such as `latencyMs`, `httpStatus`, `keyLast4` and `routes`.
+
+## Troubleshooting
+
+Run `sbox doctor cloud` first. Find the first line that is not ✔ and look it up here.
+
+| What you see                           | What it means                                                                      | What to do                                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `node ... (requires >= 20)`            | Your Node version is too old.                                                      | Upgrade to Node 20 or newer.                                                                                         |
+| `no API key found`                     | `SBOX_API_KEY` is not set in the shell that ran the command.                       | Export it in that shell. A key set in another terminal or in a `.env` file your shell has not loaded does not count. |
+| `does not start with sbox_live_`       | The value is not a live Sandbox Cloud key. It may be a test key or a provider key. | Copy the key again from the dashboard. Do not paste a provider key such as an E2B or Daytona key here.               |
+| `is unreachable` or `timed out`        | Your machine cannot reach the gateway.                                             | Check your network, proxy and firewall. If you set `SBOX_BASE_URL`, check that it is correct.                        |
+| `has no /healthz`                      | The server answered, but it has no health endpoint. This is a warning.             | Expected for a self-hosted gateway. The key check still runs.                                                        |
+| `key invalid or revoked (HTTP 401)`    | The gateway does not recognize the key.                                            | Check for a copy and paste error or extra whitespace. If the key was revoked, create a new one.                      |
+| `key lacks access (HTTP 403)`          | The key is valid but is not allowed to use this gateway.                           | Check which workspace and project the key belongs to, and that your access is active.                                |
+| `rate limited (HTTP 429)`              | You sent too many requests.                                                        | Wait for the retry time shown, then run the command again.                                                           |
+| `protocol v... ; this SDK speaks v...` | The gateway and your SDK version do not match.                                     | Update `sbox-sdk`.                                                                                                   |
+| `no routes configured`                 | The key works, but no provider is set up, so a create has nowhere to go.           | Add a provider key in the dashboard, then run the command again.                                                     |
+| `the gateway did not report routes`    | The gateway did not say which providers your account has.                          | Open the dashboard and check that at least one provider is configured.                                               |
+
+If every line is ✔ and `create()` still fails, the error comes from the provider or from a [spend cap](/cloud/budgets), not from your setup. Read the error's `code` and `reason` (see [Errors](/general/errors)).

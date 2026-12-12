@@ -271,6 +271,7 @@ function printHelp(): void {
       "Usage:",
       "  sbox caps <provider>            print a provider's capability matrix",
       "  sbox doctor [<provider>]        validate node + provider SDK setup",
+      "  sbox doctor cloud [--json]      check Sandbox Cloud setup (key, gateway, routes)",
       "  sbox exec <provider> -- <cmd>   run one command in a fresh sandbox",
       "  sbox list <provider>            list a provider's live sandboxes",
       "  sbox verify <provider>          check credentials without creating a sandbox",
@@ -368,6 +369,25 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
 
   write(`\n  ${ok ? "all checks passed" : "some checks failed"}`);
   return ok ? 0 : 1;
+}
+
+async function cmdDoctorCloud(args: string[]): Promise<number> {
+  const unknown = args.filter((a) => a !== "--json");
+  if (unknown.length > 0) {
+    writeErr(
+      `sbox: usage: sbox doctor cloud [--json] (unknown: ${unknown[0]})`
+    );
+    return 1;
+  }
+  const { formatDoctorReport, runCloudDoctor } =
+    await import("./cloud/doctor.js");
+  const report = await runCloudDoctor();
+  write(
+    args.includes("--json")
+      ? JSON.stringify(report, null, 2)
+      : formatDoctorReport(report)
+  );
+  return report.ok ? 0 : 1;
 }
 
 async function withProvider(
@@ -523,6 +543,9 @@ async function main(argv: string[]): Promise<number> {
     case "caps":
       return await cmdCaps(rest[0]);
     case "doctor": {
+      if (rest[0] === "cloud") {
+        return await cmdDoctorCloud(rest.slice(1));
+      }
       const flag = rest.indexOf("--provider");
       const id = flag === -1 ? rest[0] : rest[flag + 1];
       return await cmdDoctor(id);
