@@ -224,8 +224,8 @@ export const Providers = () => {
       <div className="grid gap-6 px-6 py-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-end lg:px-12 lg:py-16">
         <Title lines={["Every provider.", "One shape."]} />
         <Body className="lg:justify-self-end">
-          Cloud VMs, local Docker and an in-memory fake for tests. Anything a
-          provider can&apos;t do is a compile error, not a surprise.
+          Cloud VMs, local Docker and an in-memory fake for tests. Unsupported
+          namespaces are undefined; guard with can().
         </Body>
       </div>
       <div className="grid grid-cols-4 border-t border-[#1c1c20] md:grid-cols-8">
