@@ -1,5 +1,3 @@
-import type { DirectoryBackupRecord } from "@cloudflare/sandbox";
-
 import {
   base64ToBytes,
   bytesToBase64,
@@ -35,6 +33,29 @@ export interface ContainerStateSnapshot {
   metadata?: Record<string, string>;
 }
 
+/**
+ * Structural copy of `@cloudflare/sandbox` 1.0's `DirectoryBackupRecord`.
+ * Declared locally so the published `.d.ts` does not import a type that
+ * `@cloudflare/sandbox` 0.12 does not export.
+ */
+export interface DirectoryBackupRecord {
+  /** UUID. The R2 object key is `<prefix><id>.tar.zst`. */
+  readonly id: string;
+  /** Directory the backup came from, and the default restore target. */
+  readonly dir: string;
+  readonly size: number;
+  readonly name?: string;
+  /** SHA-256 of the stored object. */
+  readonly sha256: string;
+  readonly format: string;
+}
+
+export interface BackupStorageConfig {
+  /** Name of an R2 bucket binding in the Worker `env`. */
+  binding: string;
+  prefix?: string;
+}
+
 export interface StoredInjectRule {
   domains: string[];
   headers: Record<string, { value?: string; secretName?: string }>;
@@ -58,7 +79,7 @@ export interface SandboxStartConfig {
   inactivityTimeoutMs?: number;
   containerSnapshotId?: string;
   egress?: StoredOutboundRule;
-  backupStorage?: { binding: string; prefix?: string };
+  backupStorage?: BackupStorageConfig;
 }
 
 export interface ExposedPortRecord {
@@ -92,7 +113,18 @@ export type SnapshotCreatePayload =
 
 export type SnapshotRestorePayload =
   | { kind: "container"; id: string }
-  | { kind: "backup"; record: DirectoryBackupRecord };
+  | {
+      kind: "backup";
+      record: DirectoryBackupRecord;
+      /** R2 binding/prefix the backup lives in (from `backupBucket` / `backupPrefix`). */
+      backupStorage?: BackupStorageConfig;
+    };
+
+/** Result of `prepareFork()`: a container snapshot plus the persisted start config. */
+export interface ForkPreparation {
+  snapshotId: string;
+  config: SandboxStartConfig;
+}
 
 export interface FileStatPayload {
   type: "file" | "dir" | "symlink";
@@ -152,10 +184,18 @@ export interface SandboxStub1 {
   createSnapshot(opts: {
     name?: string;
     dir?: string;
-    backupStorage?: { binding: string; prefix?: string };
+    backupStorage?: BackupStorageConfig;
   }): Promise<SnapshotCreatePayload>;
   restoreSnapshot(payload: SnapshotRestorePayload): Promise<void>;
-  deleteSnapshot(record: DirectoryBackupRecord): Promise<void>;
+  deleteSnapshot(
+    record: DirectoryBackupRecord,
+    backupStorage?: BackupStorageConfig
+  ): Promise<void>;
+  /**
+   * Snapshot the container and return it with the persisted start config, so a
+   * fork inherits the parent's real egress/env/labels (not a caller's closure).
+   */
+  prepareFork(): Promise<ForkPreparation>;
 }
 
 export function cfErr(
@@ -485,6 +525,53 @@ function fromBase64Url(s: string): Uint8Array {
   return base64ToBytes(mod === 0 ? padded : padded + "=".repeat(4 - mod));
 }
 
+// ---- lowercase base32 (RFC 4648 alphabet, no padding) -----------------------
+// Lowercase and hyphen-free so it survives hostname case-folding and can't be
+// confused with the `-` separators in preview hostnames.
+
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+
+export function toBase32(bytes: Uint8Array): string {
+  // Work on a bit string: clearer than shifting, and lint-clean (no bitwise ops).
+  let bitString = "";
+  for (const b of bytes) {
+    bitString += b.toString(2).padStart(8, "0");
+  }
+  let out = "";
+  for (let i = 0; i < bitString.length; i += 5) {
+    out += BASE32[Number.parseInt(bitString.slice(i, i + 5).padEnd(5, "0"), 2)];
+  }
+  return out;
+}
+
+/** Strict, canonical decode: `toBase32(fromBase32(s)) === s` or `undefined`. */
+export function fromBase32(s: string): Uint8Array | undefined {
+  if (!/^[a-z2-7]*$/u.test(s)) {
+    return undefined;
+  }
+  let bitString = "";
+  for (const ch of s) {
+    bitString += BASE32.indexOf(ch).toString(2).padStart(5, "0");
+  }
+  const whole = bitString.length - (bitString.length % 8);
+  // Leftover padding bits must be zero and shorter than one character.
+  if (bitString.length - whole >= 5 || /1/u.test(bitString.slice(whole))) {
+    return undefined;
+  }
+  const out = new Uint8Array(whole / 8);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Number.parseInt(bitString.slice(i * 8, i * 8 + 8), 2);
+  }
+  return out;
+}
+
+// ---- snapshot refs ------------------------------------------------------------
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CONTAINER_SNAPSHOT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
 export function encodeV1SnapshotRef(payload: SnapshotCreatePayload): string {
   if (payload.kind === "container") {
     return `cf1:ct:${payload.snapshot.id}`;
@@ -492,27 +579,215 @@ export function encodeV1SnapshotRef(payload: SnapshotCreatePayload): string {
   return `cf1:bk:${toBase64Url(enc.encode(JSON.stringify(payload.record)))}`;
 }
 
-export function decodeV1SnapshotRef(ref: string): SnapshotRestorePayload {
-  if (ref.startsWith("cf1:ct:")) {
-    return { id: ref.slice("cf1:ct:".length), kind: "container" };
-  }
-  if (ref.startsWith("cf1:bk:")) {
-    const raw = dec.decode(fromBase64Url(ref.slice("cf1:bk:".length)));
-    return { kind: "backup", record: JSON.parse(raw) as DirectoryBackupRecord };
-  }
-  return { id: ref, kind: "container" };
+function badRef(why: string): SandboxError {
+  return cfErr("Validation", `invalid Cloudflare snapshot ref: ${why}`);
 }
 
-/** Sanitize a sandbox id into a DNS-safe label for subdomain previews. */
-export function safeDnsLabel(id: string): string {
-  return (
-    id
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9-]+/g, "-")
-      .replace(/^-+/, "")
-      .replace(/-+$/, "")
-      .slice(0, 32) || "sandbox"
-  );
+/** Normalize an absolute POSIX path; `undefined` if relative or it escapes the root. */
+function normalizeAbsolute(path: string): string | undefined {
+  if (!path.startsWith("/") || path.includes("\0")) {
+    return undefined;
+  }
+  const out: string[] = [];
+  for (const seg of path.split("/")) {
+    if (seg === "" || seg === ".") {
+      continue;
+    }
+    if (seg === "..") {
+      return undefined;
+    }
+    out.push(seg);
+  }
+  return `/${out.join("/")}`;
+}
+
+/**
+ * Decode a snapshot ref. Backup refs carry a client-supplied record, so every
+ * field is validated: a UUID `id`, a SHA-256, and a `dir` under `snapshotDir`.
+ * A forged ref can therefore only name a backup of the configured directory.
+ */
+export function decodeV1SnapshotRef(
+  ref: string,
+  opts: { snapshotDir?: string } = {}
+): SnapshotRestorePayload {
+  if (ref.startsWith("cf1:bk:")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(
+        dec.decode(fromBase64Url(ref.slice("cf1:bk:".length)))
+      );
+    } catch {
+      throw badRef("backup record is not valid");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw badRef("backup record is not an object");
+    }
+    const r = parsed as Record<string, unknown>;
+    if (typeof r.id !== "string" || !UUID_RE.test(r.id)) {
+      throw badRef("backup id must be a UUID");
+    }
+    if (typeof r.sha256 !== "string" || !SHA256_RE.test(r.sha256)) {
+      throw badRef("backup sha256 must be 64 hex characters");
+    }
+    if (typeof r.dir !== "string") {
+      throw badRef("backup dir must be a string");
+    }
+    const dir = normalizeAbsolute(r.dir);
+    const root = normalizeAbsolute(opts.snapshotDir ?? DEFAULT_SNAPSHOT_DIR);
+    if (
+      dir === undefined ||
+      root === undefined ||
+      !(root === "/" || dir === root || dir.startsWith(`${root}/`))
+    ) {
+      throw badRef(
+        `backup dir must be inside the configured snapshotDir (${root ?? opts.snapshotDir})`
+      );
+    }
+    if (typeof r.size !== "number" || !Number.isFinite(r.size) || r.size < 0) {
+      throw badRef("backup size must be a non-negative number");
+    }
+    if (typeof r.format !== "string" || r.format.length > 64) {
+      throw badRef("backup format must be a string");
+    }
+    if (
+      r.name !== undefined &&
+      (typeof r.name !== "string" || r.name.length > 256)
+    ) {
+      throw badRef("backup name must be a string");
+    }
+    return {
+      kind: "backup",
+      record: {
+        dir,
+        format: r.format,
+        id: r.id,
+        ...(typeof r.name === "string" ? { name: r.name } : {}),
+        sha256: r.sha256,
+        size: r.size,
+      },
+    };
+  }
+  const id = ref.startsWith("cf1:ct:") ? ref.slice("cf1:ct:".length) : ref;
+  if (!CONTAINER_SNAPSHOT_ID_RE.test(id)) {
+    throw badRef("container snapshot id has unexpected characters");
+  }
+  return { id, kind: "container" };
+}
+
+// ---- preview URLs ---------------------------------------------------------------
+
+export const MAX_DNS_LABEL_LENGTH = 63;
+/** 16 random bytes in lowercase base32. */
+export const PREVIEW_TOKEN_LENGTH = 26;
+const PREVIEW_TOKEN_RE = /^[a-z2-7]{26}$/;
+
+export function isPreviewToken(value: string): boolean {
+  return PREVIEW_TOKEN_RE.test(value);
+}
+
+/** A fresh private-preview token: 128 bits, lowercase base32 (hostname-safe). */
+export function generatePreviewToken(): string {
+  return toBase32(globalThis.crypto.getRandomValues(new Uint8Array(16)));
+}
+
+function uuidToBytes(uuid: string): Uint8Array {
+  const hex = uuid.replaceAll("-", "");
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) {
+    out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function bytesToUuid(bytes: Uint8Array): string {
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Reversible, hostname-safe encoding of a Durable Object name. Canonical
+ * lowercase UUIDs become `u` + 26 chars; anything else is `n` + base32 of the
+ * UTF-8 bytes (case preserved). The alphabet has no `-`, so it never collides
+ * with the separators in `<port>-<label>[-<token>]`.
+ */
+export function encodeSandboxLabel(id: string): string {
+  if (id === "") {
+    throw cfErr("Validation", "sandbox id must not be empty");
+  }
+  if (UUID_RE.test(id)) {
+    return `u${toBase32(uuidToBytes(id))}`;
+  }
+  return `n${toBase32(enc.encode(id))}`;
+}
+
+export function decodeSandboxLabel(label: string): string | undefined {
+  const bytes = fromBase32(label.slice(1));
+  if (!bytes) {
+    return undefined;
+  }
+  if (label[0] === "u") {
+    return bytes.length === 16 ? bytesToUuid(bytes) : undefined;
+  }
+  if (label[0] === "n" && bytes.length > 0) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Build the first DNS label of a subdomain preview:
+ * `<port>-<label>` (public) or `<port>-<label>-<token>` (private).
+ * Throws `Validation` when it would exceed the 63-char DNS label limit.
+ */
+export function encodePreviewSubdomain(
+  id: string,
+  port: number,
+  token?: string
+): string {
+  const label = encodeSandboxLabel(id);
+  const sub = token ? `${port}-${label}-${token}` : `${port}-${label}`;
+  if (sub.length > MAX_DNS_LABEL_LENGTH) {
+    throw cfErr(
+      "Validation",
+      `Sandbox id '${id}' is too long for a subdomain preview: the host label would be ${sub.length} characters (DNS maximum is ${MAX_DNS_LABEL_LENGTH}). Use a shorter sandbox name or a UUID, or use path previews (\`previewOrigin\`).`
+    );
+  }
+  return sub;
+}
+
+/** Inverse of {@link encodePreviewSubdomain}; `undefined` for anything else. */
+export function parsePreviewSubdomain(
+  sub: string
+): { port: number; id: string; token?: string } | undefined {
+  if (sub.length > MAX_DNS_LABEL_LENGTH) {
+    return undefined;
+  }
+  const parts = sub.split("-");
+  if (parts.length !== 2 && parts.length !== 3) {
+    return undefined;
+  }
+  const [portStr, label, token] = parts as [string, string, string | undefined];
+  const port = Number(portStr);
+  if (
+    !/^\d{1,5}$/.test(portStr) ||
+    String(port) !== portStr ||
+    port < 1 ||
+    port > 65_535
+  ) {
+    return undefined;
+  }
+  if (token !== undefined && !isPreviewToken(token)) {
+    return undefined;
+  }
+  const id = decodeSandboxLabel(label);
+  if (id === undefined) {
+    return undefined;
+  }
+  return { id, port, ...(token === undefined ? {} : { token }) };
 }
 
 export function buildV1Preview(opts: {
@@ -524,16 +799,16 @@ export function buildV1Preview(opts: {
   previewOrigin?: string;
 }): Preview {
   if (opts.previewDomain) {
-    const domain = opts.previewDomain.replace(/^\.+/, "");
-    const label = safeDnsLabel(opts.id);
-    const url =
-      opts.isPrivate && opts.token
-        ? `https://${opts.port}-${label}-${opts.token}.${domain}/`
-        : `https://${opts.port}-${label}.${domain}/`;
+    const domain = opts.previewDomain.replace(/^\.+/, "").toLowerCase();
+    const host = encodePreviewSubdomain(
+      opts.id,
+      opts.port,
+      opts.isPrivate ? opts.token : undefined
+    );
     return {
       auth: opts.isPrivate ? { type: "signed-url" } : { type: "public" },
       port: opts.port,
-      url,
+      url: `https://${host}.${domain}/`,
     };
   }
   if (opts.previewOrigin) {

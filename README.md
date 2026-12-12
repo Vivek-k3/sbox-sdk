@@ -42,8 +42,10 @@ npm install @e2b/code-interpreter
 > (`@openai/agents >=0.12` vs. `@cloudflare/sandbox@0.12`'s own
 > `@openai/agents ^0.3.3`). Upgrade to 0.2.6 or later with `npm install sbox-sdk@latest`, or
 > stay on the old version with `npm install sbox-sdk@0.2.5 --legacy-peer-deps`.
-> pnpm and yarn are not affected. `sbox-sdk` now supports `@cloudflare/sandbox`
-> 1.0 (while keeping `@cloudflare/sandbox@0.12` working until the next minor).
+> pnpm and yarn are not affected. `sbox-sdk` now targets `@cloudflare/sandbox`
+> 1.0. On `@cloudflare/sandbox@0.12`, `cloudflare()` still detects it and works at
+> runtime, but its types describe 1.0: use `cloudflareV0()` for the 0.12 types
+> (`codeInterpreter`, contexts, `files.watch`). See the Cloudflare docs for details.
 
 ## Quickstart
 

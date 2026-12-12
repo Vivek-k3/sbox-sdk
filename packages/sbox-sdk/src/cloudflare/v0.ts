@@ -13,6 +13,7 @@ import {
 } from "../adapter/index.js";
 import type {
   CallContext,
+  CapabilityFlags,
   CapabilityMap,
   CodeExecution,
   DirEntry,
@@ -254,13 +255,49 @@ export const CLOUDFLARE_V0_CAPS = {
 
 export type CloudflareV0Caps = typeof CLOUDFLARE_V0_CAPS;
 
+/** @deprecated Flags for `@cloudflare/sandbox` 0.12.x (tunnel previews, no per-container sizing). */
+export const CLOUDFLARE_V0_FLAGS: CapabilityFlags = {
+  exitCodeNative: true,
+  idempotency: "exact",
+  limits: { idleTimeoutStepMs: 1000, maxAgeStepMs: 1000 },
+  perCommandEnvCwd: true,
+  preservesDiskOnStop: false,
+  preservesMemoryOnPause: false,
+  previewBrowserAuth: false,
+  previewModel: "tunnel",
+  specSupport: {
+    diskMB: "ignored",
+    gpu: "rejected",
+    idleTimeoutMs: "approximate",
+    maxAgeMs: "approximate",
+    memoryMB: "ignored",
+    shmMB: "ignored",
+    vcpus: "ignored",
+  },
+};
+
 let warned = false;
-export function warnV0Deprecated(): void {
+
+/** Test seam: re-arm the once-per-process deprecation warning. */
+export function resetV0WarningForTesting(): void {
+  warned = false;
+}
+
+/**
+ * Warn once per process that 0.12 is in use. `via: "cloudflare"` is the
+ * auto-detected path (`cloudflare()` found 0.12): it also explains that
+ * capabilities switched at runtime while TypeScript types still describe 1.0.
+ */
+export function warnV0Deprecated(via?: "cloudflare"): void {
   if (!warned) {
     warned = true;
     console.warn(
       "[sbox] sbox-sdk/cloudflare is running against @cloudflare/sandbox 0.12.x, which gets fixes only until 2026-12-31. " +
-        "Upgrade to @cloudflare/sandbox 1.0. See https://developers.cloudflare.com/sandbox/sdk/migrate/api-map/"
+        `Upgrade to @cloudflare/sandbox 1.0. See https://developers.cloudflare.com/sandbox/sdk/migrate/api-map/${
+          via === "cloudflare"
+            ? " `cloudflare()` detected 0.12 and switched its runtime capabilities (codeInterpreter, contexts, files.watch, tunnel previews) to the 0.12 set, but its TypeScript types describe 1.0. Use `cloudflareV0()` for full 0.12 types."
+            : ""
+        }`
     );
   }
 }

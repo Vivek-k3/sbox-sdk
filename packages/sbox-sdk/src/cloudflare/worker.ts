@@ -20,26 +20,30 @@ import {
 } from "@cloudflare/sandbox";
 import type {
   DirectoryBackupGatewayBinding,
-  DirectoryBackupRecord,
+  DirectoryBackupRecord as CFDirectoryBackupRecord,
 } from "@cloudflare/sandbox";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 
 import {
   clampInactivityMs,
   evaluateOutboundRequest,
+  generatePreviewToken,
   PROVIDER,
 } from "./shared.js";
 import type {
+  BackupStorageConfig,
   ContainerInstance,
   ContainerStateSnapshot,
   DirEntryPayload,
   ExecStreamEvent,
   ExposedPortRecord,
   FileStatPayload,
+  ForkPreparation,
   ProcessListRecord,
   SandboxStartConfig,
   SnapshotCreatePayload,
   SnapshotRestorePayload,
+  DirectoryBackupRecord,
   StoredOutboundRule,
 } from "./shared.js";
 
@@ -176,7 +180,10 @@ function toSignalNumber(signal: string | undefined): number {
   if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 64) {
     return parsed;
   }
-  return 15;
+  // Never silently downgrade an unknown signal (e.g. a typo for SIGKILL) to SIGTERM.
+  throw Object.assign(new Error(`unknown signal '${signal}'`), {
+    code: "EINVAL",
+  });
 }
 
 function parentDirOf(path: string): string {
@@ -186,15 +193,6 @@ function parentDirOf(path: string): string {
     return "/";
   }
   return trimmed.slice(0, idx);
-}
-
-function randomToken(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  let hex = "";
-  for (const b of bytes) {
-    hex += b.toString(16).padStart(2, "0");
-  }
-  return hex;
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -375,7 +373,13 @@ export class Outbound extends WorkerEntrypoint<
     if (decision.action === "block") {
       return new Response("Origin is disallowed", { status: 520 });
     }
-    return fetch(new Request(request, { headers: decision.headers }));
+    // `redirect: "manual"`: hand 3xx responses back to the container, which
+    // re-requests through this interceptor so every hop is re-evaluated against
+    // the allow/deny rules (following here would let an allowed host redirect
+    // to a denied one, and would replay injected credentials to it).
+    return fetch(
+      new Request(request, { headers: decision.headers, redirect: "manual" })
+    );
   }
 }
 
@@ -396,6 +400,7 @@ export class Sandbox<
   readonly #commands = new Map<string, ManagedCommand>();
   readonly #ptys = new Map<string, ManagedPty>();
   #setup: Promise<void> | null = null;
+  #setupPending = false;
   #stoppedCleanly = false;
   #lastExitError: unknown;
   #monitoring = false;
@@ -476,7 +481,7 @@ export class Sandbox<
       });
   }
 
-  #backups(storage: { binding: string; prefix?: string }): DirectoryBackup {
+  #backups(storage: BackupStorageConfig): DirectoryBackup {
     const gateway = this.#exports().DirectoryBackupGateway;
     if (!gateway) {
       throw new Error(
@@ -486,18 +491,44 @@ export class Sandbox<
     return new DirectoryBackup(this.#container as never, gateway, storage);
   }
 
-  async #applyOutbound(rules: StoredOutboundRule): Promise<void> {
+  /** Resolve the R2 binding for a backup: explicit > persisted config; never a guessed default. */
+  async #backupStorage(
+    explicit: BackupStorageConfig | undefined
+  ): Promise<BackupStorageConfig> {
+    const storage = explicit ?? (await this.#getConfig()).backupStorage;
+    if (!storage) {
+      throw Object.assign(
+        new Error(
+          "No R2 backup bucket is configured; pass `backupBucket` to `cloudflare({ ... })`"
+        ),
+        { code: "INVALID_BACKUP_CONFIG" }
+      );
+    }
+    return storage;
+  }
+
+  /**
+   * Route container HTTP/HTTPS egress through the `Outbound` entrypoint.
+   *
+   * Fails closed: without an `Outbound` export nothing filters a container that
+   * has Internet access, so this throws instead of returning. The only case it
+   * may skip is a container that this very call chain just started with
+   * `enableInternet: false` (`freshStart`) and a pure block-all rule set.
+   *
+   * Scope: this filters HTTP/HTTPS by hostname only. Raw TCP/UDP is not
+   * intercepted; only `enableInternet: false` at container start blocks it.
+   */
+  async #applyOutbound(
+    rules: StoredOutboundRule,
+    freshStart = false
+  ): Promise<void> {
     const outbound = this.#exports().Outbound;
     if (!outbound) {
-      if (
-        rules.allowedHosts?.length === 0 &&
-        rules.deniedHosts?.includes("*")
-      ) {
-        // Pure block-all: container started with enableInternet: false requires no Outbound export.
+      if (freshStart && !rules.enableInternet) {
         return;
       }
       throw new Error(
-        'Outbound WorkerEntrypoint is not exported; add `export { Outbound } from "sbox-sdk/cloudflare/worker"` to your Worker entry'
+        'Outbound WorkerEntrypoint is not exported, so egress rules cannot be enforced on a running container; add `export { Outbound } from "sbox-sdk/cloudflare/worker"` to your Worker entry'
       );
     }
     const fetcher = outbound({ props: rules });
@@ -507,59 +538,86 @@ export class Sandbox<
     await trust.exitCode;
   }
 
-  async #ensureRunning(cfgOverride?: SandboxStartConfig): Promise<void> {
-    if (this.#setup !== null && this.#container.running) {
-      return this.#setup;
+  /**
+   * Single-flight: concurrent callers share one in-flight setup (the promise is
+   * published synchronously, before any `await`). An explicit `cfgOverride`
+   * always forces a new setup, queued behind any setup still in flight.
+   */
+  #ensureRunning(cfgOverride?: SandboxStartConfig): Promise<void> {
+    const current = this.#setup;
+    if (
+      cfgOverride === undefined &&
+      current !== null &&
+      (this.#setupPending || this.#container.running)
+    ) {
+      return current;
     }
-    const cfg = cfgOverride ?? (await this.#getConfig());
-    const run = async () => {
-      const fresh = !this.#container.running;
-      if (fresh) {
-        this.#stoppedCleanly = false;
-        this.#lastExitError = undefined;
-        const enableInternet = cfg.egress
-          ? cfg.egress.enableInternet
-          : (cfg.enableInternet ?? true);
-        const startOpts: CFStartupOptions = cfg.containerSnapshotId
-          ? {
-              containerSnapshot: { id: cfg.containerSnapshotId },
-              enableInternet,
-              ...(cfg.env ? { env: cfg.env } : {}),
-              ...(cfg.instance ? { instance: cfg.instance } : {}),
-              ...(cfg.labels ? { labels: cfg.labels } : {}),
-            }
-          : {
-              enableInternet,
-              image: this.#resolveImage(cfg),
-              ...(cfg.env ? { env: cfg.env } : {}),
-              ...(cfg.instance ? { instance: cfg.instance } : {}),
-              ...(cfg.labels ? { labels: cfg.labels } : {}),
-            };
-        this.#container.start(startOpts);
-        this.#monitorContainer();
+    const previous = this.#setupPending ? current : null;
+    this.#setupPending = true;
+    const tracked: Promise<void> = (async () => {
+      if (previous) {
+        await previous.catch(() => {});
       }
-      if (cfg.inactivityTimeoutMs !== undefined) {
-        await this.#container.setInactivityTimeout(
-          clampInactivityMs(cfg.inactivityTimeoutMs)
-        );
+      await this.#runSetup(cfgOverride ?? (await this.#getConfig()));
+    })().then(
+      () => {
+        if (this.#setup === tracked) {
+          this.#setupPending = false;
+        }
+      },
+      (error: unknown) => {
+        if (this.#setup === tracked) {
+          this.#setup = null;
+          this.#setupPending = false;
+        }
+        throw error;
       }
-      if (cfg.backupStorage && this.#exports().DirectoryBackupGateway) {
-        await this.#backups(cfg.backupStorage).intercept();
-      }
-      if (cfg.egress) {
-        await this.#applyOutbound(cfg.egress);
-      }
-      if (fresh) {
-        const ready = await this.#container.exec(["true"]);
-        await ready.exitCode;
-      }
-    };
-    const promise = run().catch((error: unknown) => {
-      this.#setup = null;
-      throw error;
-    });
-    this.#setup = promise;
-    return promise;
+    );
+    this.#setup = tracked;
+    return tracked;
+  }
+
+  async #runSetup(cfg: SandboxStartConfig): Promise<void> {
+    const fresh = !this.#container.running;
+    if (fresh) {
+      this.#stoppedCleanly = false;
+      this.#lastExitError = undefined;
+      const enableInternet = cfg.egress
+        ? cfg.egress.enableInternet
+        : (cfg.enableInternet ?? true);
+      const startOpts: CFStartupOptions = cfg.containerSnapshotId
+        ? {
+            containerSnapshot: { id: cfg.containerSnapshotId },
+            enableInternet,
+            ...(cfg.env ? { env: cfg.env } : {}),
+            ...(cfg.instance ? { instance: cfg.instance } : {}),
+            ...(cfg.labels ? { labels: cfg.labels } : {}),
+          }
+        : {
+            enableInternet,
+            image: this.#resolveImage(cfg),
+            ...(cfg.env ? { env: cfg.env } : {}),
+            ...(cfg.instance ? { instance: cfg.instance } : {}),
+            ...(cfg.labels ? { labels: cfg.labels } : {}),
+          };
+      this.#container.start(startOpts);
+      this.#monitorContainer();
+    }
+    if (cfg.inactivityTimeoutMs !== undefined) {
+      await this.#container.setInactivityTimeout(
+        clampInactivityMs(cfg.inactivityTimeoutMs)
+      );
+    }
+    if (cfg.backupStorage && this.#exports().DirectoryBackupGateway) {
+      await this.#backups(cfg.backupStorage).intercept();
+    }
+    if (cfg.egress) {
+      await this.#applyOutbound(cfg.egress, fresh);
+    }
+    if (fresh) {
+      const ready = await this.#container.exec(["true"]);
+      await ready.exitCode;
+    }
   }
 
   async startSandbox(
@@ -574,7 +632,6 @@ export class Sandbox<
       metadata: config.metadata ?? existing.metadata,
     };
     await this.ctx.storage.put(CONFIG_KEY, merged);
-    this.#setup = null;
     await this.#ensureRunning(merged);
     return this.getSandboxState();
   }
@@ -602,6 +659,7 @@ export class Sandbox<
   async stopSandbox(): Promise<void> {
     this.#stoppedCleanly = true;
     this.#setup = null;
+    this.#setupPending = false;
     if (this.#container.running) {
       await this.#container.destroy();
     }
@@ -609,13 +667,13 @@ export class Sandbox<
 
   async resumeSandbox(): Promise<void> {
     const cfg = await this.#getConfig();
-    this.#setup = null;
     await this.#ensureRunning(cfg);
   }
 
   async destroySandbox(): Promise<void> {
     this.#stoppedCleanly = true;
     this.#setup = null;
+    this.#setupPending = false;
     for (const mc of this.#commands.values()) {
       mc.abort.abort();
     }
@@ -641,12 +699,14 @@ export class Sandbox<
   }
 
   async setSandboxEgress(rules: StoredOutboundRule): Promise<void> {
-    const cfg = await this.#getConfig();
-    cfg.egress = rules;
-    await this.ctx.storage.put(CONFIG_KEY, cfg);
+    // Enforce first (fails closed without an `Outbound` export), persist after,
+    // so a rule set that could not be applied is never recorded as active.
     if (this.#container.running) {
       await this.#applyOutbound(rules);
     }
+    const cfg = await this.#getConfig();
+    cfg.egress = rules;
+    await this.ctx.storage.put(CONFIG_KEY, cfg);
   }
 
   async startCommand(
@@ -927,7 +987,9 @@ export class Sandbox<
         PORTS_KEY
       )) ?? {};
     const existing = ports[port];
-    const token = isPrivate ? (existing?.token ?? randomToken()) : undefined;
+    const token = isPrivate
+      ? (existing?.token ?? generatePreviewToken())
+      : undefined;
     const record: ExposedPortRecord = {
       port,
       private: isPrivate,
@@ -981,7 +1043,7 @@ export class Sandbox<
   async createSnapshot(opts: {
     name?: string;
     dir?: string;
-    backupStorage?: { binding: string; prefix?: string };
+    backupStorage?: BackupStorageConfig;
   }): Promise<SnapshotCreatePayload> {
     await this.#ensureRunning();
     if (opts.backupStorage) {
@@ -1004,12 +1066,25 @@ export class Sandbox<
     };
   }
 
+  /**
+   * Snapshot this container and hand back the *persisted* start config, so a
+   * fork is built from what this Durable Object really runs with (egress
+   * rules, env, labels, instance, timeouts), not from a caller's closure.
+   */
+  async prepareFork(): Promise<ForkPreparation> {
+    await this.#ensureRunning();
+    const snap = await this.#container.snapshotContainer();
+    const { containerSnapshotId: _drop, ...config } = await this.#getConfig();
+    return { config, snapshotId: snap.id };
+  }
+
   async restoreSnapshot(payload: SnapshotRestorePayload): Promise<void> {
     if (payload.kind === "backup") {
-      const cfg = await this.#getConfig();
-      const storage = cfg.backupStorage ?? { binding: "BACKUP_BUCKET" };
+      const storage = await this.#backupStorage(payload.backupStorage);
       await this.#ensureRunning();
-      await this.#backups(storage).restore(payload.record);
+      await this.#backups(storage).restore(
+        payload.record as CFDirectoryBackupRecord
+      );
       return;
     }
     const cfg = await this.#getConfig();
@@ -1017,17 +1092,18 @@ export class Sandbox<
       this.#stoppedCleanly = true;
       await this.#container.destroy();
     }
-    this.#setup = null;
     await this.#ensureRunning({
       ...cfg,
       containerSnapshotId: payload.id,
     });
   }
 
-  async deleteSnapshot(record: DirectoryBackupRecord): Promise<void> {
-    const cfg = await this.#getConfig();
-    const storage = cfg.backupStorage ?? { binding: "BACKUP_BUCKET" };
-    await this.#backups(storage).delete(record);
+  async deleteSnapshot(
+    record: DirectoryBackupRecord,
+    backupStorage?: BackupStorageConfig
+  ): Promise<void> {
+    const storage = await this.#backupStorage(backupStorage);
+    await this.#backups(storage).delete(record as CFDirectoryBackupRecord);
   }
 
   override async fetch(request: Request): Promise<Response> {

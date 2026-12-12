@@ -25,6 +25,7 @@ import type { CallContext } from "../adapter/index.js";
 import { runConformance } from "../conformance/index.js";
 import { createSandboxClient } from "../internal/client.js";
 import {
+  __setLoadedForTesting,
   applyEgress,
   CLOUDFLARE_CAPS,
   CLOUDFLARE_V0_CAPS,
@@ -38,7 +39,17 @@ import {
   mapCloudflareState,
   toOutboundRules,
 } from "./index.js";
-import { createV0Driver } from "./v0.js";
+import {
+  decodeSandboxLabel,
+  decodeV1SnapshotRef,
+  encodePreviewSubdomain,
+  encodeSandboxLabel,
+  encodeV1SnapshotRef,
+  fromBase32,
+  parsePreviewSubdomain,
+  toBase32,
+} from "./shared.js";
+import { createV0Driver, resetV0WarningForTesting } from "./v0.js";
 import type { V0Module, V0Sandbox } from "./v0.js";
 
 interface FakeState {
@@ -49,7 +60,14 @@ interface FakeState {
   directoryBackups: { id: string; dir: string; name?: string }[];
   directoryRestores: { id: string; backupId: string }[];
   directoryDeletes: { id: string; backupId: string }[];
-  tcpFetchCalls: { id: string; port: number; url: string; method: string }[];
+  tcpFetchCalls: {
+    id: string;
+    port: number;
+    url: string;
+    method: string;
+    body: string;
+    headers: Record<string, string>;
+  }[];
   destroyed: string[];
   ids(): string[];
   reset(): void;
@@ -72,6 +90,8 @@ const state = vi.hoisted(
 );
 
 const runtime = vi.hoisted(() => ({
+  /** When true, the fake Worker exports no `Outbound` entrypoint. */
+  omitOutbound: false,
   getVM: undefined as unknown as (id: string) => unknown,
   storageFor: undefined as unknown as (id: string) => Map<string, unknown>,
   makeDOState: undefined as unknown as (id: string) => unknown,
@@ -104,6 +124,15 @@ vi.mock("@cloudflare/sandbox", async () => {
   const mem = memory({ idPrefix: "cf" });
   const ctx: CallContext = { attempt: 1, fetch: globalThis.fetch };
   const enc = new TextEncoder();
+
+  const headersToRecord = (h: Headers): Record<string, string> => {
+    const out: Record<string, string> = {};
+    // oxlint-disable-next-line unicorn/no-array-for-each -- Headers iteration needs DOM.Iterable, which the vitest typecheck config lacks
+    h.forEach((value, key) => {
+      out[key] = value;
+    });
+    return out;
+  };
 
   class SandboxFileError extends Error {
     readonly code: string;
@@ -187,7 +216,7 @@ vi.mock("@cloudflare/sandbox", async () => {
     string,
     { dirs: string[]; files: Map<string, Uint8Array> }
   >();
-  const savedBackups = new Map<string, string>();
+  const savedBackups = new Map<string, { dir: string; snapId: string }>();
   let snapSeq = 0;
   let pidSeq = 10;
 
@@ -362,7 +391,9 @@ vi.mock("@cloudflare/sandbox", async () => {
     }
     async backup(options: { dir: string; name?: string }) {
       const snap = await this.#box.vm.snapshot!({ name: options.name }, ctx);
-      savedBackups.set(snap.id, options.dir);
+      // Real backup ids are UUIDs; sbox-sdk validates that on restore.
+      const backupId = globalThis.crypto.randomUUID();
+      savedBackups.set(backupId, { dir: options.dir, snapId: snap.id });
       state.directoryBackups.push({
         dir: options.dir,
         id: this.#box.id,
@@ -371,21 +402,22 @@ vi.mock("@cloudflare/sandbox", async () => {
       return {
         dir: options.dir,
         format: "tar+zstd/1" as const,
-        id: snap.id,
+        id: backupId,
         sha256: "0".repeat(64),
         size: 128,
         ...(options.name ? { name: options.name } : {}),
       };
     }
     async restore(record: { id: string; dir: string }) {
-      if (!savedBackups.has(record.id)) {
+      const saved = savedBackups.get(record.id);
+      if (!saved) {
         throw new SandboxBackupError("BACKUP_NOT_FOUND", "restore", record.dir);
       }
       state.directoryRestores.push({
         backupId: record.id,
         id: this.#box.id,
       });
-      await this.#box.vm.restoreSnapshot!(record.id, ctx);
+      await this.#box.vm.restoreSnapshot!(saved.snapId, ctx);
     }
     async delete(record: { id: string }) {
       savedBackups.delete(record.id);
@@ -495,6 +527,8 @@ vi.mock("@cloudflare/sandbox", async () => {
           const req =
             input instanceof Request ? input : new Request(input, init);
           state.tcpFetchCalls.push({
+            body: req.body ? await req.clone().text() : "",
+            headers: headersToRecord(req.headers),
             id: box.id,
             method: req.method,
             port,
@@ -507,6 +541,10 @@ vi.mock("@cloudflare/sandbox", async () => {
               }
             ).WebSocketPair();
             pair[1].accept();
+            // Echo server inside the "container".
+            pair[1].addEventListener("message", (ev) => {
+              pair[1].send(`echo:${(ev as MessageEvent).data}`);
+            });
             return Object.assign(new Response(null), { webSocket: pair[0] });
           }
           return new Response(`proxied:${port}:${new URL(req.url).pathname}`, {
@@ -745,12 +783,16 @@ vi.mock("@cloudflare/sandbox", async () => {
       container: makeContainer(box),
       exports: {
         DirectoryBackupGateway: () => new DirectoryBackupGateway(),
-        Outbound: ({ props }: { props: unknown }) => {
-          const ep = new Outbound({ props, waitUntil() {} }, {});
-          return {
-            fetch: (req: Request) => ep.fetch(req),
-          };
-        },
+        ...(runtime.omitOutbound
+          ? {}
+          : {
+              Outbound: ({ props }: { props: unknown }) => {
+                const ep = new Outbound({ props, waitUntil() {} }, {});
+                return {
+                  fetch: (req: Request) => ep.fetch(req),
+                };
+              },
+            }),
       },
       id: { name: id, toString: () => id },
       storage: {
@@ -851,6 +893,8 @@ const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 beforeEach(() => {
   state.reset();
+  runtime.omitOutbound = false;
+  __setLoadedForTesting(null);
 });
 
 describe("cloudflare 1.0 adapter: conformance (offline, fake worker/container)", () => {
@@ -1102,7 +1146,7 @@ describe("cloudflare 1.0 adapter: snapshots, DirectoryBackup, previews, egress",
     }).create({ name: "app-1" }, ctx);
     const sub = await hDom.exposePort!(3000, { private: true }, ctx);
     expect(sub.url).toMatch(
-      /^https:\/\/3000-app-1-[a-f0-9]+\.previews\.example\.com\/$/
+      /^https:\/\/3000-n[a-z2-7]+-[a-z2-7]{26}\.previews\.example\.com\/$/
     );
     expect(sub.auth).toEqual({ type: "signed-url" });
 
@@ -1349,5 +1393,671 @@ describe("cloudflare adapter: status, errors, verify, 0.12 compat", () => {
         ctx
       )
     ).rejects.toThrow(/`cloudflareV0\(\)` requires/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PR #85 review fixes
+// ---------------------------------------------------------------------------
+
+const PREVIEW_DOMAIN = "previews.example.com";
+const PREVIEW_ORIGIN = "https://worker.test";
+
+function pathPreview(id: string, port: number, rest = "", query = ""): string {
+  return `${PREVIEW_ORIGIN}/__sbox/preview/${encodeURIComponent(id)}/${port}/${rest}${query}`;
+}
+
+describe("review fixes: preview forwarding (H1, M3)", () => {
+  it("path previews keep method, body and headers (POST)", async () => {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewOrigin: PREVIEW_ORIGIN,
+    }).create({ name: "post-box" }, ctx);
+    await h.exposePort!(8080, {}, ctx);
+
+    const res = await handlePreviewRequest(
+      new Request(pathPreview("post-box", 8080, "api", "?x=1"), {
+        body: JSON.stringify({ a: 1 }),
+        headers: { "content-type": "application/json", "x-app": "1" },
+        method: "POST",
+      }),
+      binding
+    );
+    expect(res?.status).toBe(200);
+    const call = state.tcpFetchCalls.at(-1)!;
+    expect(call.method).toBe("POST");
+    expect(call.body).toBe('{"a":1}');
+    expect(call.headers["content-type"]).toBe("application/json");
+    expect(call.headers["x-app"]).toBe("1");
+    expect(call.headers["x-sbox-port"]).toBeUndefined();
+    expect(new URL(call.url).pathname + new URL(call.url).search).toBe(
+      "/api?x=1"
+    );
+  });
+
+  it("subdomain previews keep method/body and forward a token-less host", async () => {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: "sub-post" }, ctx);
+    const p = await h.exposePort!(3000, { private: true }, ctx);
+    const token = /-([a-z2-7]{26})\./.exec(p.url)![1]!;
+
+    const res = await handlePreviewRequest(
+      new Request(`${p.url}submit`, { body: "payload", method: "PUT" }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(res?.status).toBe(200);
+    const call = state.tcpFetchCalls.at(-1)!;
+    expect(call.method).toBe("PUT");
+    expect(call.body).toBe("payload");
+    expect(call.url).not.toContain(token);
+  });
+
+  it("bridges WebSockets through a path preview", async () => {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewOrigin: PREVIEW_ORIGIN,
+    }).create({ name: "ws-box" }, ctx);
+    await h.exposePort!(8080, {}, ctx);
+
+    const res = await handlePreviewRequest(
+      new Request(pathPreview("ws-box", 8080, "sock"), {
+        headers: { Upgrade: "websocket" },
+      }),
+      binding
+    );
+    const ws = (
+      res as Response & {
+        webSocket?: EventTarget & {
+          accept(): void;
+          send(d: string): void;
+        };
+      }
+    ).webSocket;
+    expect(ws).toBeTruthy();
+    ws!.accept();
+    const echoed = new Promise<string>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("no echo")), 2000);
+      ws!.addEventListener("message", (ev) => {
+        clearTimeout(t);
+        resolve(String((ev as MessageEvent).data));
+      });
+    });
+    ws!.send("hi");
+    expect(await echoed).toBe("echo:hi");
+    expect(state.tcpFetchCalls.at(-1)!.headers.upgrade).toBe("websocket");
+  });
+
+  it("private path previews: query token sets a path-scoped HttpOnly cookie; token and cookie are stripped; Bearer is not accepted", async () => {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewOrigin: PREVIEW_ORIGIN,
+    }).create({ name: "priv-box" }, ctx);
+    const p = await h.exposePort!(8080, { private: true }, ctx);
+    const token = (p.auth as { token: string }).token;
+    expect(token).toMatch(/^[a-z2-7]{26}$/);
+
+    // Nothing, a wrong token, or an Authorization Bearer: all 404.
+    const attempts: RequestInit[] = [
+      {},
+      { headers: { Cookie: `sbox_preview_token=${"a".repeat(26)}` } },
+      { headers: { Authorization: `Bearer ${token}` } },
+    ];
+    for (const init of attempts) {
+      const denied = await handlePreviewRequest(
+        new Request(pathPreview("priv-box", 8080, "x"), init),
+        binding
+      );
+      expect(denied?.status).toBe(404);
+    }
+
+    const first = await handlePreviewRequest(
+      new Request(pathPreview("priv-box", 8080, "", `?token=${token}&keep=1`)),
+      binding
+    );
+    expect(first?.status).toBe(200);
+    const setCookie = first!.headers.get("Set-Cookie")!;
+    expect(setCookie).toContain(`sbox_preview_token=${token}`);
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Path=/__sbox/preview/priv-box/8080/");
+    expect(setCookie).toContain("Secure");
+    const forwardedFirst = new URL(state.tcpFetchCalls.at(-1)!.url);
+    expect(forwardedFirst.searchParams.has("token")).toBe(false);
+    expect(forwardedFirst.searchParams.get("keep")).toBe("1");
+
+    // Sub-resource: cookie only. App cookie + app Authorization pass through,
+    // the sbox cookie does not.
+    const sub = await handlePreviewRequest(
+      new Request(pathPreview("priv-box", 8080, "app.js"), {
+        headers: {
+          Authorization: "Bearer app-secret",
+          Cookie: `a=1; sbox_preview_token=${token}; b=2`,
+        },
+      }),
+      binding
+    );
+    expect(sub?.status).toBe(200);
+    expect(sub!.headers.get("Set-Cookie")).toBeNull();
+    const forwarded = state.tcpFetchCalls.at(-1)!.headers;
+    expect(forwarded.cookie).toBe("a=1; b=2");
+    expect(forwarded.authorization).toBe("Bearer app-secret");
+  });
+
+  it("leaves an app's own malformed ?token= alone on public previews, and 404s a stray %", async () => {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewOrigin: PREVIEW_ORIGIN,
+    }).create({ name: "pub-box" }, ctx);
+    await h.exposePort!(8080, {}, ctx);
+    const res = await handlePreviewRequest(
+      new Request(pathPreview("pub-box", 8080, "", "?token=app-own")),
+      binding
+    );
+    expect(res?.status).toBe(200);
+    expect(res!.headers.get("Set-Cookie")).toBeNull();
+    expect(
+      new URL(state.tcpFetchCalls.at(-1)!.url).searchParams.get("token")
+    ).toBe("app-own");
+
+    const bad = await handlePreviewRequest(
+      new Request(`${PREVIEW_ORIGIN}/__sbox/preview/%zz/8080/`),
+      binding
+    );
+    expect(bad?.status).toBe(404);
+    const badPort = await handlePreviewRequest(
+      new Request(`${PREVIEW_ORIGIN}/__sbox/preview/pub-box/80x/`),
+      binding
+    );
+    expect(badPort?.status).toBe(404);
+  });
+});
+
+describe("review fixes: subdomain preview labels (H2)", () => {
+  it("round-trips UUID and mixed-case sandbox ids to the right Durable Object", async () => {
+    const binding = await makeBinding();
+    const uuid = globalThis.crypto.randomUUID();
+    for (const name of [uuid, "MyApp-42", "Ünï_codé"]) {
+      const h = await cloudflare({
+        binding,
+        previewDomain: PREVIEW_DOMAIN,
+      }).create({ name }, ctx);
+      for (const isPrivate of [false, true]) {
+        const p = await h.exposePort!(3000, { private: isPrivate }, ctx);
+        const host = new URL(p.url).hostname;
+        expect(host.split(".")[0]!.length).toBeLessThanOrEqual(63);
+        const res = await handlePreviewRequest(
+          new Request(`${p.url}hello`),
+          binding,
+          { previewDomain: PREVIEW_DOMAIN }
+        );
+        expect(res?.status, `${name} private=${isPrivate}`).toBe(200);
+        expect(await res?.text()).toBe("proxied:3000:/hello");
+        expect(state.tcpFetchCalls.at(-1)!.id).toBe(name);
+      }
+    }
+  });
+
+  it("keeps host labels within 63 characters or rejects the id at exposePort", async () => {
+    const token = "a".repeat(26);
+    for (let len = 1; len <= 48; len++) {
+      const id = "x".repeat(len);
+      for (const t of [undefined, token]) {
+        let label: string | undefined;
+        try {
+          label = encodePreviewSubdomain(id, 65_535, t);
+        } catch (error) {
+          expect(error).toMatchObject({ code: "Validation" });
+          continue;
+        }
+        expect(label.length).toBeLessThanOrEqual(63);
+        expect(parsePreviewSubdomain(label)).toEqual({
+          id,
+          port: 65_535,
+          ...(t ? { token: t } : {}),
+        });
+      }
+    }
+    // A UUID plus the longest port and token still fits.
+    expect(
+      encodePreviewSubdomain(globalThis.crypto.randomUUID(), 65_535, token)
+        .length
+    ).toBeLessThanOrEqual(63);
+
+    const binding = await makeBinding();
+    const long = "a-sandbox-name-that-is-far-too-long-for-a-label";
+    const h = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: long }, ctx);
+    await expect(
+      h.exposePort!(3000, { private: true }, ctx)
+    ).rejects.toMatchObject({ code: "Validation" });
+    // Nothing was exposed on the Durable Object before the id was rejected.
+    expect(await h.listPorts?.(ctx)).toEqual([]);
+  });
+
+  it("is unambiguous between public and private hosts", async () => {
+    // Old scheme: public `3000-my-app-cafe` parsed as private (id `my-app`, token `cafe`).
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name: "my-app-cafe" }, ctx);
+    const pub = await h.exposePort!(3000, {}, ctx);
+    expect(
+      parsePreviewSubdomain(new URL(pub.url).hostname.split(".")[0]!)
+    ).toEqual({ id: "my-app-cafe", port: 3000 });
+    const ok = await handlePreviewRequest(new Request(pub.url), binding, {
+      previewDomain: PREVIEW_DOMAIN,
+    });
+    expect(ok?.status).toBe(200);
+
+    for (const bogus of [
+      "3000-my-app-cafe", // legacy shape
+      "3000-nbogus-cafe", // token is not a 26-char token
+      "03000-n",
+      "99999-nmnqwmzq",
+      "3000-Nmnqwmzq",
+    ]) {
+      const res = await handlePreviewRequest(
+        new Request(`https://${bogus}.${PREVIEW_DOMAIN}/`),
+        binding,
+        { previewDomain: PREVIEW_DOMAIN }
+      );
+      expect(res?.status, bogus).toBe(404);
+    }
+
+    // A private port is not reachable via its public (token-less) host.
+    const priv = await h.exposePort!(4000, { private: true }, ctx);
+    const noToken = `https://${new URL(priv.url).hostname.split(".")[0]!.split("-").slice(0, 2).join("-")}.${PREVIEW_DOMAIN}/`;
+    const denied = await handlePreviewRequest(new Request(noToken), binding, {
+      previewDomain: PREVIEW_DOMAIN,
+    });
+    expect(denied?.status).toBe(404);
+  });
+
+  it("base32 and labels are canonical and reversible", () => {
+    for (const id of ["a", "Ab", "my-app-cafe", "Ünï", "x".repeat(40)]) {
+      expect(decodeSandboxLabel(encodeSandboxLabel(id))).toBe(id);
+    }
+    const bytes = Uint8Array.from([0, 1, 2, 250, 255, 7, 8]);
+    expect(fromBase32(toBase32(bytes))).toEqual(bytes);
+    expect(fromBase32("b")).toBeUndefined(); // dangling bits
+    expect(fromBase32("AB")).toBeUndefined(); // uppercase
+    expect(decodeSandboxLabel("n")).toBeUndefined();
+    expect(decodeSandboxLabel("xabc")).toBeUndefined();
+  });
+});
+
+describe("review fixes: egress fails closed (H3), Outbound (M1), runtime policy (M7)", () => {
+  it("Outbound blocks, injects, and does not follow redirects", async () => {
+    const { Outbound } = await import("./worker.js");
+    const rules = toOutboundRules(
+      {
+        domains: ["api.example.com"],
+        inject: [
+          {
+            domains: ["api.example.com"],
+            headers: { Authorization: "Bearer injected" },
+          },
+        ],
+        mode: "allow-list",
+      },
+      new Map()
+    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(null, {
+        headers: { location: "https://evil.example/" },
+        status: 302,
+      })
+    );
+    try {
+      const ep = new Outbound({ props: rules, waitUntil() {} } as never, {});
+      const res = await ep.fetch(new Request("https://api.example.com/v1"));
+      // The 302 goes back to the container (which re-requests via Outbound).
+      expect(res.status).toBe(302);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const sent = fetchSpy.mock.calls[0]![0] as Request;
+      expect(sent.redirect).toBe("manual");
+      expect(sent.headers.get("Authorization")).toBe("Bearer injected");
+
+      fetchSpy.mockClear();
+      const blocked = await ep.fetch(new Request("https://evil.example/x"));
+      expect(blocked.status).toBe(520);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("applies setEgressPolicy to a running sandbox and persists it", async () => {
+    const binding = await makeBinding();
+    const client = createSandboxClient({
+      provider: cloudflare({ binding }),
+      telemetry: false,
+    });
+    const sb = await client.create({ name: "egress-box" });
+    expect(state.intercepts).toEqual([]);
+
+    await sb.network!.setEgressPolicy({
+      domains: ["pypi.org"],
+      mode: "allow-list",
+    });
+    expect(state.intercepts.map((i) => i.kind)).toEqual(["http-all", "https"]);
+    const cfg = runtime.storageFor("egress-box").get("sbox:config") as {
+      egress?: { allowedHosts?: string[]; enableInternet: boolean };
+    };
+    expect(cfg.egress).toMatchObject({
+      allowedHosts: ["pypi.org"],
+      enableInternet: true,
+    });
+
+    await sb.network!.setEgressPolicy({ mode: "block-all" });
+    expect(state.intercepts.map((i) => i.kind)).toEqual([
+      "http-all",
+      "https",
+      "http-all",
+      "https",
+    ]);
+    await sb.destroy();
+  });
+
+  it("throws, and persists nothing, when egress cannot be enforced on a running container", async () => {
+    runtime.omitOutbound = true;
+    const binding = await makeBinding();
+    const client = createSandboxClient({
+      provider: cloudflare({ binding }),
+      telemetry: false,
+    });
+    const sb = await client.create({ name: "open-box" });
+    expect(state.startCalls[0]!.options).toMatchObject({
+      enableInternet: true,
+    });
+
+    await expect(
+      sb.network!.setEgressPolicy({ mode: "block-all" })
+    ).rejects.toThrow(/Outbound/);
+    const cfg = runtime.storageFor("open-box").get("sbox:config") as {
+      egress?: unknown;
+    };
+    expect(cfg.egress).toBeUndefined();
+    await sb.destroy();
+  });
+
+  it("allows block-all at creation without Outbound (no Internet at all) but rejects filtering without it", async () => {
+    runtime.omitOutbound = true;
+    const binding = await makeBinding();
+    const client = createSandboxClient({
+      provider: cloudflare({ binding }),
+      telemetry: false,
+    });
+    const sb = await client.create({
+      name: "closed-box",
+      network: { mode: "block-all" },
+    });
+    expect(state.startCalls[0]!.options).toMatchObject({
+      enableInternet: false,
+    });
+    await sb.destroy();
+
+    await expect(
+      client.create({
+        name: "filtered-box",
+        network: { domains: ["pypi.org"], mode: "allow-list" },
+      })
+    ).rejects.toThrow(/Outbound/);
+  });
+});
+
+describe("review fixes: fork, snapshot refs, setup, signals (M4, M5, LOW)", () => {
+  it("fork() from a connect() handle inherits the persisted egress policy", async () => {
+    const binding = await makeBinding();
+    const provider = cloudflare({ binding });
+    const client = createSandboxClient({ provider, telemetry: false });
+    const parent = await client.create({
+      env: { KEEP: "yes" },
+      name: "fork-parent",
+      network: { mode: "block-all" },
+    });
+    await parent.files.write("/tmp/marker.txt", "parent");
+
+    const connected = await client.connect("fork-parent");
+    const [child] = await connected.fork();
+    expect(child).toBeTruthy();
+
+    const childStart = state.startCalls.at(-1)!;
+    expect(childStart.id).not.toBe("fork-parent");
+    expect(childStart.options).toMatchObject({
+      containerSnapshot: expect.any(Object),
+      enableInternet: false,
+      env: { KEEP: "yes" },
+    });
+    expect(await (await child!.files.read("/tmp/marker.txt")).text()).toBe(
+      "parent"
+    );
+    await child!.destroy();
+    await parent.destroy();
+  });
+
+  it("fork() also inherits an egress policy changed at runtime", async () => {
+    const binding = await makeBinding();
+    const client = createSandboxClient({
+      provider: cloudflare({ binding }),
+      telemetry: false,
+    });
+    const parent = await client.create({ name: "fork-runtime" });
+    await parent.network!.setEgressPolicy({
+      domains: ["pypi.org"],
+      mode: "allow-list",
+    });
+    const [child] = await parent.fork();
+    const childCfg = runtime
+      .storageFor((await child!.getInfo()).id)
+      .get("sbox:config") as { egress?: { allowedHosts?: string[] } };
+    expect(childCfg.egress?.allowedHosts).toEqual(["pypi.org"]);
+    await child!.destroy();
+    await parent.destroy();
+  });
+
+  it("validates snapshot refs (UUID id, sha256, dir under snapshotDir)", () => {
+    const good = {
+      dir: "/workspace/app",
+      format: "tar+zstd/1",
+      id: globalThis.crypto.randomUUID(),
+      sha256: "a".repeat(64),
+      size: 10,
+    };
+    const ref = (rec: unknown) =>
+      encodeV1SnapshotRef({ kind: "backup", record: rec as never });
+
+    expect(
+      decodeV1SnapshotRef(ref(good), { snapshotDir: "/workspace" })
+    ).toEqual({ kind: "backup", record: good });
+    expect(decodeV1SnapshotRef("cf1:ct:snap_1")).toEqual({
+      id: "snap_1",
+      kind: "container",
+    });
+
+    const bad: unknown[] = [
+      { ...good, id: "../../other" },
+      { ...good, id: "not-a-uuid" },
+      { ...good, sha256: "zz" },
+      { ...good, dir: "/etc" },
+      { ...good, dir: "/workspace/../etc" },
+      { ...good, dir: "/workspacefoo" },
+      { ...good, dir: "relative" },
+      { ...good, size: -1 },
+      "string",
+      null,
+      [],
+    ];
+    for (const rec of bad) {
+      expect(
+        () => decodeV1SnapshotRef(ref(rec), { snapshotDir: "/workspace" }),
+        JSON.stringify(rec)
+      ).toThrow(/invalid Cloudflare snapshot ref/);
+    }
+    expect(() => decodeV1SnapshotRef("cf1:bk:%%%")).toThrow(
+      /invalid Cloudflare snapshot ref/
+    );
+    expect(() => decodeV1SnapshotRef("cf1:ct:../x")).toThrow(
+      /invalid Cloudflare snapshot ref/
+    );
+  });
+
+  it("restores and deletes backups through the configured R2 binding, not a hard-coded one", async () => {
+    const binding = await makeBinding();
+    const client = createSandboxClient({
+      provider: cloudflare({
+        backupBucket: "MY_BUCKET",
+        binding,
+        snapshotDir: "/tmp/app",
+      }),
+      telemetry: false,
+    });
+    const sb = await client.create({ name: "bucket-box" });
+    await sb.files.write("/tmp/app/a.txt", "x");
+    const snap = await sb.snapshots.create();
+
+    // A forged ref pointing outside `snapshotDir` is refused client-side.
+    const forged = encodeV1SnapshotRef({
+      kind: "backup",
+      record: {
+        dir: "/etc",
+        format: "tar+zstd/1",
+        id: globalThis.crypto.randomUUID(),
+        sha256: "0".repeat(64),
+        size: 1,
+      },
+    });
+    await expect(
+      sb.snapshots.restore({ ...snap, id: forged })
+    ).rejects.toMatchObject({ code: "Validation" });
+
+    await sb.snapshots.restore(snap);
+    await sb.snapshots.delete(snap);
+    await sb.destroy();
+
+    // Without a configured bucket a backup ref cannot be restored (no guessed default).
+    const noBucket = createSandboxClient({
+      provider: cloudflare({ binding, snapshotDir: "/tmp/app" }),
+      telemetry: false,
+    });
+    const sb2 = await noBucket.create({ name: "no-bucket" });
+    await expect(sb2.snapshots.restore(snap)).rejects.toThrow(/bucket/i);
+    await sb2.destroy();
+  });
+
+  it("is single-flight: concurrent first calls share one setup", async () => {
+    const binding = await makeBinding();
+    // NB: don't `await` the stub; it is a method-proxy (a `then` lookup would hang).
+    const stub = binding.getByName("race-box") as unknown as {
+      startSandbox(c: unknown): Promise<unknown>;
+      stopSandbox(): Promise<void>;
+      mkdir(p: string, r: boolean): Promise<void>;
+      getSandboxState(): Promise<{ running: boolean }>;
+    };
+    await stub.startSandbox({
+      egress: toOutboundRules({ domains: ["pypi.org"], mode: "allow-list" }),
+      enableInternet: true,
+    });
+    await stub.stopSandbox();
+    state.intercepts.length = 0;
+    state.startCalls.length = 0;
+
+    // Three concurrent first-use calls on a stopped sandbox: one restart, one
+    // egress registration (http-all + https), and none returns before it's up.
+    await Promise.all([
+      stub.mkdir("/tmp/a", true),
+      stub.mkdir("/tmp/b", true),
+      stub.mkdir("/tmp/c", true),
+    ]);
+    expect(state.startCalls).toHaveLength(1);
+    expect(state.intercepts.map((i) => i.kind)).toEqual(["http-all", "https"]);
+    expect((await stub.getSandboxState()).running).toBe(true);
+  });
+
+  it("rejects unknown signals instead of sending SIGTERM", async () => {
+    const binding = await makeBinding();
+    const client = createSandboxClient({
+      provider: cloudflare({ binding }),
+      telemetry: false,
+    });
+    const sb = await client.create({ name: "sig-box" });
+    const proc = await sb.commands.spawn("sleep 30");
+    await expect(proc.kill("SIGKLL" as never)).rejects.toThrow(/signal/i);
+    await proc.kill("SIGKILL");
+    await sb.destroy();
+  });
+});
+
+describe("review fixes: 0.12 dispatch (H4)", () => {
+  it("cloudflare() switches to 0.12 capabilities/flags and warns once, naming cloudflareV0()", async () => {
+    warn.mockClear();
+    resetV0WarningForTesting();
+    const binding = await makeBinding();
+    const p = cloudflare({ binding });
+    expect(p.capabilities).toBe(CLOUDFLARE_CAPS);
+    expect(p.flags.previewModel).toBe("subdomain");
+
+    const calls: string[] = [];
+    const stub = {
+      async exec() {
+        return { exitCode: 0, stderr: "", stdout: "" };
+      },
+      async getState() {
+        return { status: "running" };
+      },
+      async restoreBackup() {},
+      async setSleepAfter() {},
+      async stop() {},
+    } as unknown as V0Sandbox;
+    __setLoadedForTesting({
+      mod: {
+        getSandbox: () => {
+          calls.push("getSandbox");
+          return stub;
+        },
+        async *parseSSEStream() {},
+      } as unknown as V0Module,
+      version: 0,
+    });
+
+    expect(p.capabilities).toEqual(CLOUDFLARE_V0_CAPS);
+    expect(p.capabilities.codeInterpreter).toBe("native");
+    expect(p.capabilities.filesWatch).toBe("native");
+    expect(p.flags.previewModel).toBe("tunnel");
+
+    const h = await p.create({ name: "legacy" }, ctx);
+    await p.connect("legacy", ctx);
+    await p.verify!(ctx);
+    expect(calls).toContain("getSandbox");
+    expect(h.runCode).toBeTypeOf("function");
+
+    const msgs = warn.mock.calls.map((c) => String(c[0]));
+    expect(msgs.filter((m) => m.includes("cloudflareV0()"))).toHaveLength(1);
+    expect(msgs[0]).toMatch(/0\.12/);
+
+    // And the sandbox built from it exposes the 0.12 surface.
+    const client = createSandboxClient({ provider: p, telemetry: false });
+    const sb = await client.connect("legacy");
+    expect(sb.capabilities.map.codeInterpreter).toBe("native");
+    expect(sb.capabilities.map.filesWatch).toBe("native");
+  });
+
+  it("cloudflare() keeps the 1.0 tables when 1.0 is detected", async () => {
+    const binding = await makeBinding();
+    __setLoadedForTesting({ version: 1 });
+    const p = cloudflare({ binding });
+    expect(p.capabilities).toBe(CLOUDFLARE_CAPS);
+    await p.create({ name: "modern" }, ctx);
+    expect(state.startCalls.map((c) => c.id)).toContain("modern");
   });
 });

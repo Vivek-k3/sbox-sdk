@@ -73,25 +73,32 @@ import {
   decodeV1SnapshotRef,
   DEFAULT_PREVIEW_PREFIX,
   DEFAULT_SNAPSHOT_DIR,
+  encodePreviewSubdomain,
   encodeV1SnapshotRef,
   evaluateOutboundRequest,
+  isPreviewToken,
   mapCloudflareError,
   mapCloudflareState,
+  parsePreviewSubdomain,
   pickContainerLabels,
+  PREVIEW_TOKEN_LENGTH,
   PROVIDER,
   toOutboundRules,
   wrapCFError,
 } from "./shared.js";
 import type {
+  BackupStorageConfig,
   ContainerInstance,
   ExecStreamEvent,
   SandboxStartConfig,
   SandboxStub1,
+  SnapshotRestorePayload,
   StoredOutboundRule,
 } from "./shared.js";
 import {
   applyEgressV0,
   CLOUDFLARE_V0_CAPS,
+  CLOUDFLARE_V0_FLAGS,
   createV0Driver,
   decodeBackupRef,
   encodeBackupRef,
@@ -152,12 +159,23 @@ export interface CloudflareOptions {
    * Worker origin (e.g. `new URL(request.url).origin`) used to build preview
    * URLs (`<origin>/__sbox/preview/<id>/<port>/`) routed through
    * `handlePreviewRequest()`.
+   *
+   * **Security:** path previews are served from your Worker's own origin, so
+   * whatever runs in the sandbox shares that origin with your Worker's pages:
+   * it can read cookies and `localStorage` scoped to the origin and call your
+   * Worker's endpoints as the signed-in user. Use this only for trusted code
+   * or a dedicated Worker, and prefer {@link CloudflareOptions.previewDomain}
+   * (a wildcard domain gives every preview its own origin).
    */
   previewOrigin?: string;
   /**
    * Custom wildcard preview domain (e.g. `"previews.example.com"`) used to
-   * build origin-isolated preview URLs (`https://<port>-<label>-<token>.<domain>/`)
-   * routed through `handlePreviewRequest()`. Takes precedence over `previewOrigin`.
+   * build origin-isolated preview URLs
+   * (`https://<port>-<label>[-<token>].<domain>/`, where `<label>` is a
+   * reversible base32 encoding of the sandbox id) routed through
+   * `handlePreviewRequest()`. Takes precedence over `previewOrigin` and is the
+   * recommended mode. The first host label is capped at 63 characters, so
+   * long sandbox names are rejected at `exposePort` (UUIDs always fit).
    */
   previewDomain?: string;
   /**
@@ -187,6 +205,9 @@ export interface CloudflareOptions {
 export const CLOUDFLARE_CAPS = {
   background: "native",
   codeInterpreter: "unsupported",
+  // HTTP/HTTPS hostname filtering through the `Outbound` entrypoint. Raw
+  // TCP/UDP is NOT filtered at runtime; only `enableInternet: false` at
+  // container start blocks it.
   egressControl: "native",
   exposePort: "native",
   filesUpload: "native",
@@ -250,9 +271,7 @@ const CLOUDFLARE_FLAGS: CapabilityFlags = {
   },
 };
 
-type LoadedCF =
-  | { version: 0; mod: V0Module }
-  | { version: 1; mod: typeof import("@cloudflare/sandbox") };
+type LoadedCF = { version: 0; mod: V0Module } | { version: 1 };
 
 let cachedLoad: LoadedCF | null = null;
 async function loadCF(): Promise<LoadedCF> {
@@ -263,11 +282,19 @@ async function loadCF(): Promise<LoadedCF> {
   cachedLoad =
     Object.hasOwn(mod, "getSandbox") && typeof mod.getSandbox === "function"
       ? { mod: mod as unknown as V0Module, version: 0 }
-      : {
-          mod: mod as unknown as typeof import("@cloudflare/sandbox"),
-          version: 1,
-        };
+      : { version: 1 };
   return cachedLoad;
+}
+
+/**
+ * Test seam: inject the detected `@cloudflare/sandbox` generation
+ * (`{ version: 0, mod }` for 0.12, `{ version: 1 }` for 1.0), or `null` to
+ * force re-detection. Not part of the public API.
+ *
+ * @internal
+ */
+export function __setLoadedForTesting(loaded: LoadedCF | null): void {
+  cachedLoad = loaded;
 }
 
 const enc = new TextEncoder();
@@ -544,10 +571,70 @@ async function openPtyV1(
   };
 }
 
+const PREVIEW_COOKIE = "sbox_preview_token";
+
+function notFound(): Response {
+  return new Response("Not found", { status: 404 });
+}
+
+function readCookie(header: string | null, name: string): string | undefined {
+  if (!header) {
+    return undefined;
+  }
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq !== -1 && part.slice(0, eq).trim() === name) {
+      return part.slice(eq + 1).trim();
+    }
+  }
+  return undefined;
+}
+
+/** Remove one cookie from a `Cookie` header, keeping the app's own cookies. */
+function stripCookie(headers: Headers, name: string): void {
+  const header = headers.get("Cookie");
+  if (!header) {
+    return;
+  }
+  const kept = header
+    .split(";")
+    .map((p) => p.trim())
+    .filter((p) => p !== "" && p.split("=")[0]?.trim() !== name);
+  if (kept.length > 0) {
+    headers.set("Cookie", kept.join("; "));
+  } else {
+    headers.delete("Cookie");
+  }
+}
+
+/**
+ * Forward to the sandbox's Durable Object, preserving method, body and
+ * headers. (`new Request(url, { ...request })` would drop all of them: a
+ * `Request`'s fields are prototype getters, not own enumerable properties.)
+ */
+function forwardToSandbox(
+  stub: SandboxStub1,
+  request: Request,
+  target: URL,
+  port: number,
+  headers: Headers
+): Promise<Response> {
+  headers.set("X-Sbox-Port", String(port));
+  return stub.fetch(
+    new Request(target.toString(), new Request(request, { headers }))
+  );
+}
+
 /**
  * Route incoming Worker preview requests (either `<origin>/__sbox/preview/<id>/<port>/...`
- * or `<port>-<label>-<token>.<previewDomain>/...`) to the matching Sandbox Durable Object.
+ * or `<port>-<label>[-<token>].<previewDomain>/...`) to the matching Sandbox Durable Object.
  * Returns `undefined` when the request does not match a preview route.
+ *
+ * Private path previews authenticate with the `?token=` query parameter on the
+ * first request; the response then sets an `HttpOnly` cookie scoped to that
+ * preview's path so sub-resources, fetches and WebSockets keep working. The
+ * token and that cookie are stripped before the request reaches the sandbox.
+ * The app's own `Authorization` header and cookies are never touched.
  */
 export async function handlePreviewRequest(
   request: Request,
@@ -559,77 +646,124 @@ export async function handlePreviewRequest(
     const domain = options.previewDomain.replace(/^\.+/, "").toLowerCase();
     const host = url.hostname.toLowerCase();
     if (host.endsWith(`.${domain}`)) {
-      const sub = host.slice(0, -(domain.length + 1));
-      const priv = /^(\d{1,5})-([a-z0-9-]+)-([a-f0-9]+)$/.exec(sub);
-      const pub = priv ? null : /^(\d{1,5})-([a-z0-9-]+)$/.exec(sub);
-      const match = priv ?? pub;
-      if (!match) {
-        return new Response("Not found", { status: 404 });
+      const parsed = parsePreviewSubdomain(host.slice(0, -(domain.length + 1)));
+      if (!parsed) {
+        return notFound();
       }
-      const port = Number(match[1]);
-      const id = match[2]!;
-      const token = priv ? priv[3] : undefined;
-      const stub = getDOStub(binding, id);
-      if (!(await stub.validatePortToken(port, token))) {
-        return new Response("Not found", { status: 404 });
+      const stub = getDOStub(binding, parsed.id);
+      if (!(await stub.validatePortToken(parsed.port, parsed.token))) {
+        return notFound();
       }
-      const headers = new Headers(request.headers);
-      headers.set("X-Sbox-Port", String(port));
-      return stub.fetch(new Request(request, { headers }));
+      // Forward the token-less hostname so the credential never reaches the app.
+      const target = new URL(request.url);
+      target.hostname = `${encodePreviewSubdomain(parsed.id, parsed.port)}.${domain}`;
+      return forwardToSandbox(
+        stub,
+        request,
+        target,
+        parsed.port,
+        new Headers(request.headers)
+      );
     }
   }
 
   const prefix = options.pathPrefix ?? DEFAULT_PREVIEW_PREFIX;
-  if (url.pathname.startsWith(prefix)) {
-    const rest = url.pathname.slice(prefix.length);
-    const slash1 = rest.indexOf("/");
-    if (slash1 === -1) {
-      return new Response("Not found", { status: 404 });
-    }
-    const id = decodeURIComponent(rest.slice(0, slash1));
-    const afterId = rest.slice(slash1 + 1);
-    const slash2 = afterId.indexOf("/");
-    const portStr = slash2 === -1 ? afterId : afterId.slice(0, slash2);
-    const targetPath = slash2 === -1 ? "/" : afterId.slice(slash2);
-    const port = Number(portStr);
-    if (!id || !Number.isInteger(port) || port < 1 || port > 65_535) {
-      return new Response("Not found", { status: 404 });
-    }
-    const token =
-      url.searchParams.get("token") ??
-      request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ??
-      undefined;
-    const stub = getDOStub(binding, id);
-    if (!(await stub.validatePortToken(port, token))) {
-      return new Response("Not found", { status: 404 });
-    }
-    const targetUrl = new URL(request.url);
-    targetUrl.pathname = targetPath;
-    targetUrl.searchParams.delete("token");
-    const headers = new Headers(request.headers);
-    headers.set("X-Sbox-Port", String(port));
-    return stub.fetch(
-      new Request(targetUrl.toString(), { ...request, headers })
-    );
+  if (!url.pathname.startsWith(prefix)) {
+    return undefined;
+  }
+  const rest = url.pathname.slice(prefix.length);
+  const slash1 = rest.indexOf("/");
+  if (slash1 === -1) {
+    return notFound();
+  }
+  const rawId = rest.slice(0, slash1);
+  let id: string;
+  try {
+    id = decodeURIComponent(rawId);
+  } catch {
+    return notFound(); // stray `%`
+  }
+  const afterId = rest.slice(slash1 + 1);
+  const slash2 = afterId.indexOf("/");
+  const portStr = slash2 === -1 ? afterId : afterId.slice(0, slash2);
+  const targetPath = slash2 === -1 ? "/" : afterId.slice(slash2);
+  const port = Number(portStr);
+  if (
+    !id ||
+    !/^\d{1,5}$/.test(portStr) ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65_535
+  ) {
+    return notFound();
   }
 
-  return undefined;
+  // Cheap, syntactic credential check before touching a Durable Object: only a
+  // well-formed token can possibly authenticate, so junk never wakes a DO for
+  // a private port. (A malformed `?token=` may be the app's own parameter on a
+  // public port, so it is ignored rather than rejected, and left in place.)
+  const queryToken = url.searchParams.get("token");
+  const queryCredential =
+    queryToken !== null && isPreviewToken(queryToken) ? queryToken : undefined;
+  const cookieToken = readCookie(request.headers.get("Cookie"), PREVIEW_COOKIE);
+  const cookieCredential =
+    cookieToken !== undefined && isPreviewToken(cookieToken)
+      ? cookieToken
+      : undefined;
+  const token = queryCredential ?? cookieCredential;
+
+  const stub = getDOStub(binding, id);
+  if (!(await stub.validatePortToken(port, token))) {
+    return notFound();
+  }
+
+  const targetUrl = new URL(request.url);
+  targetUrl.pathname = targetPath;
+  if (queryCredential !== undefined) {
+    targetUrl.searchParams.delete("token");
+  }
+  const headers = new Headers(request.headers);
+  stripCookie(headers, PREVIEW_COOKIE);
+
+  const res = await forwardToSandbox(stub, request, targetUrl, port, headers);
+
+  // Remember a query token for this preview only (path-scoped, not readable by
+  // page scripts) so sub-resources and sockets don't need `?token=` too.
+  const isUpgrade =
+    res.status === 101 ||
+    Boolean((res as Response & { webSocket?: unknown }).webSocket);
+  if (queryCredential !== undefined && !isUpgrade) {
+    const withCookie = new Response(res.body, res);
+    withCookie.headers.append(
+      "Set-Cookie",
+      `${PREVIEW_COOKIE}=${queryCredential}; Path=${prefix}${rawId}/${port}/; HttpOnly; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}`
+    );
+    return withCookie;
+  }
+  return res;
 }
 
 function createV1Driver(opts: CloudflareOptions) {
   const snapshotDir = opts.snapshotDir ?? DEFAULT_SNAPSHOT_DIR;
-  const backupStorage = opts.backupBucket
+  const backupStorage: BackupStorageConfig | undefined = opts.backupBucket
     ? {
         binding: opts.backupBucket,
         ...(opts.backupPrefix ? { prefix: opts.backupPrefix } : {}),
       }
     : undefined;
 
+  /** Decode + validate a snapshot ref against the configured `snapshotDir`, tagging backups with their R2 binding. */
+  const decodeRef = (ref: string): SnapshotRestorePayload => {
+    const decoded = decodeV1SnapshotRef(ref, { snapshotDir });
+    return decoded.kind === "backup" && backupStorage
+      ? { ...decoded, backupStorage }
+      : decoded;
+  };
+
   const makeHandle = (
     stub: SandboxStub1,
     id: string,
     metadata: Record<string, string> = {},
-    startConfig?: SandboxStartConfig,
     secretValues: ReadonlyMap<string, string> = new Map()
   ): DriverHandle<SandboxStub1> => {
     const runCommand = async (
@@ -688,14 +822,14 @@ function createV1Driver(opts: CloudflareOptions) {
       },
 
       async deleteSnapshot(ref: string): Promise<void> {
-        const decoded = decodeV1SnapshotRef(ref);
+        const decoded = decodeRef(ref);
         if (decoded.kind !== "backup") {
           throw new NotSupportedError(
             PROVIDER,
             "snapshots.delete (native Container snapshots expire automatically after 30 days)"
           );
         }
-        await stub.deleteSnapshot(decoded.record);
+        await stub.deleteSnapshot(decoded.record, decoded.backupStorage);
       },
 
       async destroy(): Promise<void> {
@@ -741,13 +875,15 @@ function createV1Driver(opts: CloudflareOptions) {
         eopts: { private?: boolean }
       ): Promise<Preview> {
         const isPrivate = Boolean(eopts.private);
+        // Validate up front (config present, host label fits DNS limits) so a
+        // bad id fails before the Durable Object records the exposure.
         buildV1Preview({
           id,
           isPrivate,
           port,
           previewDomain: opts.previewDomain,
           previewOrigin: opts.previewOrigin,
-          token: "probe",
+          token: "a".repeat(PREVIEW_TOKEN_LENGTH),
         });
         const rec = await stub.exposePort(port, isPrivate);
         return buildV1Preview({
@@ -761,25 +897,24 @@ function createV1Driver(opts: CloudflareOptions) {
       },
 
       async fork(count: number): Promise<DriverHandle<SandboxStub1>[]> {
-        const snap = await stub.createSnapshot({});
-        if (snap.kind !== "container") {
-          throw cfErr("Provider", "fork requires a Container snapshot");
-        }
+        // The Durable Object snapshots itself and returns the config *it*
+        // persisted (including runtime egress changes), so a handle from
+        // `connect()` forks with the parent's real policy, not a default.
+        const { snapshotId, config } = await stub.prepareFork();
         const created: DriverHandle<SandboxStub1>[] = [];
         try {
           for (let i = 0; i < count; i++) {
             const childId = globalThis.crypto.randomUUID();
             const childStub = getDOStub(opts.binding, childId);
             await childStub.startSandbox({
-              ...startConfig,
-              containerSnapshotId: snap.snapshot.id,
+              ...config,
+              containerSnapshotId: snapshotId,
             });
             created.push(
               makeHandle(
                 childStub,
                 childId,
-                metadata,
-                startConfig,
+                config.metadata ?? metadata,
                 secretValues
               )
             );
@@ -873,7 +1008,7 @@ function createV1Driver(opts: CloudflareOptions) {
       },
 
       restoreSnapshot(ref: string): Promise<void> {
-        return stub.restoreSnapshot(decodeV1SnapshotRef(ref));
+        return stub.restoreSnapshot(decodeRef(ref));
       },
 
       resume(): Promise<void> {
@@ -992,9 +1127,7 @@ function createV1Driver(opts: CloudflareOptions) {
       : undefined;
 
     const decodedSnap =
-      restore && spec.fromSnapshot
-        ? decodeV1SnapshotRef(spec.fromSnapshot)
-        : undefined;
+      restore && spec.fromSnapshot ? decodeRef(spec.fromSnapshot) : undefined;
 
     const startConfig: SandboxStartConfig = {
       ...(opts.image ? { image: opts.image } : {}),
@@ -1021,7 +1154,7 @@ function createV1Driver(opts: CloudflareOptions) {
     if (decodedSnap?.kind === "backup") {
       await stub.restoreSnapshot(decodedSnap);
     }
-    return makeHandle(stub, id, metadata, startConfig, secretValues);
+    return makeHandle(stub, id, metadata, secretValues);
   };
 
   return {
@@ -1042,8 +1175,17 @@ function createV1Driver(opts: CloudflareOptions) {
 }
 
 /**
- * Cloudflare Sandbox provider (`@cloudflare/sandbox` 1.0 primary, with automatic
- * fallback to 0.12 when `@cloudflare/sandbox@0.12` is installed).
+ * Cloudflare Sandbox provider for `@cloudflare/sandbox` 1.0.
+ *
+ * **0.12 compatibility (breaking vs. sbox-sdk <= 0.2.x):** if `@cloudflare/sandbox`
+ * 0.12 is installed, this factory detects it on first use, warns once, and
+ * switches its *runtime* `capabilities`/`flags` to the 0.12 set so
+ * `codeInterpreter`, contexts and `files.watch` keep working. Its TypeScript
+ * types still describe 1.0 (`raw` is a union, and those features are typed
+ * `unsupported`), so 0.12 users who need them type-safely should call
+ * {@link cloudflareV0}. `client.capabilities` is frozen when the client is
+ * created, before detection, and so reports the 1.0 table; `sandbox.capabilities`
+ * is accurate.
  */
 export const cloudflare = defineProvider<
   CloudflareCaps,
@@ -1055,14 +1197,18 @@ export const cloudflare = defineProvider<
   const dispatch = async () => {
     const loaded = await loadCF();
     if (loaded.version === 0) {
-      warnV0Deprecated();
+      warnV0Deprecated("cloudflare");
       return createV0Driver(opts, loaded.mod);
     }
     return v1;
   };
 
   return {
-    capabilities: CLOUDFLARE_CAPS,
+    get capabilities(): CloudflareCaps {
+      return cachedLoad?.version === 0
+        ? (CLOUDFLARE_V0_CAPS as unknown as CloudflareCaps)
+        : CLOUDFLARE_CAPS;
+    },
 
     async connect(id: string): Promise<DriverHandle<CloudflareRaw>> {
       const d = await dispatch();
@@ -1077,7 +1223,9 @@ export const cloudflare = defineProvider<
       return d.create(spec, ctx);
     },
 
-    flags: CLOUDFLARE_FLAGS,
+    get flags(): CapabilityFlags {
+      return cachedLoad?.version === 0 ? CLOUDFLARE_V0_FLAGS : CLOUDFLARE_FLAGS;
+    },
 
     async getOrCreate(
       spec: ResolvedSandboxSpec & { name: string },
@@ -1093,7 +1241,7 @@ export const cloudflare = defineProvider<
     async verify(): Promise<{ account?: string } | undefined> {
       const loaded = await loadCF();
       if (loaded.version === 0) {
-        warnV0Deprecated();
+        warnV0Deprecated("cloudflare");
       }
       assertValidBinding(opts.binding);
       return undefined;
@@ -1146,25 +1294,7 @@ export const cloudflareV0 = defineProvider<
       return createV0Driver(opts, mod).create(spec, ctx);
     },
 
-    flags: {
-      exitCodeNative: true,
-      idempotency: "exact",
-      limits: { idleTimeoutStepMs: 1000, maxAgeStepMs: 1000 },
-      perCommandEnvCwd: true,
-      preservesDiskOnStop: false,
-      preservesMemoryOnPause: false,
-      previewBrowserAuth: false,
-      previewModel: "tunnel",
-      specSupport: {
-        diskMB: "ignored",
-        gpu: "rejected",
-        idleTimeoutMs: "approximate",
-        maxAgeMs: "approximate",
-        memoryMB: "ignored",
-        shmMB: "ignored",
-        vcpus: "ignored",
-      },
-    },
+    flags: CLOUDFLARE_V0_FLAGS,
 
     async getOrCreate(
       spec: ResolvedSandboxSpec & { name: string },

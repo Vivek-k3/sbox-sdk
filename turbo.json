@@ -16,6 +16,9 @@
     "types": {
       "dependsOn": ["^types"]
     },
+    "sbox-cloudflare-worker-example#types": {
+      "dependsOn": ["^types", "sbox-sdk#build"]
+    },
     "test": {
       "dependsOn": ["^build"]
     },

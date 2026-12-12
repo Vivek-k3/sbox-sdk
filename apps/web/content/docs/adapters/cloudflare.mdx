@@ -11,11 +11,22 @@ List prices next to other providers: [sandbox pricing compared](/compare/sandbox
 <Callout type="info">
   **`@cloudflare/sandbox` 1.0 support.** `sbox-sdk/cloudflare` targets
   **`@cloudflare/sandbox` 1.0.x** and Cloudflare's native Durable Object
-  Container API (`this.ctx.container`). Existing **`@cloudflare/sandbox`
-  0.12.x** deployments continue to work automatically via runtime version
-  detection (or explicitly via `cloudflareV0()`, deprecated) until the next
-  minor release. See Cloudflare's [0.x → 1.0 migration
+  Container API (`this.ctx.container`). See Cloudflare's [0.x → 1.0 migration
   guide](https://developers.cloudflare.com/sandbox/sdk/migrate/api-map/).
+</Callout>
+
+<Callout type="warn">
+  **Breaking change for `@cloudflare/sandbox` 0.12.x users.** `cloudflare()` is
+  now typed for 1.0. If it finds 0.12 installed it still dispatches to the 0.12
+  driver, switches its **runtime** capabilities and flags to the 0.12 set (so
+  `codeInterpreter`, `contexts` and `files.watch` keep working), and warns once.
+  But its **TypeScript types describe 1.0**: those features are typed
+  `unsupported` (so they no longer compile), `raw` is a union, and
+  `client.capabilities` (frozen when the client is created, before detection)
+  reports the 1.0 table. If you are staying on 0.12, switch to
+  **`cloudflareV0()`** (deprecated; 0.12 gets fixes only until 2026-12-31) for
+  accurate types. 0.12 `previewOrigin`-style path previews do not exist; 0.12
+  keeps using tunnels. `cloudflareV0()` throws if 1.0 is installed.
 </Callout>
 
 ## Installation
@@ -25,6 +36,8 @@ List prices next to other providers: [sandbox pricing compared](/compare/sandbox
 ```package-install
 sbox-sdk @cloudflare/sandbox
 ```
+
+`sbox-sdk/cloudflare/worker` is type-checked against the Workers runtime types (`DurableObject`, `WorkerEntrypoint` from `cloudflare:workers`). Your Worker project needs them too: run `wrangler types`, or install `@cloudflare/workers-types` and list it in `tsconfig.json` `types`.
 
 ## Authentication
 
@@ -133,8 +146,17 @@ CMD ["sleep", "infinity"]
 In `@cloudflare/sandbox` 1.0, `tunnels` (`*.trycloudflare.com`) were removed in favor of Worker-routed previews over `container.getTcpPort(port)`:
 
 - **Direct Worker fetch (`ports.fetch`)**: works out of the box with no extra configuration via `container.getTcpPort(port).fetch()`.
-- **Path-based previews (`previewOrigin`)**: pass `previewOrigin: new URL(request.url).origin` to `cloudflare()` and wire `handlePreviewRequest(request, env.Sandbox)` in your Worker's `fetch()`. Public previews use `/__sbox/preview/<id>/<port>/`; private previews use `?token=<token>` (`auth.type === "query"`), compatible with `browserUrl(..., { protocol: "ws" })`.
-- **Origin-isolated custom domain (`previewDomain`)**: pass `previewDomain: "previews.example.com"` (with wildcard DNS + route `*.previews.example.com/*`) to `cloudflare()` and `handlePreviewRequest(request, env.Sandbox, { previewDomain })`. Each preview gets its own origin `https://<port>-<label>-<token>.<previewDomain>/` (`auth.type === "signed-url"`).
+- **Origin-isolated custom domain (`previewDomain`, recommended)**: pass `previewDomain: "previews.example.com"` (with wildcard DNS + route `*.previews.example.com/*`) to `cloudflare()` and `handlePreviewRequest(request, env.Sandbox, { previewDomain })`. Each preview gets its own origin: `https://<port>-<label>.<previewDomain>/` for public ports and `https://<port>-<label>-<token>.<previewDomain>/` for private ones (`auth.type === "signed-url"`). `<label>` is a reversible lowercase base32 encoding of the sandbox (Durable Object) name, so UUIDs and mixed-case names route to the right sandbox, and the format is unambiguous (the alphabet has no `-`). The first host label is limited to 63 characters, which is checked at `ports.expose()`: a UUID always fits, but a private preview limits other names to about 18 bytes (public: about 35). Longer names are rejected with a `Validation` error; use a shorter name, a UUID, or path previews. The token is not forwarded to your app.
+- **Path-based previews (`previewOrigin`)**: pass `previewOrigin: new URL(request.url).origin` to `cloudflare()` and wire `handlePreviewRequest(request, env.Sandbox)` in your Worker's `fetch()`. Public previews use `/__sbox/preview/<id>/<port>/`; private previews use `?token=<token>` (`auth.type === "query"`), compatible with `browserUrl(..., { protocol: "ws" })`. After the first valid `?token=`, the response sets a path-scoped, `HttpOnly` cookie so sub-resources, `fetch()` calls and WebSockets work without repeating it. The token and that cookie are removed before the request reaches your app; your app's own cookies and `Authorization` header are untouched (an `Authorization: Bearer` header does **not** authenticate a preview).
+
+<Callout type="warn">
+  **`previewOrigin` serves sandbox content from your Worker's own origin.** Code
+  running in the sandbox (or anything it serves, including pages an agent
+  writes) then shares an origin with your Worker's own pages: it can read
+  cookies and `localStorage` for that origin and call your Worker's endpoints
+  with the visitor's credentials. Use it only for trusted code or a dedicated
+  Worker, and prefer `previewDomain`.
+</Callout>
 
 The service inside the container must listen on `0.0.0.0:<port>`. WebSocket upgrades are bridged through the Durable Object (`WebSocketPair`) so open preview sockets keep the container alive.
 
@@ -148,14 +170,25 @@ By default (no R2 bucket required), `snapshots.create()` uses Cloudflare's nativ
 
 - `client.create({ fromSnapshot })` passes `containerSnapshot: { id }` directly to `container.start()`.
 - `snapshots.restore(ref)` destroys the running container and restarts it from the snapshot.
-- `sandbox.fork()` captures a container snapshot and starts new Durable Objects from it (`fork: "emulated"`, filesystem-only).
+- `sandbox.fork()` captures a container snapshot and starts new Durable Objects from it (`fork: "emulated"`, filesystem-only). The snapshot and start config (egress policy, env, labels, size, timeouts) come from the parent Durable Object's persisted state, so forking a handle from `connect()` or after a runtime `setEgressPolicy()` keeps the parent's policy.
 - Note that Cloudflare's Worker API has no delete method for container snapshots, so `snapshots.delete()` throws `NotSupportedError` unless R2 `DirectoryBackup` is used.
 
-If you pass `backupBucket: "BACKUP_BUCKET"` (with an R2 binding in `wrangler.jsonc`), `snapshots` instead use `@cloudflare/sandbox`'s **`DirectoryBackup`** (and `DirectoryBackupGateway`), backing up `snapshotDir` (default `/workspace`) to R2 with in-place `restore()` and `delete()`.
+If you pass `backupBucket: "BACKUP_BUCKET"` (with an R2 binding in `wrangler.jsonc`), `snapshots` instead use `@cloudflare/sandbox`'s **`DirectoryBackup`** (and `DirectoryBackupGateway`), backing up `snapshotDir` (default `/workspace`) to R2 with in-place `restore()` and `delete()`. The bucket binding and `backupPrefix` come from your options on every call (restoring a backup ref without `backupBucket` throws). Backup refs are validated before use: the `id` must be a UUID and `dir` must be inside `snapshotDir`, so a tampered ref cannot restore into an arbitrary path.
 
 ## Egress
 
-`network` and `sandbox.network.setEgressPolicy()` configure `enableInternet` and (when `Outbound` is exported from `sbox-sdk/cloudflare/worker`) register `container.interceptAllOutboundHttp()` and `container.interceptOutboundHttps("*", ...)` against the `Outbound` `WorkerEntrypoint`:
+`network` and `sandbox.network.setEgressPolicy()` configure `enableInternet` and register `container.interceptAllOutboundHttp()` and `container.interceptOutboundHttps("*", ...)` against the `Outbound` `WorkerEntrypoint` exported from `sbox-sdk/cloudflare/worker`:
+
+<Callout type="warn">
+  **`egressControl` is HTTP/HTTPS hostname filtering only.** Raw TCP and UDP
+  (for example a direct socket to an IP, or DNS) are **not** blocked at runtime
+  by allow/deny lists. Only `enableInternet: false`, which is chosen when a
+  container is *created* with `block-all` (or an empty allow-list), cuts off all
+  traffic. Do not rely on `setEgressPolicy()` on a running container as a hard
+  network boundary against code that opens raw sockets.
+</Callout>
+
+**Egress fails closed.** Without an exported `Outbound`, applying egress rules to a running container throws instead of silently doing nothing, and the rules are not recorded as active. The one exception is creating a sandbox with `block-all`: it starts with `enableInternet: false`, which needs no interceptor. `Outbound` does not follow redirects; it returns 3xx responses to the container, whose follow-up requests are re-checked against the rules.
 
 | sbox         | Cloudflare 1.0                                                    |
 | ------------ | ----------------------------------------------------------------- |
@@ -170,11 +203,13 @@ If you pass `backupBucket: "BACKUP_BUCKET"` (with an R2 binding in `wrangler.jso
 Live verification requires a deployed or local Wrangler Worker with Containers enabled, because `env.Sandbox` only exists in the Workers runtime (`pnpm --filter sbox-sdk test:live` skips Cloudflare in Node):
 
 1. Open `examples/cloudflare-worker` and run `npm install`.
-2. Deploy with `npm run deploy` (Docker must be running locally to build `./Dockerfile`).
-3. Run the live conformance suite inside the deployed Worker:
+2. Set the demo bearer token: `npx wrangler secret put DEMO_TOKEN` (the example is a demo; it refuses every request until this is set).
+3. Deploy with `npm run deploy` (Docker must be running locally to build `./Dockerfile`).
+4. Run the live conformance suite inside the deployed Worker:
 
 ```bash
-curl -X POST https://sbox-cloudflare-worker.<your-subdomain>.workers.dev/conformance
+curl -X POST -H "Authorization: Bearer $DEMO_TOKEN" \
+  https://sbox-cloudflare-worker.<your-subdomain>.workers.dev/conformance
 ```
 
 ## Options
@@ -186,33 +221,35 @@ curl -X POST https://sbox-cloudflare-worker.<your-subdomain>.workers.dev/conform
 
 ## Capabilities
 
-| Capability                           |    Level    | Notes                                                                        |
-| ------------------------------------ | :---------: | ---------------------------------------------------------------------------- |
-| `streaming` / `background`           |   native    | `container.exec()` `stdout` / `stderr` streams                               |
-| `stdin`                              |   native    | `container.exec(..., { stdin: "pipe" })` + `spawn()` `writeStdin()`          |
-| `killProcess`                        |   native    | `ExecProcess.kill(signal)`                                                   |
-| `filesUpload`                        |   native    | `@cloudflare/sandbox` `Files` streaming (`readFile` / `writeFile` etc.)      |
-| `pty`                                |   native    | `container.exec(..., { pty })` bridged over DO WebSocket                     |
-| `exposePort` / `privatePreview`      |   native    | Worker-routed `previewOrigin` / `previewDomain` via `getTcpPort()`           |
-| `proxiedFetch`                       |   native    | `container.getTcpPort(port).fetch()`                                         |
-| `egressControl`                      |   native    | `Outbound` `WorkerEntrypoint` (allow/deny host lists + header injection)     |
-| `snapshot`                           |   native    | `container.snapshotContainer()` (default) or `DirectoryBackup` (R2)          |
-| `fork`                               |  emulated   | Clones via `container.snapshotContainer()` -> `start({ containerSnapshot })` |
-| `stop`                               |   native    | `container.destroy()` (disk is discarded unless snapshotted)                 |
-| `setTimeout`                         |   native    | `container.setInactivityTimeout(ms)` (idle timeout, max 6 hours)             |
-| `filesWatch`                         | unsupported | Removed in `@cloudflare/sandbox` 1.0                                         |
-| `codeInterpreter` / `statefulKernel` | unsupported | Removed in `@cloudflare/sandbox` 1.0                                         |
-| `list`                               | unsupported | Durable Objects are not enumerable                                           |
-| `volumes`                            | unsupported | `S3Mount` mounts an existing bucket; no create/list/delete                   |
-| `pause` / `metrics` / `ssh`          | unsupported |                                                                              |
-| `region` / `templateBuild` / `gpu`   | unsupported | Images are declared in `wrangler.jsonc` (`containers.images`)                |
-| `secretsVault`                       | unsupported | Pass inline `secrets` (`mode: "env"` or `"egress"`)                          |
+| Capability                           |    Level    | Notes                                                                                                                                 |
+| ------------------------------------ | :---------: | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `streaming` / `background`           |   native    | `container.exec()` `stdout` / `stderr` streams                                                                                        |
+| `stdin`                              |   native    | `container.exec(..., { stdin: "pipe" })` + `spawn()` `writeStdin()`                                                                   |
+| `killProcess`                        |   native    | `ExecProcess.kill(signal)`                                                                                                            |
+| `filesUpload`                        |   native    | `@cloudflare/sandbox` `Files` streaming (`readFile` / `writeFile` etc.)                                                               |
+| `pty`                                |   native    | `container.exec(..., { pty })` bridged over DO WebSocket                                                                              |
+| `exposePort` / `privatePreview`      |   native    | Worker-routed `previewOrigin` / `previewDomain` via `getTcpPort()`                                                                    |
+| `proxiedFetch`                       |   native    | `container.getTcpPort(port).fetch()`                                                                                                  |
+| `egressControl`                      |   native    | `Outbound` `WorkerEntrypoint`: **HTTP/S hostname filtering only** (raw TCP/UDP not blocked at runtime); allow/deny + header injection |
+| `snapshot`                           |   native    | `container.snapshotContainer()` (default) or `DirectoryBackup` (R2)                                                                   |
+| `fork`                               |  emulated   | Clones via `container.snapshotContainer()` -> `start({ containerSnapshot })`                                                          |
+| `stop`                               |   native    | `container.destroy()` (disk is discarded unless snapshotted)                                                                          |
+| `setTimeout`                         |   native    | `container.setInactivityTimeout(ms)` (idle timeout, max 6 hours)                                                                      |
+| `filesWatch`                         | unsupported | Removed in `@cloudflare/sandbox` 1.0                                                                                                  |
+| `codeInterpreter` / `statefulKernel` | unsupported | Removed in `@cloudflare/sandbox` 1.0                                                                                                  |
+| `list`                               | unsupported | Durable Objects are not enumerable                                                                                                    |
+| `volumes`                            | unsupported | `S3Mount` mounts an existing bucket; no create/list/delete                                                                            |
+| `pause` / `metrics` / `ssh`          | unsupported |                                                                                                                                       |
+| `region` / `templateBuild` / `gpu`   | unsupported | Images are declared in `wrangler.jsonc` (`containers.images`)                                                                         |
+| `secretsVault`                       | unsupported | Pass inline `secrets` (`mode: "env"` or `"egress"`)                                                                                   |
 
 `perCommandEnvCwd` and `stdinNative` are `true`. `previewModel` is `subdomain` and `previewBrowserAuth` is `true`.
 
 ## Known limitations
 
 - **No `filesWatch`, `codeInterpreter`, or `statefulKernel` in 1.0.** `@cloudflare/sandbox` 1.0 removed the in-container server that provided these. Use `sandbox.commands.run()` for Python/Node execution, or use `cloudflareV0()` if you are still pinned to `0.12.14`.
+- **Egress filtering is HTTP/HTTPS only** at runtime (see [Egress](#egress)), and needs the `Outbound` export.
+- **Unknown signals are errors.** `kill("SIGKLL")` throws `Validation` rather than being sent as `SIGTERM`.
 - **No volumes.** `client.volumes` needs provider-level create, list and delete. To mount an existing S3/R2 bucket in 1.0, export `S3Gateway` from `sbox-sdk/cloudflare/worker` and construct `@cloudflare/sandbox` `S3Mount` directly inside a custom `Sandbox` subclass.
 - **Inactivity timeout maximum is 6 hours.** `setInactivityTimeout()` clamps values above `21_600_000` ms. `lifecycle.maxAgeMs` falls back to inactivity timeout when `idleTimeoutMs` is unset.
 - **Container labels limit.** Cloudflare `start({ labels })` accepts at most 10 labels (keys 1–16 bytes, values up to 64 bytes); full `metadata` is also retained in Durable Object storage for `getInfo()`.
