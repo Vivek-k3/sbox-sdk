@@ -130,7 +130,7 @@ describe("live-only ports.fetch and kill checks", () => {
     for (const n of [KILL_TERM, KILL_IMMEDIATE]) {
       const c = report.checks.find((x) => x.name === n);
       expect(c?.ok, n).toBe(false);
-      expect(c?.error).toMatch(/still pending 1500ms after kill/);
+      expect(c?.error).toMatch(/not done \d+ms after kill \(budget 1500ms\)/);
     }
     expect(report.passed).toBe(false);
   }, 30_000);

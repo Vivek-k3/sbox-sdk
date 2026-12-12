@@ -82,17 +82,21 @@ export const DETECT_SERVER_RUNTIME =
   "if command -v python3 >/dev/null 2>&1; then echo python3; elif command -v node >/dev/null 2>&1; then echo node; fi";
 
 /**
+ * The trailing `; :` stops dash and bash from exec-replacing the shell with
+ * `sleep` (which would drop the token from the cmdline and make the `/proc`
+ * scan pass vacuously).
+ *
  * Argv that starts a process ignoring TERM (the SIGKILL-fallback probe).
  * `token` becomes `$0` of the shell, so it shows up in `/proc/<pid>/cmdline`
  * and the process can be found again without trusting the SDK's own view.
  */
 export function termIgnoringArgv(token: string): string[] {
-  return ["sh", "-c", 'trap "" TERM; sleep 600', token];
+  return ["sh", "-c", 'trap "" TERM; sleep 600; :', token];
 }
 
 /** Same shape without the trap: for the immediate-kill-after-spawn probe. */
 export function plainSleepArgv(token: string): string[] {
-  return ["sh", "-c", "sleep 600", token];
+  return ["sh", "-c", "sleep 600; :", token];
 }
 
 /** Shell that prints 1 when `/proc` is readable, else 0. */

@@ -106,10 +106,15 @@ describe("conformance probe: kill argv and process counter", () => {
     expect(termIgnoringArgv("tok-1")).toEqual([
       "sh",
       "-c",
-      'trap "" TERM; sleep 600',
+      'trap "" TERM; sleep 600; :',
       "tok-1",
     ]);
-    expect(plainSleepArgv("tok-2")).toEqual(["sh", "-c", "sleep 600", "tok-2"]);
+    expect(plainSleepArgv("tok-2")).toEqual([
+      "sh",
+      "-c",
+      "sleep 600; :",
+      "tok-2",
+    ]);
   });
 
   it("rejects tokens that are unsafe to splice into a shell", () => {

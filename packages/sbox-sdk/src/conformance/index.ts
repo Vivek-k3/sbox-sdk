@@ -100,6 +100,34 @@ class SkipCheckError extends Error {
 const sleepMs = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Bound for each in-sandbox probe exec (it has no default timeout). */
+const PROBE_TIMEOUT_MS = 30_000;
+
+/** Bound for best-effort cleanup kills. */
+const CLEANUP_KILL_MS = 10_000;
+
+/** Reject if `p` does not settle within `ms`. */
+async function withDeadline<T>(
+  p: Promise<T>,
+  ms: number,
+  what: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${what} did not settle within ${ms}ms`)),
+          Math.max(0, ms)
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** True when `p.wait()` settled (resolved or rejected) within `ms`. */
 async function settledWithin(p: Process, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -132,25 +160,40 @@ async function expectGone(
   startedAt: number,
   budgetMs: number
 ): Promise<string> {
-  const settled = await settledWithin(p, budgetMs);
-  assert(settled, `wait() still pending ${budgetMs}ms after kill`);
-  const hasProc = (await s.commands.run(HAS_PROC)).stdout.trim() === "1";
-  if (!hasProc) {
-    return `wait() settled after ${Date.now() - startedAt}ms (no /proc to confirm the process is gone)`;
-  }
+  // One deadline, measured from `startedAt` (taken before kill() was called),
+  // covers kill(), wait() and the scan.
   const deadline = startedAt + budgetMs;
+  const elapsed = () => Date.now() - startedAt;
+  const settled = await settledWithin(p, deadline - Date.now());
+  assert(
+    settled,
+    `kill() + wait() not done ${elapsed()}ms after kill (budget ${budgetMs}ms)`
+  );
+  const hasProc =
+    (
+      await s.commands.run(HAS_PROC, { timeoutMs: PROBE_TIMEOUT_MS })
+    ).stdout.trim() === "1";
+  if (!hasProc) {
+    assert(
+      Date.now() <= deadline,
+      `wait() settled ${elapsed()}ms after kill (budget ${budgetMs}ms)`
+    );
+    return `wait() settled after ${elapsed()}ms (no /proc to confirm the process is gone)`;
+  }
   let left = -1;
   for (;;) {
     // A probe is an exec of its own and can take seconds on slow providers:
     // only a probe that STARTED inside the budget proves the process died in
     // time. One that starts after it and sees zero is still a failure.
     const probeStartedAt = Date.now();
-    const r = await s.commands.run(countProcessesCommand(token));
+    const r = await s.commands.run(countProcessesCommand(token), {
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
     left = Number.parseInt(r.stdout.trim(), 10);
     if (left === 0) {
       assert(
         probeStartedAt <= deadline,
-        `process only observed gone ${Date.now() - startedAt}ms after kill (budget ${budgetMs}ms)`
+        `process only observed gone ${elapsed()}ms after kill (budget ${budgetMs}ms)`
       );
       break;
     }
@@ -161,9 +204,9 @@ async function expectGone(
   }
   assert(
     left === 0,
-    `${left} process(es) still alive ${Date.now() - startedAt}ms after kill (budget ${budgetMs}ms)`
+    `${left} process(es) still alive ${elapsed()}ms after kill (budget ${budgetMs}ms)`
   );
-  return `gone ${Date.now() - startedAt}ms after kill`;
+  return `gone ${elapsed()}ms after kill`;
 }
 
 /** Driver methods each capability promises. */
@@ -579,11 +622,33 @@ export async function runConformance(
             !(await settledWithin(p, 0)),
             "probe process exited before kill() (the sandbox shell must support `trap`)"
           );
+          if (
+            (
+              await s.commands.run(HAS_PROC, { timeoutMs: PROBE_TIMEOUT_MS })
+            ).stdout.trim() === "1"
+          ) {
+            const alive = Number.parseInt(
+              (
+                await s.commands.run(countProcessesCommand(token), {
+                  timeoutMs: PROBE_TIMEOUT_MS,
+                })
+              ).stdout.trim(),
+              10
+            );
+            assert(
+              alive >= 1,
+              "probe token not visible in /proc before kill(): the scan would pass vacuously"
+            );
+          }
           const startedAt = Date.now();
-          await s.commands.kill(p.id);
+          await withDeadline(s.commands.kill(p.id), budget, "kill()");
           return await expectGone(s, p, token, startedAt, budget);
         } finally {
-          await s.commands.kill(p.id, "KILL").catch(() => undefined);
+          await withDeadline(
+            s.commands.kill(p.id, "KILL"),
+            CLEANUP_KILL_MS,
+            "cleanup kill()"
+          ).catch(() => undefined);
         }
       });
       await check(immediateName, async () => {
@@ -593,16 +658,20 @@ export async function runConformance(
           const startedAt = Date.now();
           // No wait between spawn() and kill(): the process may not even have
           // a pid yet on providers that tail output.
-          await s.commands.kill(p.id);
+          await withDeadline(s.commands.kill(p.id), budget, "kill()");
           const note = await expectGone(s, p, token, startedAt, budget);
-          const r = await p.wait().catch(() => undefined);
+          const r = await p.wait();
           assert(
-            r === undefined || r.exitCode !== 0,
-            `non-zero exit after kill (got ${r?.exitCode})`
+            r.exitCode !== 0,
+            `non-zero exit after kill (got ${r.exitCode})`
           );
           return note;
         } finally {
-          await s.commands.kill(p.id, "KILL").catch(() => undefined);
+          await withDeadline(
+            s.commands.kill(p.id, "KILL"),
+            CLEANUP_KILL_MS,
+            "cleanup kill()"
+          ).catch(() => undefined);
         }
       });
     } else {
@@ -778,9 +847,14 @@ export async function runConformance(
         let status = 0;
         while (Date.now() < deadline) {
           try {
-            const res = await ports.fetch(SERVER_PORT, "/echo?x=1");
+            const left = deadline - Date.now();
+            const res = await withDeadline(
+              ports.fetch(SERVER_PORT, "/echo?x=1"),
+              left,
+              "ports.fetch()"
+            );
             status = res.status;
-            body = await res.text();
+            body = await withDeadline(res.text(), left, "response body");
             if (status === 200 && body === want) {
               break;
             }
@@ -807,7 +881,10 @@ export async function runConformance(
           try {
             res = await ports.fetch(SERVER_PORT, OFF_ORIGIN_PATH);
           } catch (error) {
-            if (error instanceof SandboxError) {
+            // Only a typed validation refusal counts. Any other SandboxError
+            // (e.g. a "Provider" error wrapping a failed fetch to the
+            // destination) means the redirect was followed.
+            if (error instanceof SandboxError && error.code === "Validation") {
               return `refused with SandboxError(${error.code})`;
             }
             throw new Error(
@@ -836,7 +913,11 @@ export async function runConformance(
         );
       }
       if (server) {
-        await s.commands.kill(server.id, "KILL").catch(() => undefined);
+        await withDeadline(
+          s.commands.kill(server.id, "KILL"),
+          CLEANUP_KILL_MS,
+          "server cleanup kill()"
+        ).catch(() => undefined);
       }
     }
   }
