@@ -14,6 +14,8 @@
  * decodes downloads as UTF-8, so binary files would not round-trip.
  */
 
+import { SandboxError } from "../adapter/index.js";
+
 /** `POST /v1/runs` body. */
 export interface IsorunCreateRun {
   image?: string;
@@ -145,6 +147,92 @@ export interface IsorunClientOptions {
 }
 
 const enc = encodeURIComponent;
+
+function badProxy(message: string): SandboxError {
+  return new SandboxError("Validation", message, {
+    provider: "isorun",
+    retryable: false,
+  });
+}
+
+/** Any C0 control character or DEL (code points 0-31 and 127). */
+function hasControlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.codePointAt(i) ?? 0;
+    if (c < 32 || c === 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A sandbox id as exactly one path segment: never empty, `.` or `..`. */
+function idSegment(id: string): string {
+  if (typeof id !== "string" || id === "" || id === "." || id === "..") {
+    throw badProxy(`invalid sandbox id: ${JSON.stringify(id)}`);
+  }
+  return enc(id);
+}
+
+/** A TCP port: an integer from 1 to 65535. */
+function portSegment(port: number): string {
+  if (!(Number.isInteger(port) && port >= 1 && port <= 65_535)) {
+    throw badProxy(`invalid port: ${JSON.stringify(port)}`);
+  }
+  return String(port);
+}
+
+/**
+ * The path part of a proxied request, checked so it can only address the
+ * selected port: the proxy request carries the account's API key, so a path
+ * that resolved to another runner route (another sandbox's DELETE, say) would
+ * send the key there. Rejected: absolute and protocol-relative URLs,
+ * backslashes, fragments, control characters (the URL parser drops tabs and
+ * newlines, which could join `.` and `.` into `..`), malformed
+ * percent-encoding, and any segment that is or decodes to `.`, `..` or
+ * contains a slash. A query string is passed through unchanged.
+ */
+function proxyPath(path: string): string {
+  if (typeof path !== "string") {
+    throw badProxy("proxy path must be a string");
+  }
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(path) ||
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    path.includes("#") ||
+    hasControlChar(path)
+  ) {
+    throw badProxy(
+      `proxy path must be a path on the port: ${JSON.stringify(path)}`
+    );
+  }
+  const q = path.indexOf("?");
+  const pathname = q === -1 ? path : path.slice(0, q);
+  const query = q === -1 ? "" : path.slice(q);
+  const rel = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  for (const segment of rel.split("/").slice(1)) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      throw badProxy(
+        `malformed percent-encoding in proxy path: ${JSON.stringify(path)}`
+      );
+    }
+    if (
+      decoded === "." ||
+      decoded === ".." ||
+      decoded.includes("/") ||
+      decoded.includes("\\")
+    ) {
+      throw badProxy(
+        `proxy path must stay inside the port: ${JSON.stringify(path)}`
+      );
+    }
+  }
+  return `${rel}${query}`;
+}
 
 export class IsorunClient {
   readonly apiUrl: string;
@@ -326,9 +414,24 @@ export class IsorunClient {
 
   // ---- ports ----------------------------------------------------------------
 
-  /** `<apiUrl>/v1/runs/<id>/proxy/<port><path>`; needs the bearer header. */
+  /**
+   * `<apiUrl>/v1/runs/<id>/proxy/<port><path>`; needs the bearer header, so
+   * the result is checked to stay on the runner, under this sandbox's port,
+   * before anyone sends the key to it. Throws `Validation` otherwise.
+   */
   proxyUrl(id: string, port: number, path = "/"): string {
-    const suffix = path.startsWith("/") ? path : `/${path}`;
-    return `${this.apiUrl}/v1/runs/${enc(id)}/proxy/${port}${suffix}`;
+    const prefix = `/v1/runs/${idSegment(id)}/proxy/${portSegment(port)}`;
+    const base = new URL(this.apiUrl);
+    const url = new URL(`${this.apiUrl}${prefix}${proxyPath(path)}`);
+    const root = new URL(`${this.apiUrl}${prefix}/`).pathname;
+    if (
+      url.origin !== base.origin ||
+      !(url.pathname === root.slice(0, -1) || url.pathname.startsWith(root))
+    ) {
+      throw badProxy(
+        `proxy URL escapes the sandbox port: ${JSON.stringify(path)}`
+      );
+    }
+    return url.href;
   }
 }

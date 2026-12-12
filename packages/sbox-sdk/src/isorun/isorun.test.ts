@@ -25,6 +25,7 @@ import { runConformance } from "../conformance/index.js";
 import { createSandboxClient } from "../index.js";
 import { memory } from "../memory/index.js";
 import type { MemoryRaw } from "../memory/index.js";
+import { IsorunClient } from "./client.js";
 import {
   apiUrlFromKey,
   assertPinnedImage,
@@ -798,6 +799,84 @@ describe("isorun adapter (offline)", () => {
     expect(call.path).toBe(`/v1/runs/${sb.id}/proxy/8000/health`);
     expect(call.query.get("q")).toBe("1");
     expect(call.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+  });
+
+  it("keeps proxied requests inside the sandbox's port, so the API key never reaches another route", async () => {
+    const fake = new FakeIsorun();
+    const client = clientFor(fake);
+    const a = await client.create();
+    const b = await client.create();
+    const crafted: [string, string][] = [
+      ["dot-dot", "/../../exec"],
+      ["dot-dot without a leading slash", "../../exec"],
+      ["encoded dot-dot-slash", "/%2e%2e%2f%2e%2e%2fexec"],
+      ["encoded slash", `/x%2F..%2F..%2F..%2F${b.id}`],
+      ["mixed-case encoded dot", "/%2E%2e/%2e%2E/exec"],
+      ["another sandbox's delete route", `/../../../${b.id}`],
+      ["absolute URL", "https://evil.example/steal"],
+      ["protocol-relative URL", "//evil.example/steal"],
+      ["backslash", "/..\\..\\exec"],
+      ["tab hidden inside dot-dot", "/.\t./.\t./exec"],
+      ["fragment", "/ok#/../../exec"],
+      ["malformed percent-encoding", "/%E0%A4%A"],
+    ];
+    for (const [name, path] of crafted) {
+      const before = fake.requests.length;
+      expect(
+        await codeOf(a.ports!.fetch(8000, path, { method: "DELETE" })),
+        name
+      ).toBe("Validation");
+      // Nothing was sent, so nothing carried the key anywhere.
+      expect(fake.requests.length, name).toBe(before);
+    }
+    // b was never deleted through a's proxy.
+    expect(fake.runs.get(b.id)?.run.status).toBe("running");
+
+    for (const port of [0, -1, 65_536, 8000.5, Number.NaN]) {
+      const before = fake.requests.length;
+      expect(await codeOf(a.ports!.fetch(port, "/")), String(port)).toBe(
+        "Validation"
+      );
+      expect(await codeOf(a.ports!.expose(port)), String(port)).toBe(
+        "Validation"
+      );
+      expect(fake.requests.length, String(port)).toBe(before);
+    }
+
+    // A normal path (with encoded characters and a query) still works.
+    const res = await a.ports!.fetch(8000, "/api/v1/items%20list?page=2");
+    expect(res.ok).toBe(true);
+    const call = fake.requests.at(-1)!;
+    expect(call.path).toBe(`/v1/runs/${a.id}/proxy/8000/api/v1/items%20list`);
+    expect(call.query.get("page")).toBe("2");
+    expect(call.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+  });
+
+  it("refuses a proxy URL for a crafted port or sandbox id at the client level", () => {
+    const c = new IsorunClient({
+      apiKey: KEY,
+      apiUrl: API,
+      fetch: () => Promise.reject(new Error("must not be called")),
+    });
+    const bad = (fn: () => unknown) => {
+      try {
+        fn();
+        return "no error";
+      } catch (e) {
+        return e instanceof SandboxError ? e.code : String(e);
+      }
+    };
+    expect(
+      bad(() => c.proxyUrl("run_1", "8000/../../exec" as unknown as number))
+    ).toBe("Validation");
+    expect(bad(() => c.proxyUrl("..", 8000))).toBe("Validation");
+    expect(bad(() => c.proxyUrl(".", 8000))).toBe("Validation");
+    expect(bad(() => c.proxyUrl("", 8000))).toBe("Validation");
+    // An id with a slash stays one encoded segment under /v1/runs.
+    expect(c.proxyUrl("a/../../b", 8000, "/")).toBe(
+      `${API}/v1/runs/a%2F..%2F..%2Fb/proxy/8000/`
+    );
+    expect(c.proxyUrl("run_1", 443)).toBe(`${API}/v1/runs/run_1/proxy/443/`);
   });
 
   it("reports a destroyed sandbox as gone and destroys twice quietly", async () => {
