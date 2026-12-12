@@ -26,6 +26,7 @@ import { E2bIcon } from "./e2b";
 import { FlyIcon } from "./fly";
 import { FreestyleIcon } from "./freestyle";
 import { InstaboxIcon } from "./instabox";
+import { IsorunIcon } from "./isorun";
 import { LuxorIcon } from "./luxor";
 import { MaritimeIcon } from "./maritime";
 import { MemoryIcon } from "./memory";
@@ -61,6 +62,7 @@ export {
   FlyIcon,
   MaritimeIcon,
   InstaboxIcon,
+  IsorunIcon,
   MemoryIcon,
   LuxorIcon,
   ModalIcon,
@@ -101,6 +103,7 @@ export const PROVIDER_ICONS: Record<string, ProviderIcon> = {
   fly: FlyIcon,
   freestyle: FreestyleIcon,
   instabox: InstaboxIcon,
+  isorun: IsorunIcon,
   luxor: LuxorIcon,
   maritime: MaritimeIcon,
   memory: MemoryIcon,

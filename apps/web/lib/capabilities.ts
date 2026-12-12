@@ -331,6 +331,11 @@ const META: [id: string, name: string, note: string][] = [
     "MicroVMs from warm pools: pause with memory, fork, snapshots, volumes, live egress rules.",
   ],
   [
+    "isorun",
+    "Isorun",
+    "MicroVMs from any OCI image: hibernate with memory, fork, snapshots, egress rules at create.",
+  ],
+  [
     "agent37",
     "Agent37",
     "Always-on sandboxes that sleep when idle; signed previews, fork, Dockerfile builds.",
