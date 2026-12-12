@@ -121,7 +121,7 @@ Flags: `perCommandEnvCwd: true` (`workdir`/`env` passed natively), `exitCodeNati
 
 ## Known limitations
 
-- `kill()` needs `/proc`, `grep` and `cut` in the image (any normal Linux image). A kill right after `spawn()` waits up to 3 s for the command to record its pid. The core's timeout backstop still applies.
+- `kill()` needs `/proc`, `grep`, `cut` and `sed` in the image (any normal Linux image). It signals the command's process group (via `setsid` when the image has it) and any other descendants. A kill right after `spawn()` waits up to 3 s for the command to record its pid. With a signal other than `SIGKILL`, `wait()` reports the command's real exit, so a command that traps `SIGTERM` keeps running until it exits or gets `SIGKILL`. The core's timeout backstop still applies.
 - `resources.diskMB` and `shmMB` have no Modal equivalent and are ignored.
 - Memory snapshots (`mode: "memory"`) need Modal's experimental snapshot flag at create time and aren't offered.
 - `rename` uses the core's `mv` polyfill (the Modal filesystem API has no move).
