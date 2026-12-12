@@ -28,7 +28,7 @@ import type {
   SandboxProvider,
   SnapshotRef,
 } from "../internal/types.js";
-import type { RouterCaps } from "../router/index.js";
+import type { RoutePlan, RouterCaps } from "../router/index.js";
 import {
   CUSTOMER_HEADER,
   IDEMPOTENCY_HEADER,
@@ -79,7 +79,24 @@ export interface CloudProvider<
 > extends SandboxProvider<RouterCaps<Req>, undefined> {
   /** Route names the gateway reported for this account. */
   readonly routes?: readonly string[];
+  /**
+   * Dry run: ask the gateway which routes a create with `spec` would try, in
+   * order, and why. Creates nothing. Throws `NotSupported` on gateways that
+   * predate `/v1/plan`.
+   *
+   * Optional on the interface so existing hand-written `CloudProvider`
+   * implementations still type-check; `cloud()` always returns a
+   * {@link PlanningCloudProvider}, where it is present.
+   */
+  plan?(
+    spec?: ResolvedSandboxSpec,
+    opts?: { signal?: AbortSignal }
+  ): Promise<RoutePlan>;
 }
+
+/** What `cloud()` returns: a {@link CloudProvider} whose `plan()` exists. */
+export type PlanningCloudProvider<Req extends CapabilityName = never> =
+  CloudProvider<Req> & Required<Pick<CloudProvider<Req>, "plan">>;
 
 const NAME = "cloud";
 
@@ -110,7 +127,7 @@ function execBody(cmd: string, opts: ExecOptions): ExecRequest {
 
 export async function cloud<const Req extends CapabilityName = never>(
   opts: CloudOptions<Req> = {}
-): Promise<CloudProvider<Req>> {
+): Promise<PlanningCloudProvider<Req>> {
   const apiKey = opts.apiKey ?? env("SBOX_API_KEY");
   const baseUrl = (
     opts.baseUrl ??
@@ -442,7 +459,7 @@ export async function cloud<const Req extends CapabilityName = never>(
     return handle as unknown as DriverHandle<undefined>;
   };
 
-  const provider: CloudProvider<Req> = {
+  const provider: PlanningCloudProvider<Req> = {
     capabilities: caps as RouterCaps<Req>,
     // ExecRequest carries no stdin, so the core must always pipe it in.
     flags: { ...session.flags, stdinNative: false },
@@ -459,6 +476,25 @@ export async function cloud<const Req extends CapabilityName = never>(
       });
       const { info, methods } = await getJson<SandboxEnvelope>(res);
       return buildHandle(asInfo(info), methods);
+    },
+
+    async plan(spec: ResolvedSandboxSpec = {}, o = {}) {
+      // The session says whether the gateway serves /v1/plan. Deciding from it
+      // (not from a 404's message, which `redact` may rewrite) keeps a real
+      // NotFound distinct from a gateway that predates the endpoint.
+      if (session.plan !== true) {
+        throw new SandboxError(
+          "NotSupported",
+          "this gateway does not support plan()",
+          { provider: NAME }
+        );
+      }
+      const { signal: _signal, ...wireSpec } = spec;
+      const res = await request("POST", "/plan", {
+        json: { spec: wireSpec },
+        signal: o.signal,
+      });
+      return await getJson<RoutePlan>(res);
     },
 
     async connect(id: string, ctx: CallContext) {

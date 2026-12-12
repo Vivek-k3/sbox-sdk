@@ -201,7 +201,8 @@ policy/timeout changes and secrets-vault lookups are unsupported.
 ## Routing and Sandbox Cloud
 
 - **`router()`** (`sbox-sdk/router`) is itself a provider: it picks among several
-  candidate providers on `create()` by capability, cost or your own strategy. See
+  candidate providers on `create()` by capability, cost or your own strategy.
+  `await r.plan(spec)` is a dry run that shows the order it would try and why. See
   the [source and options](https://github.com/Vivek-k3/sbox-sdk/blob/main/packages/sbox-sdk/src/router/index.ts).
 - **`cloud()`** (`sbox-sdk/cloud`) is a client for an sbox gateway: one API key,
   provider keys and routing held server-side. The hosted gateway is not generally
