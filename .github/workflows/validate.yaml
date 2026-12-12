@@ -247,7 +247,7 @@ jobs:
           npm install --no-audit --no-fund tsx "$TARBALL"
           npx sbox --help
           npx sbox caps docker
-          cat > smoke.ts <<'TS'
+          cat > smoke.mts <<'TS'
           import { createSandboxClient } from "sbox-sdk";
           import { memory } from "sbox-sdk/memory";
 
@@ -256,4 +256,4 @@ jobs:
           if (res.exitCode !== 0) throw new Error(`exec failed: ${res.exitCode}`);
           console.log("memory provider ok:", res.stdout.trim());
           TS
-          npx tsx smoke.ts
+          npx tsx smoke.mts
