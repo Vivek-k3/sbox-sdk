@@ -16,7 +16,10 @@ import type { BLAXEL_CAPS } from "./blaxel/index.js";
 import type { BOAT_CAPS } from "./boat/index.js";
 import type { BOXD_CAPS } from "./boxd/index.js";
 import type { BUDDY_CAPS } from "./buddy/index.js";
-import type { CLOUDFLARE_CAPS } from "./cloudflare/index.js";
+import type {
+  CLOUDFLARE_CAPS,
+  CLOUDFLARE_V0_CAPS,
+} from "./cloudflare/index.js";
 import type { DAYTONA_CAPS } from "./daytona/index.js";
 import type { DOCKER_CAPS } from "./docker/index.js";
 import type { E2B_CAPS } from "./e2b/index.js";
@@ -169,10 +172,18 @@ export function _providerTypeChecks(): void {
     Client<typeof VERCEL_CAPS>["templates"]
   >().toEqualTypeOf<undefined>();
 
-  expectTypeOf<SB<typeof CLOUDFLARE_CAPS>["code"]>().toEqualTypeOf<CodeAPI>();
+  expectTypeOf<SB<typeof CLOUDFLARE_CAPS>["code"]>().toEqualTypeOf<undefined>();
   expectTypeOf<
     SB<typeof CLOUDFLARE_CAPS>["network"]
   >().toEqualTypeOf<NetworkAPI>();
+  expectTypeOf<SB<typeof CLOUDFLARE_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<SB<typeof CLOUDFLARE_CAPS>["pty"]>().toEqualTypeOf<PtyAPI>();
+  expectTypeOf<
+    SB<typeof CLOUDFLARE_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<
+    SB<typeof CLOUDFLARE_V0_CAPS>["code"]
+  >().toEqualTypeOf<CodeAPI>();
 
   expectTypeOf<
     SB<typeof BLAXEL_CAPS>["snapshots"]

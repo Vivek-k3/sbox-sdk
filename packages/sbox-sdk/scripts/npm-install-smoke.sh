@@ -49,7 +49,7 @@ scenario cloudflare '
   const { readFileSync } = await import("node:fs");
   const pkg = "node_modules/@cloudflare/sandbox/package.json";
   const { version } = JSON.parse(readFileSync(pkg, "utf8"));
-  if (!version.startsWith("0.12.")) throw new Error(`expected @cloudflare/sandbox 0.12.x, got ${version}`);
+  if (!version.startsWith("1.")) throw new Error(`expected @cloudflare/sandbox 1.x, got ${version}`);
 ' @cloudflare/sandbox
 
 rm -rf "$WORK"

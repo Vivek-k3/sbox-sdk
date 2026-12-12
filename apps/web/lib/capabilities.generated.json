@@ -1782,18 +1782,18 @@
   "cloudflare": {
     "caps": {
       "background": "native",
-      "codeInterpreter": "native",
+      "codeInterpreter": "unsupported",
       "egressControl": "native",
       "exposePort": "native",
       "filesUpload": "native",
-      "filesWatch": "native",
-      "fork": "unsupported",
+      "filesWatch": "unsupported",
+      "fork": "emulated",
       "gpu": "unsupported",
       "killProcess": "native",
       "list": "unsupported",
       "metrics": "unsupported",
       "pause": "unsupported",
-      "privatePreview": "unsupported",
+      "privatePreview": "native",
       "proxiedFetch": "native",
       "pty": "native",
       "region": "unsupported",
@@ -1801,31 +1801,54 @@
       "setTimeout": "native",
       "snapshot": "native",
       "ssh": "unsupported",
-      "statefulKernel": "native",
-      "stdin": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "native",
       "stop": "native",
       "streaming": "native",
       "templateBuild": "unsupported",
       "volumes": "unsupported"
     },
-    "deprecated": true,
+    "deprecated": false,
     "flags": {
       "idempotency": "exact",
       "limits": {
-        "idleTimeoutStepMs": 1000,
-        "maxAgeStepMs": 1000
+        "idleTimeoutStepMs": 1,
+        "maxLabelKeyLength": 16,
+        "maxLabelValueLength": 64,
+        "maxLabels": 10
       },
-      "previewBrowserAuth": false,
-      "previewModel": "tunnel",
-      "sizes": null,
+      "previewBrowserAuth": true,
+      "previewModel": "subdomain",
+      "sizes": {
+        "large": {
+          "diskMB": 16000,
+          "memoryMB": 8192,
+          "vcpus": 2
+        },
+        "medium": {
+          "diskMB": 8000,
+          "memoryMB": 4096,
+          "vcpus": 0.5
+        },
+        "small": {
+          "diskMB": 4000,
+          "memoryMB": 1024,
+          "vcpus": 0.25
+        },
+        "xlarge": {
+          "diskMB": 20000,
+          "memoryMB": 12288,
+          "vcpus": 4
+        }
+      },
       "specSupport": {
-        "diskMB": "ignored",
+        "diskMB": "exact",
         "gpu": "rejected",
-        "idleTimeoutMs": "approximate",
+        "idleTimeoutMs": "exact",
         "maxAgeMs": "approximate",
-        "memoryMB": "ignored",
+        "memoryMB": "exact",
         "shmMB": "ignored",
-        "vcpus": "ignored"
+        "vcpus": "exact"
       },
       "templateSources": []
     },

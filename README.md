@@ -42,9 +42,10 @@ npm install @e2b/code-interpreter
 > (`@openai/agents >=0.12` vs. `@cloudflare/sandbox@0.12`'s own
 > `@openai/agents ^0.3.3`). Upgrade to 0.2.6 or later with `npm install sbox-sdk@latest`, or
 > stay on the old version with `npm install sbox-sdk@0.2.5 --legacy-peer-deps`.
-> pnpm and yarn are not affected. If you use the Cloudflare adapter, install
-> `@cloudflare/sandbox@0.12` (1.x is not supported yet); a bare
-> `npm install @cloudflare/sandbox` next to sbox-sdk picks 0.12 for you.
+> pnpm and yarn are not affected. `sbox-sdk` now targets `@cloudflare/sandbox`
+> 1.0. On `@cloudflare/sandbox@0.12`, `cloudflare()` still detects it and works at
+> runtime, but its types describe 1.0: use `cloudflareV0()` for the 0.12 types
+> (`codeInterpreter`, contexts, `files.watch`). See the Cloudflare docs for details.
 
 ## Quickstart
 
@@ -160,7 +161,7 @@ are typed `undefined` (a compile error to call), and unsupported features throw
 | Fly Machines       | `sbox-sdk/fly`                | _none (REST)_                             | ❌                           | n/a                           |
 | AWS Lambda         | `sbox-sdk/aws-lambda`         | `@aws-sdk/client-lambda-microvms`         | ✅                           | ❌                            |
 | Morph ⚠️           | `sbox-sdk/morph`              | `morphcloud`                              | ✅                           | ❌                            |
-| Cloudflare ⛔      | `sbox-sdk/cloudflare`         | `@cloudflare/sandbox` ~0.12               | ❌                           | n/a                           |
+| Cloudflare         | `sbox-sdk/cloudflare`         | `@cloudflare/sandbox` ^1.0 (~0.12 compat) | ❌                           | ✅ (query / signed URL)       |
 | CodeSandbox ⛔     | `sbox-sdk/codesandbox`        | `@codesandbox/sdk`                        | ❌                           | ❌                            |
 | Runloop ⛔         | `sbox-sdk/runloop`            | `@runloop/api-client`                     | ❌                           | n/a                           |
 

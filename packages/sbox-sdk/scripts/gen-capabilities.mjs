@@ -60,7 +60,7 @@ export const ADAPTERS = [
   "codesandbox",
   "runloop",
 ];
-const DEPRECATED = new Set(["cloudflare", "codesandbox", "runloop"]);
+const DEPRECATED = new Set(["codesandbox", "runloop"]);
 /** Factory export for adapter ids that aren't valid identifiers. */
 const FACTORY_NAMES = {
   "aws-lambda": "awsLambda",

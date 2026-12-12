@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sbox-cloudflare-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  "containers": [
+    {
+      "class_name": "Sandbox",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "sandbox": {
+          "dockerfile": "./Dockerfile",
+        },
+      },
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "class_name": "Sandbox",
+        "name": "Sandbox",
+      },
+    ],
+  },
+  "exports": {
+    "Sandbox": {
+      "type": "durable-object",
+      "storage": "sqlite",
+    },
+  },
+  // Optional: uncomment to store snapshots in R2 via DirectoryBackup instead of Container snapshots.
+  // "r2_buckets": [
+  //   {
+  //     "binding": "BACKUP_BUCKET",
+  //     "bucket_name": "sbox-cloudflare-backups"
+  //   }
+  // ]
+}

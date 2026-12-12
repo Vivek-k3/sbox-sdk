@@ -54,7 +54,7 @@ providers. The core is fetch-only and runs on Node 20+, Bun, Deno, and edge/Work
    (REST), `sbox-sdk/agent37`
    (REST), and the
    **in-memory** provider (`sbox-sdk/memory`), which is the zero-config default
-   for tests. Deprecated: `cloudflare`, `codesandbox` (use `together`), `runloop`.
+   for tests. Deprecated: `codesandbox` (use `together`), `runloop`.
 
    Boat uses `import { boat } from "sbox-sdk/boat"` with `BOAT_API_KEY`.
    It defaults to `noEnv: true`, has disk-only saved snapshots and private

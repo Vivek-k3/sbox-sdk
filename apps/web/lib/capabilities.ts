@@ -375,7 +375,7 @@ const META: [id: string, name: string, note: string][] = [
   [
     "cloudflare",
     "Cloudflare",
-    "Container sandboxes on Workers (0.x, deprecated).",
+    "Container sandboxes on Workers (`ctx.container` and `@cloudflare/sandbox` 1.0).",
   ],
   ["codesandbox", "CodeSandbox", "Deprecated: moved to Together Sandbox."],
   ["runloop", "Runloop", "Deprecated: the service is winding down."],

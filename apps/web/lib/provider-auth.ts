@@ -292,21 +292,35 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
   },
   cloudflare: {
     notes:
-      "Cloudflare runs inside a Worker; authorization is the binding configured in wrangler.toml, not an environment variable.",
+      'Cloudflare runs inside a Worker; authorization is the Durable Object binding (`env.Sandbox`) configured with `scheduling_policy: "durable_object"` in wrangler.jsonc, plus `Sandbox` (and optional `Outbound` / `DirectoryBackupGateway`) exported from `sbox-sdk/cloudflare/worker`.',
     summary: "No API key — a Worker Durable Object binding.",
     vars: [
       {
         description:
-          "The Durable Object namespace binding for your exported Sandbox class, read from the Worker `env`.",
+          "The Durable Object namespace binding for your exported `Sandbox` class, read from the Worker `env`.",
         env: null,
         option: "binding",
         required: true,
       },
       {
         description:
-          "Deprecated and ignored: previews now use `sandbox.tunnels` (set `namedTunnels: true` for tunnels on your own zone).",
+          "Worker origin (e.g. `new URL(request.url).origin`) for path-based preview URLs routed by `handlePreviewRequest()`.",
         env: null,
-        option: "hostname",
+        option: "previewOrigin",
+        required: false,
+      },
+      {
+        description:
+          "Wildcard preview domain (e.g. `previews.example.com`) for origin-isolated preview URLs routed by `handlePreviewRequest()`.",
+        env: null,
+        option: "previewDomain",
+        required: false,
+      },
+      {
+        description:
+          "R2 bucket binding name for `DirectoryBackup` snapshots; omit to use native `container.snapshotContainer()`.",
+        env: null,
+        option: "backupBucket",
         required: false,
       },
     ],
