@@ -38,6 +38,7 @@ export async function _typeChecks(): Promise<void> {
     domain?: string;
     allowPublicTraffic?: boolean;
     requestTimeoutMs?: number;
+    proxy?: string;
   }>();
 
   const memClient = createSandboxClient({ provider: memory() });

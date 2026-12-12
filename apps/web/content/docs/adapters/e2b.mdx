@@ -56,6 +56,30 @@ await sandbox.destroy();
   name="E2BOptions"
 />
 
+## Egress proxy for the SDK's own traffic
+
+`e2b` has no `fetch`, agent or dispatcher option, so the adapter can't take a custom `fetch`. The one hook the SDK has is `proxy`, a forward-proxy URL it tunnels through with `CONNECT`. Use it when you must pin where the adapter connects, for example when `domain` comes from an untrusted user and you want a proxy that only connects to public IPs:
+
+```ts
+const client = createSandboxClient({
+  provider: e2b({
+    domain: userDomain,
+    proxy: "http://egress-proxy.internal:3128",
+  }),
+  fetch: pinnedFetch, // covers ports.fetch(), which `proxy` does not
+});
+```
+
+| Traffic                                                                | Through `proxy`? |
+| ---------------------------------------------------------------------- | :--------------: |
+| Control plane: sandboxes, snapshots, templates, volumes, secrets       |       yes        |
+| Sandbox calls to envd: commands, PTY, files (read, write, list, watch) |       yes        |
+| `sandbox.code.runCode()` / `createContext()` (Jupyter, global `fetch`) |      **no**      |
+| Dockerfile template builds with a `COPY`/`ADD` context (tarball `PUT`) |      **no**      |
+| `ports.fetch()` (uses the `fetch` of `createSandboxClient`)            |      **no**      |
+
+The SDK applies `proxy` only on Node 22.19 or later and silently ignores it on Bun, Deno and older Node. The adapter throws a `Validation` error there instead of sending requests direct. A proxy does not stop the **sandbox's own** outbound traffic. Use `spec.network` for that.
+
 ## Templates (Dockerfile builds)
 
 `client.templates.build()` builds in **your** E2B team with `Template().fromDockerfile()` + `Template.build()`. Templates stay private to your team: the adapter never publishes them. Builds are cached by content hash. The template is named `<name>-<first 16 hex of the cache key>`, so an unchanged spec is found again instead of rebuilt.

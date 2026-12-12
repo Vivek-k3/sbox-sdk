@@ -35,6 +35,7 @@ import {
   E2B_TRAFFIC_TOKEN_HEADER,
   e2b,
   e2bIdempotencyKey,
+  e2bProxyUnsupported,
   e2bTemplateName,
   mapE2BError,
   mapE2BState,
@@ -1630,6 +1631,78 @@ describe("e2b adapter: templates and volumes", () => {
     await expect(client.volumes.delete("cache")).rejects.toMatchObject({
       code: "NotFound",
     });
+  });
+});
+
+describe("e2b adapter: proxy option", () => {
+  const make = (o: Parameters<typeof e2b>[0]) =>
+    createSandboxClient({ provider: e2b(o), telemetry: false });
+
+  /**
+   * Report `process.versions.node` as `version` for the adapter's runtime
+   * check, so the test doesn't depend on the Node that runs it. CI's matrix
+   * includes Node 20, where the adapter (correctly) refuses `proxy`.
+   */
+  const stubNodeVersion = (version: string) => {
+    vi.stubGlobal(
+      "process",
+      new Proxy(process, {
+        get(target, key) {
+          if (key === "versions") {
+            return { ...target.versions, node: version };
+          }
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      })
+    );
+  };
+
+  it("passes `proxy` to the E2B client, and only when set", async () => {
+    stubNodeVersion("22.19.0");
+    try {
+      await make({ apiKey: "k", proxy: "http://127.0.0.1:8080" }).verify();
+      expect(world.clientOpts[0]).toEqual({
+        apiKey: "k",
+        proxy: "http://127.0.0.1:8080",
+      });
+      await make({ apiKey: "k" }).verify();
+      expect(world.clientOpts[1]).toEqual({ apiKey: "k" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses to run where the SDK would silently drop `proxy`", async () => {
+    vi.stubGlobal("Bun", {});
+    try {
+      const client = make({ apiKey: "k", proxy: "http://127.0.0.1:8080" });
+      expect(await client.verify()).toMatchObject({
+        error: {
+          code: "Validation",
+          message: expect.stringContaining("proxy"),
+        },
+        ok: false,
+      });
+      // Nothing was built, so nothing could have gone out unproxied.
+      expect(world.clientOpts).toEqual([]);
+      // Without `proxy`, the same runtime is fine.
+      expect(await make({ apiKey: "k" }).verify()).toMatchObject({ ok: true });
+      expect(world.clientOpts).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("e2bProxyUnsupported follows the SDK's Node >= 22.19 rule", () => {
+    expect(e2bProxyUnsupported({ node: "22.19.0" })).toBeUndefined();
+    expect(e2bProxyUnsupported({ node: "22.20.1" })).toBeUndefined();
+    expect(e2bProxyUnsupported({ node: "24.0.0" })).toBeUndefined();
+    expect(e2bProxyUnsupported({ node: "22.18.9" })).toContain("22.19.0+");
+    expect(e2bProxyUnsupported({ node: "20.11.0" })).toContain("20.11.0");
+    expect(e2bProxyUnsupported({})).toBeDefined(); // not Node
+    expect(e2bProxyUnsupported({ bun: true, node: "24.0.0" })).toBeDefined();
+    expect(e2bProxyUnsupported({ deno: true, node: "24.0.0" })).toBeDefined();
   });
 });
 
