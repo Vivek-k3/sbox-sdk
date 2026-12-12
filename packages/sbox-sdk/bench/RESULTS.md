@@ -5,7 +5,7 @@ This file records one run of the in-process harness (`pnpm bench`) and one run o
 ## Summary
 
 - **Router cost in process: about 4 to 10 µs added to `create` at the p50.** Added cost to `exec` is 0 to 1 µs and to `destroy` is under 1 µs. This holds across all 8 router configs (2 or 5 candidates, 4 strategies) at 0 ms injected latency, with 1500 iterations per cell. The direct adapter `create` on the in-memory provider costs 12 µs at the p50.
-- **Router cost against live providers: not resolvable.** With 8 iterations per mode, from one laptop in India, the routed-minus-direct differences are centered near zero and their ranges span zero for every operation on every provider tested. Network jitter of hundreds of milliseconds is far larger than a cost that is microseconds in process. This run can neither show that the router adds live latency nor show that it adds none.
+- **Router cost against live providers: not resolvable.** With 8 iterations per mode, from one laptop in India, the routed-minus-direct medians range from −560 ms to +3 ms, with sign and size driven by noise, and every range spans zero (for every operation on every provider tested). Network jitter of hundreds of milliseconds is far larger than a cost that is microseconds in process. This run can neither show that the router adds live latency nor show that it adds none.
 - **Failover against live providers: 8 of 8 succeeded on each provider tested.** Failover means the first candidate failed fast with a 503 and the create then succeeded on the real provider. Its extra time over a direct create is also inside the noise.
 - **Vercel Sandbox was not run.** The Vercel OIDC token had expired, so `verify()` failed and zero Vercel sandboxes were created.
 
@@ -39,12 +39,21 @@ pnpm bench -- --seed 12122026 --out /tmp/bench-out
 #    Set the variables for the providers you want (see README.md in this folder).
 pnpm bench:live -- --dry-run
 pnpm bench:live -- --iterations 8 --warmup 1 --run-id my-run --out /tmp/bench-out/live.json
+# More than 40 sandboxes in total (3 providers x 25 = 75, as in the 2026-12-12 run)
+# is refused unless you also pass --yes. See "Cost guard" in README.md.
 
 # 3. Check for leftovers from a run id. This destroys only sandboxes tagged with it.
 pnpm bench:live -- --providers e2b,daytona,modal --sweep-only --run-id my-run
 ```
 
 The full 2026-12-12 live run created 75 sandboxes (25 per provider, 3 providers), plus 3 in an earlier one-iteration E2B smoke test, for 78 in total.
+
+## Raw data
+
+The numbers in this file come from these two files. They hold only counts, timings in milliseconds, provider names, the run id, hardware and Node version, and timestamps. No credentials, URLs, account identifiers or sandbox ids are present (checked before committing).
+
+- [`results/2026-12-12/inprocess.json`](results/2026-12-12/inprocess.json): the in-process harness, overhead and failover cells plus run metadata.
+- [`results/2026-12-12/live.json`](results/2026-12-12/live.json): the live run (`live`, with per-iteration samples for each provider and mode) and the later re-sweep of the same run id (`liveSweepAfterRun`), which is the "re-sweep" column in Cleanup below.
 
 ## Part 1: in-process router overhead
 

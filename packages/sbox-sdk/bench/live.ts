@@ -21,11 +21,13 @@
  *     re-lists. Untagged sandboxes and other runs' sandboxes are never touched.
  *   - Only counts are reported for cleanup. Sandbox ids are never written.
  *   - `--dry-run` prints the plan and creates nothing.
- *   - More than MAX_ITERATIONS_WITHOUT_YES iterations is refused unless `--yes`
- *     is passed, because every iteration creates real, billable sandboxes.
+ *   - A run whose TOTAL planned sandboxes (across every provider that will
+ *     run) exceed MAX_SANDBOXES_WITHOUT_YES is refused unless `--yes` is
+ *     passed, because every sandbox is real and billable. `--warmup` is also
+ *     capped at MAX_WARMUP, with or without `--yes`. See `live-guard.ts`.
  *
  * Flags: --providers e2b,daytona,modal,vercel  --iterations N (default 8)
- *        --warmup N (default 1)  --out FILE  --run-id ID
+ *        --warmup N (default 1, max 5)  --out FILE  --run-id ID
  *        --dry-run  --yes  --sweep-only (needs an explicit --run-id)
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -42,6 +44,14 @@ import { routeOf, router } from "../src/router/index.js";
 import { vercel } from "../src/vercel/index.js";
 import { benchEnv, failingCreate, nowMs, summarize } from "./harness.js";
 import type { OpStats } from "./harness.js";
+import {
+  MAX_SANDBOXES_WITHOUT_YES,
+  MAX_WARMUP,
+  assertWarmupWithinCap,
+  overCostGuard,
+  refusalMessage,
+  sandboxesPerProvider,
+} from "./live-guard.js";
 
 type Mode = "direct" | "routed" | "failover";
 const MODES: readonly Mode[] = ["direct", "routed", "failover"];
@@ -49,8 +59,6 @@ type Op = "create" | "exec" | "destroy";
 
 const TAG_KEY = "sbox-bench";
 const MAX_CONSECUTIVE_FAILURES = 3;
-/** Above this many iterations per provider, `--yes` is required. */
-const MAX_ITERATIONS_WITHOUT_YES = 10;
 /** Run ids end up in provider metadata, so keep them plain. */
 const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,62}$/;
 /** Every env var this script can read a credential from. */
@@ -129,7 +137,7 @@ interface Options {
   sweepOnly: boolean;
   /** Print the plan and exit without touching any provider. */
   dryRun: boolean;
-  /** Acknowledge the cost of more than MAX_ITERATIONS_WITHOUT_YES iterations. */
+  /** Acknowledge the cost of more than MAX_SANDBOXES_WITHOUT_YES sandboxes. */
   yes: boolean;
   /** True when --run-id was passed rather than generated. */
   runIdExplicit: boolean;
@@ -207,16 +215,17 @@ function parseArgs(argv: readonly string[]): Options {
       "--sweep-only needs an explicit --run-id (a generated id matches nothing)"
     );
   }
+  assertWarmupWithinCap(o.warmup);
   return o;
 }
 
-/** Sandboxes one provider will create: warmup + direct, routed, failover. */
-const sandboxesPerProvider = (o: Options): number =>
-  o.warmup + MODES.length * o.iterations;
+/** Selected providers whose credentials are present, so they will really run. */
+const runnableProviders = (o: Options): string[] =>
+  o.providers.filter((name) => FACTORIES[name]!.ready());
 
-function overCostGuard(o: Options): boolean {
-  return !o.sweepOnly && !o.yes && o.iterations > MAX_ITERATIONS_WITHOUT_YES;
-}
+/** Cost guard for the whole run: total sandboxes across runnable providers. */
+const overGuard = (o: Options): boolean =>
+  overCostGuard(o, runnableProviders(o).length);
 
 function printPlan(o: Options): void {
   const lines = [
@@ -244,9 +253,9 @@ function printPlan(o: Options): void {
   lines.push(
     `  total:         ${total} sandboxes (real and billable; each is destroyed right after use, with a 10 minute max-age backstop)`,
     `  cost guard:    ${
-      overCostGuard(o)
-        ? `a real run would be REFUSED: ${o.iterations} > ${MAX_ITERATIONS_WITHOUT_YES} iterations needs --yes`
-        : `a real run would be accepted (limit without --yes is ${MAX_ITERATIONS_WITHOUT_YES} iterations)`
+      overGuard(o)
+        ? `a real run would be REFUSED: ${total} total sandboxes > ${MAX_SANDBOXES_WITHOUT_YES} needs --yes`
+        : `a real run would be accepted (limit without --yes is ${MAX_SANDBOXES_WITHOUT_YES} total sandboxes, warmup max ${MAX_WARMUP})`
     }`,
     "  cleanup:       after each provider, sweep destroys only sandboxes tagged with this run id"
   );
@@ -598,10 +607,8 @@ async function main(): Promise<void> {
     printPlan(opts);
     return;
   }
-  if (overCostGuard(opts)) {
-    throw new Error(
-      `refusing to run ${opts.iterations} iterations per provider (limit without --yes is ${MAX_ITERATIONS_WITHOUT_YES}). Each iteration creates 3 real, billable sandboxes. Re-run with --yes to confirm, or use --dry-run to see the plan.`
-    );
+  if (overGuard(opts)) {
+    throw new Error(refusalMessage(opts, runnableProviders(opts).length));
   }
   // First Ctrl-C stops after the current lifecycle, then the sweep runs.
   // A second one exits immediately; the max-age backstop and a later

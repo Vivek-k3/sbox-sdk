@@ -129,9 +129,20 @@ logged or written to `--out`. Sandbox ids are never written either, only counts.
 
 ### Cost guard
 
-More than 10 iterations per provider is refused unless you pass `--yes`.
-`--dry-run` reports whether a real run would be refused, and how many sandboxes
-it would create, without contacting any provider.
+The guard works on the **total** number of sandboxes a run would create, not on
+any one flag. Each provider that will run creates `warmup + 3 x iterations`
+sandboxes (direct, routed and failover), and the guard sums that over every
+selected provider whose credentials are present. A run over **40 sandboxes in
+total** is refused unless you pass `--yes`. So `--iterations 8 --warmup 1` is
+25 sandboxes and is accepted for one provider, but is 50 and refused for two,
+while `--iterations 1 --warmup 500` is refused however few providers you pick.
+
+`--warmup` is also capped at 5 per provider. That cap is a hard limit: `--yes`
+does not lift it, because more than a few warmup sandboxes add no information.
+
+`--dry-run` reports the per-provider and total sandbox counts and whether a real
+run would be refused, without contacting any provider. A sweep-only run creates
+nothing and is never refused.
 
 ### Cleanup behaviour
 
