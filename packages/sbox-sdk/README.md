@@ -191,7 +191,7 @@ guard before use. Unsupported options or methods that do exist throw
 
 ⚠️ maintenance-only (unmaintained upstream TS SDK) · ⛔ deprecated: still shipped, but they log a deprecation warning and will be removed in a future release.
 
-Runloop shut down on 2026-11-13; the adapter remains shipped temporarily so users can migrate away.
+Runloop is winding down its services; customer support ended on 2026-11-13; the adapter remains shipped temporarily so users can migrate away.
 
 Full capability matrix: [www.sbox-sdk.dev/general/capabilities](https://www.sbox-sdk.dev/general/capabilities).
 

@@ -1,7 +1,8 @@
 /**
  * `sbox-sdk/runloop`: adapter for the Runloop devbox API (`@runloop/api-client`).
  *
- * **Deprecated.** Runloop shut down on 2026-11-13. This adapter only receives
+ * **Deprecated.** Runloop is winding down its services; customer
+ * support ended on 2026-11-13. This adapter only receives
  * crash/leak fixes and will be removed in a future minor release.
  *
  * A "sandbox" is a Runloop devbox. exec is `executeAndAwaitCompletion` (the

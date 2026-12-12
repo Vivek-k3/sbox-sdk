@@ -378,7 +378,11 @@ const META: [id: string, name: string, note: string][] = [
     "Container sandboxes on Workers (0.x, deprecated).",
   ],
   ["codesandbox", "CodeSandbox", "Deprecated: moved to Together Sandbox."],
-  ["runloop", "Runloop", "Deprecated: the service shut down on 2026-11-13."],
+  [
+    "runloop",
+    "Runloop",
+    "Deprecated: Runloop is winding down; customer support ended on 2026-11-13.",
+  ],
 ];
 
 export const PROVIDERS: Provider[] = META.map(([id, name, note]) => {
