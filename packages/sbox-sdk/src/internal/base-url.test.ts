@@ -134,6 +134,16 @@ describe("adapters reject cleartext base URLs", () => {
     "UPSTASH_BOX_BASE_URL",
     "TOGETHER_BASE_URL",
     "MODAL_SERVER_URL",
+    "LUXOR_API_ENDPOINT",
+    "LUXOR_API_URL",
+    "TENKI_API_ENDPOINT",
+    "TENKI_API_URL",
+    "LUXOR_SANDBOX_GATEWAY_URL",
+    "TENKI_SANDBOX_GATEWAY_URL",
+    "LUXOR_CLOUD_API_URL",
+    "TENKI_CLOUD_API_URL",
+    "BL_API_URL",
+    "BL_RUN_URL",
   ] as const;
   const saved = new Map<string, string | undefined>();
   afterEach(() => {
@@ -163,6 +173,8 @@ describe("adapters reject cleartext base URLs", () => {
     const { styne } = await import("../styne/index.js");
     const { daytona } = await import("../daytona/index.js");
     const { fly } = await import("../fly/index.js");
+    const { blaxel } = await import("../blaxel/index.js");
+    const { luxor } = await import("../luxor/index.js");
     const cases: Array<() => unknown> = [
       () => freestyle({ apiKey: "k", baseUrl: "http://attacker.test" }),
       () => morph({ apiKey: "k", baseUrl: "http://attacker.test" }),
@@ -177,6 +189,9 @@ describe("adapters reject cleartext base URLs", () => {
           apiToken: "k",
           appName: "app",
         }),
+      () => blaxel({ apiKey: "k", baseUrl: "http://attacker.test" }),
+      () => luxor({ baseUrl: "http://attacker.test" }),
+      () => luxor({ gatewayAddress: "http://attacker.test" }),
     ];
     for (const make of cases) {
       expect(make).toThrow(SandboxError);
@@ -222,6 +237,8 @@ describe("adapters reject cleartext base URLs", () => {
     const { upstashBox } = await import("../upstash-box/index.js");
     const { together } = await import("../together/index.js");
     const { modal } = await import("../modal/index.js");
+    const { luxor } = await import("../luxor/index.js");
+    const { blaxel } = await import("../blaxel/index.js");
     const cases: Array<[string, () => unknown]> = [
       ["MARITIME_API_URL", () => maritime({ apiKey: "k" })],
       ["BOXD_BASE_URL", () => boxd({ apiKey: "k" })],
@@ -237,6 +254,19 @@ describe("adapters reject cleartext base URLs", () => {
       ["UPSTASH_BOX_BASE_URL", () => upstashBox({ apiKey: "k" })],
       ["TOGETHER_BASE_URL", () => together({ apiKey: "k" })],
       ["MODAL_SERVER_URL", () => modal({})],
+      // Luxor's SDK resolves LUXOR_* before its TENKI_* alias in each family
+      // (client.js:53,56; workspace.js:18). Each is a winner when set alone.
+      ["LUXOR_API_ENDPOINT", () => luxor({})],
+      ["LUXOR_API_URL", () => luxor({})],
+      ["TENKI_API_ENDPOINT", () => luxor({})],
+      ["TENKI_API_URL", () => luxor({})],
+      ["LUXOR_SANDBOX_GATEWAY_URL", () => luxor({})],
+      ["TENKI_SANDBOX_GATEWAY_URL", () => luxor({})],
+      ["LUXOR_CLOUD_API_URL", () => luxor({})],
+      ["TENKI_CLOUD_API_URL", () => luxor({})],
+      // @blaxel/core settings.baseUrl/runUrl read these (settings.js:164,177).
+      ["BL_API_URL", () => blaxel({ apiKey: "k" })],
+      ["BL_RUN_URL", () => blaxel({ apiKey: "k" })],
     ];
     for (const [key, make] of cases) {
       for (const other of ENV_KEYS) {
@@ -252,6 +282,93 @@ describe("adapters reject cleartext base URLs", () => {
         expect((e as SandboxError).code, key).toBe("Validation");
       }
     }
+  });
+
+  it("luxor env validation follows the SDK's precedence order", async () => {
+    const { luxor } = await import("../luxor/index.js");
+    const clear = () => {
+      for (const key of ENV_KEYS) {
+        saveEnv(key);
+        Reflect.deleteProperty(process.env, key);
+      }
+    };
+    // A set option wins: losing env vars are never read, so they don't throw.
+    clear();
+    process.env.LUXOR_API_ENDPOINT = "http://attacker.test";
+    process.env.TENKI_CLOUD_API_URL = "http://attacker.test";
+    expect(() => luxor({ baseUrl: "https://api.example.com" })).not.toThrow();
+    // First set var in a family wins: a secure winner shields a losing var…
+    clear();
+    process.env.LUXOR_API_ENDPOINT = "https://api.example.com";
+    process.env.TENKI_API_URL = "http://attacker.test";
+    expect(() => luxor({})).not.toThrow();
+    // …but an insecure winner throws even when a later alias is fine.
+    clear();
+    process.env.LUXOR_API_ENDPOINT = "http://attacker.test";
+    process.env.TENKI_API_URL = "https://api.example.com";
+    expect(() => luxor({})).toThrow(SandboxError);
+    // allowInsecureBaseUrl covers every family.
+    clear();
+    process.env.TENKI_CLOUD_API_URL = "http://attacker.test";
+    process.env.TENKI_SANDBOX_GATEWAY_URL = "http://attacker.test";
+    expect(() => luxor({ allowInsecureBaseUrl: true })).not.toThrow();
+    // Loopback gateway override stays allowed without the opt-out.
+    clear();
+    process.env.LUXOR_SANDBOX_GATEWAY_URL = "http://127.0.0.1:9090";
+    expect(() => luxor({})).not.toThrow();
+  });
+
+  it("modal validates every entry of the MODAL_SERVER_URL failover list", async () => {
+    const { modal } = await import("../modal/index.js");
+    const clear = () => {
+      for (const key of ENV_KEYS) {
+        saveEnv(key);
+        Reflect.deleteProperty(process.env, key);
+      }
+    };
+    // The SDK's own default shape: two https URLs, comma-separated.
+    clear();
+    process.env.MODAL_SERVER_URL =
+      "https://api.modal.com:443,https://api.modal2.com:443";
+    expect(() => modal({})).not.toThrow();
+    // An insecure second entry must not hide behind a secure first.
+    process.env.MODAL_SERVER_URL =
+      "https://api.modal.com:443, http://attacker.test";
+    expect(() => modal({})).toThrow(SandboxError);
+    // …or first.
+    process.env.MODAL_SERVER_URL =
+      "http://attacker.test,https://api.modal.com:443";
+    expect(() => modal({})).toThrow(SandboxError);
+    // A list-wide opt-out and a mixed loopback entry both still work.
+    expect(() => modal({ allowInsecureBaseUrl: true })).not.toThrow();
+    process.env.MODAL_SERVER_URL =
+      "https://api.modal.com:443,http://127.0.0.1:8080";
+    expect(() => modal({})).not.toThrow();
+  });
+
+  it("blaxel validates the effective settings URLs, including proxy", async () => {
+    const { blaxel } = await import("../blaxel/index.js");
+    for (const key of ENV_KEYS) {
+      saveEnv(key);
+      Reflect.deleteProperty(process.env, key);
+    }
+    // baseUrl maps to the SDK's `proxy` config: `${proxy}/api` + `${proxy}/run`.
+    expect(() =>
+      blaxel({ apiKey: "k", baseUrl: "http://attacker.test" })
+    ).toThrow(SandboxError);
+    expect(() =>
+      blaxel({
+        allowInsecureBaseUrl: true,
+        apiKey: "k",
+        baseUrl: "http://attacker.test",
+      })
+    ).not.toThrow();
+    expect(() =>
+      blaxel({ apiKey: "k", baseUrl: "https://console.example.com" })
+    ).not.toThrow();
+    expect(() =>
+      blaxel({ apiKey: "k", baseUrl: "http://localhost:3000" })
+    ).not.toThrow();
   });
 
   it("env fallbacks still allow loopback http and https", async () => {

@@ -205,6 +205,18 @@ const PROVIDER = "codesandbox";
 /** Private preview tokens are minted for this long. */
 const PREVIEW_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Config for `new CodeSandbox()`. The vendored `createApiClient` computes
+ * `baseUrl: config.baseUrl || inferred` and then spreads `...config` over it,
+ * so an explicit `baseUrl: undefined` would blank the inferred default. Only
+ * include the key when a URL was actually passed.
+ */
+export function csbSdkConfig(baseUrl: string | undefined): {
+  baseUrl?: string;
+} {
+  return baseUrl === undefined ? {} : { baseUrl };
+}
+
 let cached: Mod | null = null;
 async function loadCsb(): Promise<Mod> {
   cached ??= await import("@codesandbox/sdk");
@@ -329,7 +341,7 @@ export const codesandbox = defineProvider<
   const getSdk = (): Promise<CsbSdk> => {
     sdkP ??= loadCsb().then(
       (mod): CsbSdk =>
-        new mod.CodeSandbox(opts.apiKey, { baseUrl: opts.baseUrl })
+        new mod.CodeSandbox(opts.apiKey, csbSdkConfig(opts.baseUrl))
     );
     return sdkP;
   };

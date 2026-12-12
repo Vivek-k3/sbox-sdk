@@ -422,11 +422,17 @@ export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
     // the `~/.modal.toml` profile. The profile's `server_url` is intentionally
     // NOT validated: it is a user-authored stored config, like a stored
     // microsandbox profile.
-    assertSecureBaseUrl(envValue("MODAL_SERVER_URL"), {
-      allow: opts.allowInsecureBaseUrl,
-      option: "MODAL_SERVER_URL",
-      provider: PROVIDER,
-    });
+    //
+    // `serverUrl` is a comma-separated failover list (the SDK default is
+    // "https://api.modal.com:443,https://api.modal2.com:443") — every entry is
+    // dialed, so validate each one.
+    for (const entry of (envValue("MODAL_SERVER_URL") ?? "").split(",")) {
+      assertSecureBaseUrl(entry.trim() || undefined, {
+        allow: opts.allowInsecureBaseUrl,
+        option: "MODAL_SERVER_URL",
+        provider: PROVIDER,
+      });
+    }
     const appName = opts.appName ?? DEFAULT_APP;
     let client: ModalClient | null = null;
     let appP: Promise<App> | null = null;
