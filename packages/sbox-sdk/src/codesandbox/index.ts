@@ -303,7 +303,7 @@ function toInfo(meta: CsbInfo, state: SandboxState, raw: unknown): SandboxInfo {
 export const codesandbox = defineProvider<
   CodeSandboxCaps,
   CsbSandbox,
-  CodeSandboxOptions
+  CodeSandboxOptions | undefined
 >((opts = {}) => {
   warnDeprecated();
   let sdkP: Promise<CsbSdk> | null = null;

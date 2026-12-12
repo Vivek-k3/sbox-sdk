@@ -395,7 +395,7 @@ const delay = (ms: number): Promise<void> =>
 export const maritime = defineProvider<
   MaritimeCaps,
   MaritimeRaw,
-  MaritimeOptions
+  MaritimeOptions | undefined
 >((opts = {}) => {
   const client = async (ctx: CallContext): Promise<Client> => {
     const { Maritime } = await import("maritime-sdk");

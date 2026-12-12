@@ -669,7 +669,8 @@ async function openVercelPty(
 // provider
 // --------------------------------------------------------------------------
 
-export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOptions>(
+type VercelOpts = VercelOptions | undefined;
+export const vercel = defineProvider<VercelCaps, VercelSandbox, VercelOpts>(
   (opts = {}) => {
     const creds =
       opts.token && opts.teamId && opts.projectId

@@ -624,6 +624,21 @@ export interface VolumesAPI {
 // The Sandbox the user holds
 // ---------------------------------------------------------------------------
 
+/**
+ * The namespace a capability unlocks on `Sandbox`: `can("snapshot")` narrows
+ * `snapshots` from `SnapshotsAPI | undefined` to `SnapshotsAPI`, and so on.
+ * Capabilities that gate always-present methods (stop, fork, metrics, ...)
+ * narrow to `this` unchanged.
+ */
+export interface CapabilityNamespaces {
+  codeInterpreter: { code: CodeAPI };
+  egressControl: { network: NetworkAPI };
+  exposePort: { ports: PortsAPI };
+  pty: { pty: PtyAPI };
+  snapshot: { snapshots: SnapshotsAPI };
+  ssh: { ssh: SshAPI };
+}
+
 export interface Sandbox<
   Caps extends CapabilityMap = CapabilityMap,
   Raw = unknown,
@@ -664,7 +679,8 @@ export interface Sandbox<
   /** Runtime check + type-guard, for dynamically-chosen providers. */
   can<K extends keyof CapabilityMap>(
     cap: K
-  ): this is Sandbox<Caps & Record<K, "native" | "emulated">, Raw>;
+  ): this is this &
+    (K extends keyof CapabilityNamespaces ? CapabilityNamespaces[K] : unknown);
 
   /** Escape hatch: the native provider client, typed via the adapter Raw. */
   raw(): Raw;

@@ -229,7 +229,8 @@ function tunnelPreview(tunnel: TunnelView, port: number): Preview {
  * @deprecated Runloop ended customer support on 2026-11-13. This adapter will
  * be removed in a future minor release.
  */
-export const runloop = defineProvider<RunloopCaps, DevboxView, RunloopOptions>(
+type RunloopOpts = RunloopOptions | undefined;
+export const runloop = defineProvider<RunloopCaps, DevboxView, RunloopOpts>(
   (opts = {}) => {
     warnDeprecated();
     let clientP: Promise<RunloopClient> | null = null;

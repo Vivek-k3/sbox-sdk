@@ -7,11 +7,24 @@
 import type { CapabilityMap } from "../internal/capabilities.js";
 import type { SandboxProvider } from "../internal/types.js";
 
+/**
+ * The emitted factory signature: `opts` is optional when `Opts` is declared
+ * as `Options | undefined` (impls that default it, `(opts = {}) => ...`) and
+ * required for a bare `Options`.
+ */
+type EmittedFactory<
+  Caps extends CapabilityMap,
+  Raw,
+  Opts,
+> = undefined extends Opts
+  ? (opts?: Exclude<Opts, undefined>) => SandboxProvider<Caps, Raw>
+  : (opts: Opts) => SandboxProvider<Caps, Raw>;
+
 /** Typed-identity wrapper so a provider factory infers its Caps/Raw/Opts. */
 export function defineProvider<Caps extends CapabilityMap, Raw, Opts>(
   factory: (opts: Opts) => SandboxProvider<Caps, Raw>
-): (opts: Opts) => SandboxProvider<Caps, Raw> {
-  return factory;
+): EmittedFactory<Caps, Raw, Opts> {
+  return factory as unknown as EmittedFactory<Caps, Raw, Opts>;
 }
 
 // ---- contract + result/option types ----

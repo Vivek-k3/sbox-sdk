@@ -545,7 +545,7 @@ interface ContainerRow {
 
 export type BeamRaw = BeamInstance;
 
-export const beam = defineProvider<BeamCaps, BeamRaw, BeamOptions>(
+export const beam = defineProvider<BeamCaps, BeamRaw, BeamOptions | undefined>(
   (opts = {}) => {
     const configure = async (): Promise<Mod> => {
       const mod = await loadBeam();

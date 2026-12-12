@@ -7,6 +7,13 @@ minor versions may contain breaking changes.
 
 ## Unreleased
 
+- Fixed `sandbox.can("<cap>")` not narrowing the gated namespace in TypeScript: inside the guard `snapshots`/`code`/`ports`/`network`/`ssh`/`pty` are now the real API type instead of `T | undefined`, for both the zero-config client and typed providers.
+- Note: inside `if (sandbox.can("<cap>"))` on a sandbox whose caps type marks that capability `"unsupported"` as a literal, the sandbox is now `never` (the branch can't run). Code in such dead branches that compiled before may now error; remove the branch.
+- Missing-peer errors end with `— run: npm install <package>`, only when Node itself failed to resolve the package on this host (`ERR_MODULE_NOT_FOUND`/`MODULE_NOT_FOUND`); a subpath is reduced to its package.
+- Fixed `e2b()` and every adapter whose implementation defaults `opts` (`(opts = {})`) failing to type-check with no arguments; required-`opts` adapters are unchanged.
+- A missing optional peer (`Cannot find package '@e2b/code-interpreter'`) now ends with `— run: npm install <package>`, matching `sbox doctor`'s hint, instead of leaving a bare Node loader error.
+- `sbox` CLI: added the `memory` provider (`sbox caps memory`, `sbox exec memory -- <cmd>` work with zero config), and the unknown-provider message points at `memory`/`docker` for keyless local tries.
+- `sbox doctor microsandbox` now loads the native binding, not only resolves the npm package; when the binding is missing, the error names the platform package to install (e.g. `npm install @superradcompany/microsandbox-darwin-arm64@<version>`) instead of npm's "delete node_modules" advice.
 - Fixed `npm install sbox-sdk` failing with `ERESOLVE` on npm 10 and 11 (affects 0.1.0–0.2.5). The optional peer `@openai/agents` is now `^0.3.3 || >=0.12.0`, so it overlaps the `@openai/agents ^0.3.3` optional peer of `@cloudflare/sandbox@0.12`. `sbox-sdk/openai` still needs `@openai/agents` >=0.12 and now throws a clear upgrade error on older versions. Workaround for the affected versions: `npm install sbox-sdk --legacy-peer-deps`.
 - CI: pack the package and install the tarball into fresh npm projects (alone, with `@openai/agents`, with `@cloudflare/sandbox`) on npm 10 and 11.
 - Telemetry disclosure in the READMEs and docs; GeoIP enrichment is disabled on every event; a one-line notice prints on the first send (skipped when `CI` is set to a true-ish value, silenced everywhere with `SBOX_TELEMETRY_QUIET=1`).

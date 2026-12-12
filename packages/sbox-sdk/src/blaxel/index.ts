@@ -766,7 +766,8 @@ function dockerConfigFor(
  * two `blaxel()` providers with different credentials in one process share the
  * last one configured.
  */
-export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
+type BlaxelOpts = BlaxelOptions | undefined;
+export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOpts>(
   (opts = {}) => {
     let modPromise: Promise<Mod> | undefined;
     const load = (): Promise<Mod> => {

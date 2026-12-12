@@ -314,7 +314,7 @@ async function mapLimit<T, R>(
 export const railway = defineProvider<
   RailwayCaps,
   RailwaySandbox,
-  RailwayOptions
+  RailwayOptions | undefined
 >((opts = {}) => {
   let modPromise: Promise<Mod> | undefined;
   const load = (): Promise<Mod> => (modPromise ??= import("railway"));
