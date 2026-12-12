@@ -18,6 +18,22 @@ You hold a `Sandbox` and call into a handful of namespaces that cover the surfac
 
 Lifecycle (`getInfo`, `pause`, `resume`, `stop`, `destroy`, `setTimeout`) lives on the sandbox itself. When you need a provider-specific feature outside this surface, drop down to the native client via [`sandbox.raw()`](/escape-hatch), which stays typed per adapter.
 
+## A first look
+
+This keyless example uses the built-in in-memory provider:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+
+const client = createSandboxClient();
+const sandbox = await client.create();
+const result = await sandbox.commands.run("echo works offline");
+console.log(result.stdout);
+
+await sandbox.destroy();
+await client.dispose();
+```
+
 ## Why sbox SDK?
 
 Every sandbox provider ships its own shape: different process APIs, different filesystem primitives, different error envelopes, different preview-URL models. Switching providers — or supporting more than one — means rewriting the call sites and re-learning the failure model.
@@ -25,7 +41,7 @@ Every sandbox provider ships its own shape: different process APIs, different fi
 sbox SDK collapses that into one client and one error type:
 
 - **One API** — the same `commands` / `files` / `code` calls across every adapter. The code that runs a command on E2B is the code that runs it on Vercel.
-- **Capability gating** — each provider declares a static [capability table](/capabilities). Sub-APIs a provider can't do are typed `undefined` (a compile error), and unsupported features throw `NotSupportedError` _before_ any network call.
+- **Capability gating** — each provider declares a static [capability table](/capabilities). Sub-APIs a provider can't do are typed `undefined` and absent at runtime, so guard before use. Unsupported options or methods that do exist throw `NotSupportedError` _before_ any network call.
 - **Honest exec** — `commands.run()` **never throws on a non-zero exit**. The exit code is data. `await` the handle for a buffered result, or `for await` the same handle to stream output live.
 - **One error taxonomy** — every provider normalizes to [`SandboxError`](/errors) with a small set of codes (`NotFound`, `Unauthorized`, `Timeout`, `NotSupported`, …) and a `retryable` flag.
 - **Lazy SDK loading** — adapters are subpath exports (`sbox-sdk/e2b`, `sbox-sdk/vercel`, …) and each provider SDK is an optional peer dependency, imported lazily on first use. The SDK you don't import is never bundled.

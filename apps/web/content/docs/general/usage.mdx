@@ -15,7 +15,13 @@ const client = createSandboxClient({
   provider: e2b({ apiKey: process.env.E2B_API_KEY! }),
 });
 
-const sandbox = await client.create({ template: "python-3.12", ttlMs: 60_000 });
+const sandbox = await client.create({
+  template: "python-3.12",
+  lifecycle: { maxAgeMs: 60_000 },
+});
+
+await sandbox.destroy();
+await client.dispose();
 ```
 
 ```ts
@@ -77,10 +83,10 @@ if (sandbox.ports) {
 }
 ```
 
-For dynamically-chosen providers, `sandbox.can("snapshot")` narrows at both runtime and the type level:
+For dynamically-chosen providers, `sandbox.can("snapshot")` always confirms support at runtime. Pair it with the namespace check so TypeScript also narrows today; type narrowing from `can()` alone starts with the next release:
 
 ```ts
-if (sandbox.can("snapshot")) {
+if (sandbox.can("snapshot") && sandbox.snapshots) {
   await sandbox.snapshots.create({ name: "ckpt" });
 }
 ```

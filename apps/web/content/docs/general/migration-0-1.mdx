@@ -17,6 +17,20 @@ description: What changed between sbox-sdk 0.0.x and 0.1, and how to update.
 | `preview.token`                      | `preview.auth`                                 |
 | `import "sbox-sdk/codesandbox"`      | `import "sbox-sdk/together"`                   |
 
+Use the nested lifecycle form for new code:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+
+const client = createSandboxClient();
+const sandbox = await client.create({
+  lifecycle: { maxAgeMs: 60_000, onIdle: "pause" },
+});
+
+await sandbox.destroy();
+await client.dispose();
+```
+
 ## Behavior changes
 
 - `sandbox.resume()` now throws `NotSupportedError` on providers with neither `pause` nor `stop`.

@@ -24,7 +24,7 @@ import { ai } from "sbox-sdk/ai";
 import { aiSdk } from "sbox-sdk/ai-sdk";
 
 const client = createSandboxClient({
-  provider: e2b(),
+  provider: e2b({}),
   plugins: [ai({ framework: aiSdk() })],
 });
 ```

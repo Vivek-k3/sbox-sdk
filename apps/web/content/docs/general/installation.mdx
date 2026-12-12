@@ -5,11 +5,38 @@ description: Install sbox-sdk and the optional peer dependency for the adapter y
 
 `sbox-sdk` is small and dependency-free at its core — a fetch-only, edge-portable runtime behind a tree of subpath exports. Install the package, then add the peer dependency for the adapter you're wiring up. Anything you don't import is never bundled.
 
-```package-install
-sbox-sdk
+## A fresh TypeScript project
+
+Start a project, enable ESM, and install the TypeScript runner:
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install sbox-sdk
+npm install -D typescript tsx @types/node
 ```
 
-The package ships its own TypeScript types and is published as ESM (`"type": "module"`), targeting modern runtimes — Node 20+, Bun, Deno, and edge/Workers. The core does no `node:` imports, so it runs unchanged across runtimes.
+The examples use top-level `await`, so they need ESM (or a `.mts` file). Save this keyless smoke test as `index.ts`:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+
+const client = createSandboxClient();
+const sandbox = await client.create();
+const result = await sandbox.commands.run("echo works offline");
+console.log(result.stdout);
+
+await sandbox.destroy();
+await client.dispose();
+```
+
+Run it with:
+
+```sh
+npx tsx index.ts
+```
+
+The package ships its own TypeScript types and is published as ESM (`"type": "module"`), targeting modern runtimes — Node 20.10+, Bun, Deno, and edge/Workers. The core does no `node:` imports, so it runs unchanged across runtimes.
 
 ## Adapter peer dependencies
 
@@ -37,6 +64,8 @@ The [in-memory provider](/adapters/memory) needs no peer dependency at all — i
 
 ## Missing a peer dependency?
 
-Import an adapter without its peer installed and the lazy import throws `ERR_MODULE_NOT_FOUND` naming the missing package — the SDK doesn't vendor or shim provider clients, so the failure is loud and specific rather than a silent fallback. Install the named package and the import resolves.
+Importing an adapter without its peer installed succeeds, because the provider SDK is loaded lazily. The first operation that needs it rejects with a `SandboxError` naming the missing package — the SDK doesn't vendor or shim provider clients, so the failure is loud and specific rather than a silent fallback. Strict TypeScript projects can also fail type-checking until the peer's declarations are installed.
+
+Run `npx sbox doctor <provider>` to print the exact install command, then install the named package.
 
 Once your adapter's package is in place, head to [Usage](/usage) to construct a client and run the core namespaces.
