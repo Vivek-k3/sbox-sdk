@@ -13,6 +13,7 @@ minor versions may contain breaking changes.
 - Fixed broken docs links, added a `/docs/*` redirect, and moved docs references to https://www.sbox-sdk.dev.
 - Added CONTRIBUTING, SECURITY, a code of conduct, issue and PR templates.
 - Fixed tail-streamed `kill()` (by run id, on the handle, and after `spawn()`) being silently dropped when it arrived before the in-sandbox wrapper had recorded its pid; it now waits for the wrapper to boot, then signals it.
+- Fixed tail-streamed `kill()` still being droppable in the remaining boot races: a signal that reached only the booting wrapper (before its pid was recorded, or before the user's command had joined the process group) was ignored and the command ran on. The kill script now records the requested signal in the run's `sig` file before signalling, and the wrapper honors that marker at its own checkpoints — once before starting the command and once right after — so a `commands.kill()` issued immediately after `commands.spawn()` always lands, even if the sidecar's boot retry budget is spent. `commands.kill()` now also rejects with a `SandboxError` when the signal exec itself fails.
 - Runloop and CodeSandbox deprecation notices now say the adapters "will be removed in a future minor release" instead of naming 0.2.0.
 
 ## 0.2.4 (2026-12-05)

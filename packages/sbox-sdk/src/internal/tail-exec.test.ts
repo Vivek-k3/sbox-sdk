@@ -360,6 +360,103 @@ describe("tail streaming over a real /bin/sh", () => {
     expect(Date.now() - t1).toBeLessThan(10_000);
   }, 30_000);
 
+  it("kills a spawned process immediately, with no wait for the wrapper", async () => {
+    // spawn() resolves as soon as the launch exec returns — before the
+    // detached wrapper may have recorded its pid. The kill must not be lost.
+    const { streamer } = realStreamer();
+    const proc = await streamer.spawn("sleep 30", {}, ctx);
+    const t0 = Date.now();
+    await streamer.kill(proc.id, "SIGTERM", ctx);
+    const events = await drain(proc);
+    expect(events.at(-1)).toMatchObject({
+      exitCode: 143,
+      signal: "SIGTERM",
+      type: "exit",
+    });
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  }, 30_000);
+
+  it("kill() landing between pid write and the child spawn is still honored", async () => {
+    // Delay the wrapper between its pre-spawn check and the fork of the
+    // user's command, so the kill lands in the window where a group signal
+    // can only reach the wrapper itself (which ignores it). Without the
+    // persisted `sig` marker the kill would be dropped and `sleep 30` would
+    // run to completion.
+    const log: LogEntry[] = [];
+    const delayed = realSh(log);
+    const transport: TailTransport = (cmd, opts, c) =>
+      delayed(
+        classify(cmd) === "launch"
+          ? cmd.replaceAll("fi\nsh -c ", "fi\nsleep 0.8\nsh -c ")
+          : cmd,
+        opts,
+        c
+      );
+    const streamer = createTailStreamer({
+      provider: "test",
+      streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
+      transport,
+    });
+    const source = streamer.exec("sleep 30", {}, ctx);
+    await source.pid;
+    const t0 = Date.now();
+    await source.kill("SIGTERM");
+    const events = await drain(source);
+    expect(events.at(-1)).toMatchObject({
+      exitCode: 143,
+      signal: "SIGTERM",
+      type: "exit",
+    });
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  }, 30_000);
+
+  it("kill() survives past the boot retry budget via the recorded marker", async () => {
+    // A kill during the pid-is-still-0 window records its signal in the run's
+    // `sig` file; the wrapper honors it at its own checkpoint even after
+    // sendKill's retry budget (bootTimeoutMs) is spent.
+    const log: LogEntry[] = [];
+    const slow = realSh(log);
+    const transport: TailTransport = (cmd, opts, c) =>
+      slow(
+        classify(cmd) === "launch"
+          ? cmd.replaceAll(
+              "trap : TERM INT HUP",
+              "sleep 0.4; trap : TERM INT HUP"
+            )
+          : cmd,
+        opts,
+        c
+      );
+    const streamer = createTailStreamer({
+      bootTimeoutMs: 100,
+      provider: "test",
+      streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
+      transport,
+    });
+    const proc = await streamer.spawn("sleep 30", {}, ctx);
+    await streamer.kill(proc.id, "SIGTERM", ctx);
+    // The wrapper exits its delayed boot at ~400 ms, past the 100 ms kill
+    // budget; consume only after that so the poll loop's own boot deadline
+    // does not fire first.
+    await sleep(600);
+    const events = await drain(proc);
+    expect(events.at(-1)).toMatchObject({
+      exitCode: 143,
+      signal: "SIGTERM",
+      type: "exit",
+    });
+  }, 30_000);
+
+  it("kill() after the process already exited resolves cleanly", async () => {
+    const { streamer } = realStreamer();
+    const proc = await streamer.spawn("echo done", {}, ctx);
+    await createExecHandle(proc);
+    await streamer.kill(proc.id, "SIGKILL", ctx);
+    await streamer.kill(proc.id, "SIGTERM", ctx);
+    // An unknown but well-formed run id is also a silent no-op.
+    await streamer.kill(globalThis.crypto.randomUUID(), "SIGTERM", ctx);
+  }, 20_000);
+
   it("spawns a background process that is polled only once consumed", async () => {
     const { log, streamer } = realStreamer();
     const proc = await streamer.spawn("echo bg; echo warn >&2", {}, ctx);
@@ -690,6 +787,18 @@ describe("tail streaming fallback and failure taxonomy", () => {
     await expect(streamer.kill("1234", undefined, ctx)).rejects.toMatchObject({
       code: "NotFound",
     });
+  });
+
+  it("kill() rejects with a SandboxError when the signal exec fails", async () => {
+    const { streamer } = scripted({
+      kill: () => thrower(new Error("transport down")),
+    });
+    const err = await streamer
+      .kill(globalThis.crypto.randomUUID(), "SIGTERM", ctx)
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(SandboxError);
+    expect((err as SandboxError).code).toBe("Provider");
+    expect(String(err)).toMatch(/failed|transport down/);
   });
 });
 

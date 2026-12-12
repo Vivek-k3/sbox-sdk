@@ -65,7 +65,12 @@ export interface ResolvedTailStreaming {
 
 export const TAIL_OK = "__sbox_tail_ok";
 export const TAIL_FAIL = "__sbox_tail_fail";
-/** Printed by a kill script that found the wrapper launched but not yet booted. */
+/**
+ * Printed by a kill script that found the wrapper launched but not yet
+ * booted. The requested signal has already been recorded in the run's `sig`
+ * file, so the wrapper itself will honor it at its post-spawn checkpoint even
+ * if no retry ever lands.
+ */
 export const TAIL_BOOT = "__sbox_tail_boot";
 export const DEFAULT_TMP_DIR = "/tmp/.sbox";
 
@@ -245,6 +250,19 @@ export function buildTailProbeCheck(pid: string): string {
  * appended to the run files, then records the exit status. The wrapper traps
  * TERM/INT/HUP with a no-op so a group-wide signal still lets it write `rc`
  * once the command exits; the command itself gets default handlers back.
+ *
+ * Kill safety: a kill script records the requested signal in `sig` BEFORE it
+ * signals the group, and a signal sent to the group only reaches processes
+ * already in it. The wrapper therefore checks `sig` twice — before spawning
+ * the command (kill while booting: never run the command at all) and right
+ * after spawning it (kill that signalled before the child joined the group).
+ * Since the marker write precedes the signal and the post-fork check follows
+ * the fork, a request is either seen in `sig` or signalled to a group that
+ * already contains the child — a kill can never be dropped.
+ *
+ * `wait` returns early whenever a trapped signal arrives, so it runs in a
+ * loop until the child is truly reaped (127 = no such child; `kill -0` fails
+ * once it is reaped).
  */
 export function buildTailInner(dir: string, userCmd: string): string {
   const qd = shellQuote(dir);
@@ -252,8 +270,20 @@ export function buildTailInner(dir: string, userCmd: string): string {
     `d=${qd}`,
     "trap : TERM INT HUP",
     'printf %s $$ > "$d/pid.tmp" && mv "$d/pid.tmp" "$d/pid"',
-    `sh -c ${shellQuote(userCmd)} </dev/null >>"$d/out" 2>>"$d/err"`,
-    'printf %s $? > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"',
+    's=$(cat "$d/sig" 2>/dev/null)',
+    'if [ -n "$s" ]; then',
+    '  case "$s" in HUP) n=1;; INT) n=2;; QUIT) n=3;; KILL) n=9;; USR1) n=10;; USR2) n=12;; *) n=15;; esac',
+    '  printf %s $((128 + n)) > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"; exit 0',
+    "fi",
+    `sh -c ${shellQuote(userCmd)} </dev/null >>"$d/out" 2>>"$d/err" &`,
+    "c=$!",
+    's=$(cat "$d/sig" 2>/dev/null)',
+    'if [ -n "$s" ]; then',
+    '  k(){ for g in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$g"; done; kill -s "$s" "$1" 2>/dev/null; }',
+    '  kill -s "$s" -- "-$$" 2>/dev/null || k "$c"',
+    "fi",
+    'while :; do wait "$c" 2>/dev/null; r=$?; [ "$r" -eq 127 ] && break; kill -0 "$c" 2>/dev/null || break; done',
+    'printf %s "$r" > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"',
   ].join("\n");
 }
 
@@ -314,18 +344,25 @@ export function buildTailPoll(
 
 /**
  * Signal the wrapper's process group (it leads its own session under setsid);
- * without a group, walk the process tree children-first. A run that was
- * launched but whose wrapper has not recorded its pid yet (the launcher
- * pre-writes `0`) cannot be signalled: the script prints `TAIL_BOOT` and sends
- * nothing, and the caller retries (see `sendKill`). Unknown or finished runs
- * are a silent no-op.
+ * without a group, walk the process tree children-first. The requested
+ * signal is recorded in `sig` FIRST, before anyone is signalled: a wrapper
+ * still in its boot window (pid `0`, or a group signal that could only have
+ * reached the wrapper itself) then honors the request at its own checkpoint
+ * in `buildTailInner`. Ordering guarantees delivery — the marker write
+ * happens before the signal, and the wrapper's checkpoint happens after the
+ * child exists. When `rc` already exists the run is over; the marker is left
+ * alone so polls keep reporting the signal that actually killed it, and the
+ * signalling below is a harmless no-op. A run whose wrapper has not recorded
+ * its pid yet (the launcher pre-writes `0`) prints `TAIL_BOOT`, and the
+ * caller retries (see `sendKill`). Unknown or finished runs are a silent
+ * no-op.
  */
 export function buildTailKill(dir: string, signal: string): string {
   const s = normalizeSignal(signal);
   return [
     `d=${shellQuote(dir)}; p=$(cat "$d/pid" 2>/dev/null)`,
+    `[ -f "$d/rc" ] || printf %s ${s} > "$d/sig" 2>/dev/null`,
     `case "$p" in 0) echo ${TAIL_BOOT}; exit 0;; ""|*[!0-9]*) exit 0;; esac`,
-    `printf %s ${s} > "$d/sig" 2>/dev/null`,
     `k(){ for c in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$c"; done; kill -s ${s} "$1" 2>/dev/null; }`,
     `kill -s ${s} -- "-$p" 2>/dev/null || k "$p"`,
     "true",
@@ -458,9 +495,12 @@ function runPlumbing(
 /**
  * Signal a run. `pid` (and so a run id) is handed out as soon as the launch
  * exec returns, which can be before the detached wrapper has recorded its own
- * pid; a signal sent in that window would reach nobody and the command would
- * run on. The kill script reports that state, and this retries until the
- * wrapper is up, `stop()` says the run is over, or the boot budget is spent.
+ * pid; a group signal sent in that window would reach nobody. The kill
+ * script already persists the request in the run's `sig` file, so the
+ * wrapper's own checkpoints make the kill durable even if these retries run
+ * out; retrying just delivers the signal sooner once the wrapper is up. The
+ * loop ends on the first non-boot answer, when `stop()` says the run is
+ * over, or when the boot budget is spent.
  */
 async function sendKill(
   shared: Shared,
@@ -1009,7 +1049,17 @@ export function createTailStreamer(cfg: TailStreamerConfig): TailStreamer {
         });
       }
       const sig = normalizeSignal(signal);
-      await sendKill(shared, ctx, `${shared.opts.tmpDir}/${id}`, sig, {});
+      try {
+        await sendKill(shared, ctx, `${shared.opts.tmpDir}/${id}`, sig, {});
+      } catch (error) {
+        // A kill must never fail silently: report it.
+        throw error instanceof SandboxError
+          ? error
+          : new SandboxError("Provider", `kill of process ${id} failed`, {
+              cause: error,
+              provider: cfg.provider,
+            });
+      }
     },
     options: shared.opts,
     owns: (id) => RUN_ID_RE.test(id),
