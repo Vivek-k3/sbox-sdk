@@ -3,7 +3,7 @@ title: ports
 description: Expose a port and get a preview URL, list exposures, and proxy a fetch through the sandbox. Gated on the exposePort capability.
 ---
 
-`sandbox.ports` is **capability-gated** on `exposePort` — native on E2B, Vercel, and Cloudflare; emulated on the in-memory provider. Guard before use:
+`sandbox.ports` is **capability-gated** on `exposePort` — <CapabilitySupport capability="exposePort" providers={["e2b", "vercel", "cloudflare", "memory"]} />. Guard before use:
 
 ```ts
 if (sandbox.ports) {

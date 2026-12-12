@@ -1,6 +1,6 @@
 ---
 title: Approval
-description: One SandboxPolicy decides allow / ask / deny per tool call. Each framework maps "ask" to its native human-in-the-loop. Destructive actions pause by default.
+description: One SandboxPolicy decides allow / ask / deny per tool call. Each framework maps "ask" to its native human-in-the-loop. Destructive actions are marked ask by default; they pause only when an approval path is wired.
 ---
 
 ## Why approval
@@ -17,7 +17,7 @@ Without any configuration, the policy is **destructive-asks**:
 | `mutating`    | `allow` | `sbox_exec`, `sbox_fs_write`, `sbox_run_code`, `sbox_expose_port`                               |
 | `destructive` | `ask`   | `sbox_fs_remove`, `sbox_lifecycle` → `stop` / `destroy`, `sbox_snapshot` → `restore` / `delete` |
 
-So reads, writes, and command execution run freely, while irreversible actions pause for approval.
+So reads, writes, and command execution run freely, while irreversible actions are marked `ask` by default — they pause only when `onApprovalRequest` (or OpenAI Agents' native HITL) is wired; otherwise `ask` proceeds.
 
 ## Configuring the policy
 
