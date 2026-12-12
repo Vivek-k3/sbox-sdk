@@ -15,7 +15,7 @@ export const NO_REPORT_FAILURE =
 const CHECK_GROUPS =
   "caps|client|contract|exec|files|fork|lifecycle|metrics|network|ports|pty|snapshots|templates|verify";
 const CHECK_NAME = new RegExp(
-  `^(?:${CHECK_GROUPS}): [A-Za-z0-9 ()/,.:'$_>=-]{1,100}$`,
+  `^(?:${CHECK_GROUPS}): [A-Za-z0-9 ()/,.:'$_>=+-]{1,100}$`,
   "u"
 );
 const CRASH_NAME = new RegExp(

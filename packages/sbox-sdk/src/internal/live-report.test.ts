@@ -129,6 +129,36 @@ describe("live-report merge script", () => {
     expect(merged.failures).toEqual(["files: 5 MB binary round trip"]);
   });
 
+  it("keeps real check names that contain a plus sign", () => {
+    const dir = makeTempDir();
+    const input = join(dir, "raw.json");
+    const out = join(dir, "out.json");
+    const names = [
+      "files: stream body upload + download",
+      "ports: expose returns https + wss URLs",
+      "pty: interactive echo + exit code",
+    ];
+
+    writeFileSync(
+      input,
+      JSON.stringify({
+        date: "2026-12-19",
+        failed: 3,
+        failures: names,
+        notes: "",
+        passed: 38,
+        provider: "e2b",
+        sdkVersion: "0.2.7",
+        skipped: 0,
+      })
+    );
+
+    runMerge(["--input", input, "--out", out]);
+
+    const merged = JSON.parse(readFileSync(out, "utf-8")) as Report;
+    expect(merged.failures).toEqual(names);
+  });
+
   it("keeps the earliest failingSince and lastVerified across consecutive failures", () => {
     const dir = makeTempDir();
     const input = join(dir, "raw.json");
