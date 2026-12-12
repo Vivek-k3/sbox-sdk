@@ -14,11 +14,13 @@ import {
 import type {
   Idempotency,
   Limits,
+  LiveVerification,
   Provider,
   Resources,
   SpecFidelity,
 } from "@/lib/capabilities";
 import { PROVIDER_ICONS } from "@/lib/icons";
+import { mergeLiveVerification, useLiveResults } from "@/lib/live-results";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,7 +39,7 @@ interface Cell {
 }
 
 interface Row {
-  cell: (p: Provider) => Cell;
+  cell: (p: Provider, liveResults: Record<string, LiveVerification>) => Cell;
   key: string;
   label: string;
 }
@@ -118,14 +120,29 @@ const GROUPS: Group[] = [
     group: "live conformance",
     rows: [
       {
-        cell: (p) =>
-          p.verified
-            ? {
-                detail: describeLiveVerification(p.verified),
-                text: p.verified.date ?? "earlier",
-                tone: "text",
-              }
-            : { detail: "no live run recorded", tone: "none" },
+        cell: (p, liveResults) => {
+          const v = mergeLiveVerification(
+            p.verified,
+            liveResults[p.id] ?? null
+          );
+          if (!v) {
+            return { detail: "no live run recorded", tone: "none" };
+          }
+          if ((v.failed ?? 0) > 0) {
+            return {
+              detail: describeLiveVerification(v),
+              text: v.lastVerified
+                ? `${v.lastVerified} !`
+                : `failing ${v.failingSince ?? v.date ?? ""}`.trim(),
+              tone: "bad",
+            };
+          }
+          return {
+            detail: describeLiveVerification(v),
+            text: v.date ?? "earlier",
+            tone: "text",
+          };
+        },
         key: "verifiedLive",
         label: "verified live",
       },
@@ -221,7 +238,11 @@ const Indicator = ({ cell }: { cell: Cell }) => {
       );
     }
     case "bad": {
-      return (
+      return cell.text ? (
+        <span className="font-mono text-[10px] text-destructive">
+          {cell.text}
+        </span>
+      ) : (
         <span aria-hidden className="text-[11px] text-destructive leading-none">
           ✕
         </span>
@@ -241,6 +262,7 @@ const Indicator = ({ cell }: { cell: Cell }) => {
 };
 
 export const CapabilityMatrix = () => {
+  const liveResults = useLiveResults();
   const [hover, setHover] = useState<Hover | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTracked = useRef<string | null>(null);
@@ -351,7 +373,7 @@ export const CapabilityMatrix = () => {
                       {row.label}
                     </th>
                     {PROVIDERS.map((p, ci) => {
-                      const cell = row.cell(p);
+                      const cell = row.cell(p, liveResults);
                       return (
                         <td
                           className={cn(
@@ -404,8 +426,8 @@ export const CapabilityMatrix = () => {
           <span className="text-[11px] text-destructive">✕</span> rejected
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="text-[10px]">date</span> last live conformance run
-          with no failed checks
+          <span className="text-[10px]">date</span> last live conformance run (
+          <span className="text-destructive">!</span> = failing since)
         </span>
       </div>
     </div>

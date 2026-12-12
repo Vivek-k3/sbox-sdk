@@ -40,6 +40,8 @@ export interface ConformanceReport {
   provider: string;
   checks: ConformanceCheck[];
   passed: boolean;
+  /** Names of checks skipped via `ConformanceOptions.skip`. */
+  skipped?: string[];
 }
 
 export interface ConformanceOptions {
@@ -202,6 +204,7 @@ export async function runConformance(
 ): Promise<ConformanceReport> {
   const client = createSandboxClient({ provider, telemetry: false });
   const checks: ConformanceCheck[] = [];
+  const skipped: string[] = [];
   const skip = new Set(options.skip ?? []);
   const caps = provider.capabilities;
   const wd = options.workdir ?? "/tmp";
@@ -220,6 +223,7 @@ export async function runConformance(
     timeoutMs = checkTimeout
   ): Promise<void> => {
     if (skip.has(name)) {
+      skipped.push(name);
       return;
     }
     const started = Date.now();
@@ -267,7 +271,7 @@ export async function runConformance(
   });
   if (!sb) {
     await client.dispose();
-    return { checks, passed: false, provider: provider.name };
+    return { checks, passed: false, provider: provider.name, skipped };
   }
   const s = sb;
   let destroyed = false;
@@ -849,5 +853,6 @@ export async function runConformance(
     checks,
     passed: checks.every((c) => c.ok),
     provider: provider.name,
+    skipped,
   };
 }

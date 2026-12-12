@@ -260,6 +260,7 @@
     "test:watch": "vitest",
     "prepack": "pnpm run build",
     "test:live": "vitest run -c vitest.live.config.ts",
+    "cleanup:live": "node scripts/cleanup-live.mjs",
     "gen:capabilities": "node scripts/gen-capabilities.mjs"
   },
   "devDependencies": {

@@ -1,0 +1,230 @@
+name: Live Verification
+
+# Runs the live conformance suite against real sandbox providers on a weekly
+# schedule (or on demand via workflow_dispatch) and commits dated per-provider
+# JSON reports to the dedicated `live-results` branch so the docs site can
+# fetch them without touching `main` (which triggers npm releases).
+
+permissions:
+  contents: write
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "Provider to verify (or all)"
+        type: choice
+        default: all
+        options:
+          - all
+          - e2b
+          - daytona
+          - modal
+          - vercel
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      providers: ${{ steps.pick.outputs.providers }}
+    steps:
+      - name: Select providers
+        id: pick
+        env:
+          SELECTED: ${{ inputs.provider }}
+        run: |
+          if [ -z "${SELECTED:-}" ] || [ "$SELECTED" = "all" ]; then
+            providers='["e2b","daytona","modal","vercel"]'
+          else
+            providers="[\"${SELECTED}\"]"
+          fi
+          echo "providers=${providers}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: live-verify-${{ matrix.provider }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: ${{ fromJson(needs.select.outputs.providers) }}
+
+    steps:
+      - name: Check provider secrets
+        id: secrets
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
+          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_OIDC_TOKEN: ${{ secrets.VERCEL_OIDC_TOKEN }}
+        run: |
+          ready=false
+          case "$PROVIDER" in
+            e2b)
+              [ -n "${E2B_API_KEY:-}" ] && ready=true
+              ;;
+            daytona)
+              [ -n "${DAYTONA_API_KEY:-}" ] && ready=true
+              ;;
+            modal)
+              [ -n "${MODAL_TOKEN_ID:-}" ] && [ -n "${MODAL_TOKEN_SECRET:-}" ] && ready=true
+              ;;
+            vercel)
+              if [ -n "${VERCEL_OIDC_TOKEN:-}" ] || { [ -n "${VERCEL_TOKEN:-}" ] && [ -n "${VERCEL_TEAM_ID:-}" ] && [ -n "${VERCEL_PROJECT_ID:-}" ]; }; then
+                ready=true
+              fi
+              ;;
+          esac
+          if [ "$ready" != "true" ]; then
+            echo "::notice::Skipping ${PROVIDER}: required repository secrets are not configured."
+          fi
+          echo "ready=${ready}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v6
+
+      - name: Install pnpm
+        if: steps.secrets.outputs.ready == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Use Node.js 22.x
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.secrets.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        if: steps.secrets.outputs.ready == 'true'
+        run: pnpm --filter sbox-sdk build
+
+      - name: Run live conformance suite
+        id: live
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SBOX_LIVE: ${{ matrix.provider }}
+          SBOX_LIVE_REPORT_DIR: ${{ runner.temp }}/live-reports
+          SBOX_LIVE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
+          E2B_DOMAIN: ${{ secrets.E2B_DOMAIN }}
+          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
+          DAYTONA_TARGET: ${{ secrets.DAYTONA_TARGET }}
+          DAYTONA_LIVE_ALL: ${{ secrets.DAYTONA_LIVE_ALL }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_APP_NAME: ${{ secrets.MODAL_APP_NAME }}
+          MODAL_ENVIRONMENT: ${{ secrets.MODAL_ENVIRONMENT }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_OIDC_TOKEN: ${{ secrets.VERCEL_OIDC_TOKEN }}
+        run: |
+          for k in E2B_DOMAIN DAYTONA_TARGET DAYTONA_LIVE_ALL MODAL_APP_NAME MODAL_ENVIRONMENT VERCEL_OIDC_TOKEN VERCEL_TOKEN VERCEL_TEAM_ID VERCEL_PROJECT_ID; do
+            [ -n "${!k:-}" ] || unset "$k"
+          done
+          SBOX_LIVE_DATE="$(date -u +%Y-%m-%d)"
+          export SBOX_LIVE_DATE
+          timeout 18m pnpm --filter sbox-sdk test:live
+
+      - name: Cleanup sandboxes tagged sbox-conformance
+        if: always() && steps.secrets.outputs.ready == 'true'
+        env:
+          SBOX_LIVE: ${{ matrix.provider }}
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
+          E2B_DOMAIN: ${{ secrets.E2B_DOMAIN }}
+          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
+          DAYTONA_TARGET: ${{ secrets.DAYTONA_TARGET }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_APP_NAME: ${{ secrets.MODAL_APP_NAME }}
+          MODAL_ENVIRONMENT: ${{ secrets.MODAL_ENVIRONMENT }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_OIDC_TOKEN: ${{ secrets.VERCEL_OIDC_TOKEN }}
+        run: |
+          for k in E2B_DOMAIN DAYTONA_TARGET MODAL_APP_NAME MODAL_ENVIRONMENT VERCEL_OIDC_TOKEN VERCEL_TOKEN VERCEL_TEAM_ID VERCEL_PROJECT_ID; do
+            [ -n "${!k:-}" ] || unset "$k"
+          done
+          node packages/sbox-sdk/scripts/cleanup-live.mjs
+
+      - name: Publish JSON report to live-results
+        if: "!cancelled() && steps.secrets.outputs.ready == 'true' && (steps.live.outcome == 'success' || steps.live.outcome == 'failure')"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROVIDER: ${{ matrix.provider }}
+          REPORT_DIR: ${{ runner.temp }}/live-reports
+          RESULTS_DIR: ${{ runner.temp }}/live-results
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          LIVE_OUTCOME: ${{ steps.live.outcome }}
+        run: |
+          run_date="$(date -u +%Y-%m-%d)"
+          raw_report="${REPORT_DIR}/${PROVIDER}.json"
+          auth_b64="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          auth_header="AUTHORIZATION: basic ${auth_b64}"
+          export GIT_TERMINAL_PROMPT=0
+
+          failure_reason="live suite failed or timed out before producing a report"
+          if [ "$LIVE_OUTCOME" = "success" ]; then
+            failure_reason=""
+          fi
+
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$RESULTS_DIR"
+            if git -c "http.https://github.com/.extraheader=${auth_header}" ls-remote --exit-code --heads "$REPO_URL" live-results >/dev/null 2>&1; then
+              git -c "http.https://github.com/.extraheader=${auth_header}" clone --depth 1 --branch live-results "$REPO_URL" "$RESULTS_DIR"
+            else
+              git init "$RESULTS_DIR"
+              git -C "$RESULTS_DIR" remote add origin "$REPO_URL"
+              git -C "$RESULTS_DIR" checkout --orphan live-results
+            fi
+
+            git -C "$RESULTS_DIR" config user.name "github-actions[bot]"
+            git -C "$RESULTS_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            prev_report="${RESULTS_DIR}/${PROVIDER}.json"
+            out_report="${RESULTS_DIR}/${PROVIDER}.json"
+            hist_report="${RESULTS_DIR}/history/${run_date}/${PROVIDER}.json"
+
+            node packages/sbox-sdk/scripts/live-report.mjs \
+              --provider "$PROVIDER" \
+              --input "$raw_report" \
+              --previous "$prev_report" \
+              --out "$out_report" \
+              --history-out "$hist_report" \
+              --date "$run_date" \
+              --run-url "$RUN_URL" \
+              ${failure_reason:+--failure-reason "$failure_reason"}
+
+            git -C "$RESULTS_DIR" add "${PROVIDER}.json" "history/${run_date}/${PROVIDER}.json"
+            if git -C "$RESULTS_DIR" diff --cached --quiet; then
+              echo "No changes to publish for ${PROVIDER}."
+              exit 0
+            fi
+
+            git -C "$RESULTS_DIR" commit --no-verify -m "chore(live): record ${PROVIDER} results for ${run_date} [skip ci]"
+            if git -C "$RESULTS_DIR" -c "http.https://github.com/.extraheader=${auth_header}" push origin HEAD:live-results; then
+              exit 0
+            fi
+            echo "Push attempt ${attempt} failed; retrying..."
+            sleep 3
+          done
+          echo "::error::Failed to push live-results for ${PROVIDER} after 5 attempts."
+          exit 1

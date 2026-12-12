@@ -32,6 +32,14 @@ describe("memory provider conformance", () => {
     expect(JSON.stringify(failed, null, 2)).toBe("[]");
     expect(report.passed).toBe(true);
   });
+
+  it("records skipped check names in report.skipped", async () => {
+    const skip = ["exec: stdout and stderr are separate"];
+    const report = await runConformance(memory(), { skip });
+    expect(report.passed).toBe(true);
+    expect(report.skipped).toEqual(skip);
+    expect(report.checks.some((c) => c.name === skip[0])).toBe(false);
+  });
 });
 
 describe("client behavior", () => {

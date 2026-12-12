@@ -5,25 +5,44 @@ description: What the live conformance suite checks, which adapters have passed 
 
 Every adapter passes the shared [conformance suite](/general/capabilities) offline, against a fake of its provider's SDK. That proves the adapter maps calls correctly. It does not prove the real service behaves the same way. The **live** run uses the same suite against the real API with a real account.
 
-An adapter is marked **verified live** only when a live run finished with no failed checks. The mark shows the run date and sits in the [capability matrix](/general/capabilities/graph), on the adapter's page and in the README provider table. Adapters without a record show nothing.
+An adapter is marked **verified live** when a live run finishes with no failed checks. The mark shows the run date and sits in the [capability matrix](/general/capabilities/graph), on the adapter's page and in the README provider table. Scheduled runs publish dated JSON reports to the `live-results` branch; if a scheduled run later fails, the badge is never silently removed—it shows `last verified <date>` and `failing since <date>`. Adapters without any record show nothing.
 
 ## Current records
 
-| Adapter       | Last run   | SDK version | Passed | Skipped | Failed |
-| ------------- | ---------- | ----------- | ------ | ------- | ------ |
-| E2B           | 2026-12-12 | 0.2.7       | 41     | 0       | 0      |
-| Daytona       | 2026-12-12 | 0.2.7       | 36     | 4       | 0      |
-| Modal         | 2026-12-12 | 0.2.7       | 37     | 0       | 0      |
-| Vercel        | 2026-12-12 | 0.2.7       | 39     | 0       | 0      |
-| Docker        | earlier    | not dated   | n/a    | n/a     | n/a    |
-| Rivet agentOS | earlier    | not dated   | n/a    | n/a     | n/a    |
+<LiveResultsTable />
 
+- Scheduled weekly runs (`.github/workflows/live-verify.yml`) publish dated JSON reports per provider to the `live-results` branch (`<provider>.json` and `history/<date>/<provider>.json`), and the docs fetch those reports with fallback to the static baseline in `packages/sbox-sdk/src/live/verified.json`.
 - The four cloud runs of 2026-12-12 started from the 0.2.7 package plus the fixes in [PR #73](https://github.com/Vivek-k3/sbox-sdk/pull/73).
 - Docker and agentOS passed the live suite in earlier runs. Those runs were not recorded with a date or check count, and they were not repeated on 2026-12-12.
 - The counts differ because the suite only runs the checks for capabilities an adapter declares.
 - Every other adapter has no live record yet. That means the suite has not been run against it, not that it fails.
 
-The records live in `packages/sbox-sdk/src/live/verified.json`. A unit test checks that each entry names a real adapter and that no entry has a failed check.
+The static baseline lives in `packages/sbox-sdk/src/live/verified.json`. A unit test checks that each entry names a real adapter and that no entry has a failed check.
+
+## Scheduled CI and repository secrets
+
+The workflow [`.github/workflows/live-verify.yml`](https://github.com/Vivek-k3/sbox-sdk/blob/main/.github/workflows/live-verify.yml) runs `pnpm --filter sbox-sdk test:live` weekly (and on demand via `workflow_dispatch` with a `provider` input) across a matrix of `e2b`, `daytona`, `modal`, and `vercel`:
+
+- Jobs for providers whose secrets are not configured skip cleanly.
+- Each provider runs under its own `concurrency` group with a 25-minute job timeout (and an 18-minute test command timeout).
+- An `always()` cleanup step runs `node packages/sbox-sdk/scripts/cleanup-live.mjs` to destroy any leftover sandboxes tagged `sbox-conformance`.
+- A dated JSON report (`date`, `sdkVersion`, `passed`, `skipped`, `failed`, `failures`, `lastVerified`, `failingSince`) is committed to the `live-results` branch rather than `main` (merges to `main` trigger npm releases).
+
+<Callout type="warn">
+  Because this is a public repository, scheduled workflows run with repository
+  secrets. Scope every provider API key to the minimum permissions needed
+  (sandbox-only, with no billing, admin, or organization-wide access) and set
+  hard spend limits or budget caps at each provider.
+</Callout>
+
+Configure these GitHub repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Provider | Required repo secrets                                                          | Optional repo secrets                 |
+| -------- | ------------------------------------------------------------------------------ | ------------------------------------- |
+| E2B      | `E2B_API_KEY`                                                                  | `E2B_DOMAIN`                          |
+| Daytona  | `DAYTONA_API_KEY`                                                              | `DAYTONA_TARGET`, `DAYTONA_LIVE_ALL`  |
+| Modal    | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`                                         | `MODAL_APP_NAME`, `MODAL_ENVIRONMENT` |
+| Vercel   | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` (or `VERCEL_OIDC_TOKEN`) | —                                     |
 
 ## What the suite checks
 
