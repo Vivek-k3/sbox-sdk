@@ -5,8 +5,8 @@
  * dir. Prompting and running the install command live in `cli.ts`.
  *
  * Safety rules: no secret value is ever written (every generated variable is
- * empty), `.env` is never created or touched, and an existing file is left
- * alone unless `force` is set.
+ * empty), `.env` is never created or touched, `.gitignore` only ever gains
+ * lines, and any other existing file is left alone unless `force` is set.
  */
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -71,11 +71,11 @@ const INIT_USAGE =
   "usage: sbox init [<provider>] [--provider <id>] [--dir <path>] [--yes] [--force] [--install | --no-install]";
 
 export function isInitProvider(id: string): boolean {
-  return id in PROVIDER_ENV && !(id in UNSUPPORTED);
+  return Object.hasOwn(PROVIDER_ENV, id) && !Object.hasOwn(UNSUPPORTED, id);
 }
 
 export function unsupportedReason(id: string): string | undefined {
-  return UNSUPPORTED[id];
+  return Object.hasOwn(UNSUPPORTED, id) ? UNSUPPORTED[id] : undefined;
 }
 
 /** True when the provider needs no API key (local or in-memory). */
@@ -319,6 +319,38 @@ async function writeFileSafe(
   return existed ? "overwritten" : "created";
 }
 
+/** Order matters: the negation has to come after `.env.*`. */
+const GITIGNORE_RULES = [".env", ".env.*", "!.env.example"];
+
+/**
+ * Make sure `.gitignore` keeps `.env` (and `.env.*`) out of git but lets
+ * `.env.example` in. Never overwrites: a missing file is created, an existing
+ * one only gets the rules appended, and one that already has all three is left
+ * alone. Not tied to `--force`.
+ */
+async function ensureGitignore(path: string): Promise<InitEntry> {
+  const file = ".gitignore";
+  if (!existsSync(path)) {
+    try {
+      await writeFile(path, `${GITIGNORE_RULES.join("\n")}\n`, { flag: "wx" });
+      return { file, status: "created" };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
+    }
+  }
+  const text = await readFile(path, "utf-8");
+  const lines = new Set(text.split(/\r?\n/).map((line) => line.trim()));
+  if (GITIGNORE_RULES.every((rule) => lines.has(rule))) {
+    return { detail: "already ignores .env", file, status: "skipped" };
+  }
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lead = text === "" || text.endsWith("\n") ? "" : eol;
+  await writeFile(path, `${text}${lead}${GITIGNORE_RULES.join(eol)}${eol}`);
+  return { detail: "added .env rules", file, status: "updated" };
+}
+
 export async function scaffold(opts: {
   dir: string;
   force?: boolean;
@@ -440,6 +472,8 @@ export async function scaffold(opts: {
       file: ".env.example",
       status,
     });
+    // A project that tells people to `cp .env.example .env` must also keep .env out of git.
+    entries.push(await ensureGitignore(join(dir, ".gitignore")));
   }
 
   const declared = pkg ? declaredDeps(pkg) : new Set<string>();
@@ -502,7 +536,10 @@ export function formatNext(
 
   const lines = ["Next:", ...steps.map((step) => `  ${step}`)];
   if (result.hasEnvExample) {
-    lines.push("", "Keep .env out of git. sbox never writes your keys.");
+    lines.push(
+      "",
+      ".gitignore keeps .env out of git. sbox never writes your keys."
+    );
   }
   // `npx sbox` alone could fetch an unrelated npm package named "sbox".
   const doctor =
@@ -528,7 +565,7 @@ export function checkCredentials(
   id: string,
   env: Record<string, string | undefined>
 ): { ok: true; set: string[] } | { ok: false; missing: string[][] } | null {
-  const spec = PROVIDER_ENV[id];
+  const spec = Object.hasOwn(PROVIDER_ENV, id) ? PROVIDER_ENV[id] : undefined;
   if (!spec || spec.credentials.length === 0) {
     return null;
   }

@@ -5,8 +5,9 @@
  * Every command lazy-imports only the provider it touches (and the vendor SDK
  * only when a sandbox is actually created), so the published `bin` never bundles
  * all provider SDKs. `caps`, `doctor` and `init` are fully offline; `exec` and
- * `list` talk to the real provider using credentials from the environment (or a
- * `.env` in the current directory).
+ * `list` talk to the real provider using credentials from the environment. The
+ * CLI never loads a `.env` itself: a cloned repo's `.env` could point a base-URL
+ * variable at another host and leak the exported key. Use `node --env-file`.
  */
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -93,10 +94,12 @@ function printHelp(): void {
       "",
       `Providers: ${Object.keys(PROVIDERS).join(", ")}`,
       "",
-      "Credentials are read from the environment, or from a .env in the current",
-      "directory (e.g. E2B_API_KEY, DAYTONA_API_KEY, MODAL_TOKEN_ID/MODAL_TOKEN_SECRET;",
-      "see each provider's docs). caps, doctor and init run fully offline; memory,",
-      "docker and agentos need no credentials.",
+      "Credentials are read from the environment only (e.g. E2B_API_KEY,",
+      "DAYTONA_API_KEY, MODAL_TOKEN_ID/MODAL_TOKEN_SECRET; see each provider's docs).",
+      "sbox never loads a .env on its own. To use one, run:",
+      "  node --env-file=.env node_modules/sbox-sdk/dist/cli.js <command>",
+      "caps, doctor and init run fully offline; memory, docker and agentos need no",
+      "credentials.",
     ].join("\n")
   );
 }
@@ -163,20 +166,6 @@ function isInstalled(pkg: string): boolean {
   return false;
 }
 
-/** Fill unset variables from `.env` in the current directory. Never overrides, never prints. */
-function loadDotEnv(): void {
-  const load = (process as { loadEnvFile?: (path?: string) => void })
-    .loadEnvFile;
-  if (typeof load !== "function") {
-    return;
-  }
-  try {
-    load.call(process, ".env");
-  } catch {
-    // no .env here, or it is unreadable: the shell environment still applies
-  }
-}
-
 async function cmdDoctor(id: string | undefined): Promise<number> {
   let ok = true;
   write("sbox doctor\n");
@@ -215,7 +204,7 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
       const sets = PROVIDER_ENV[id]?.credentials ?? [];
       write(
         sets.length === 1
-          ? `  ✖ missing ${creds.missing[0]?.join(", ")} (set it in your shell or in .env, see .env.example)`
+          ? `  ✖ missing ${creds.missing[0]?.join(", ")} (export it in your shell, see .env.example for the names)`
           : `  ✖ no credentials set, set one of: ${sets.map((set) => set.join(" + ")).join(", or ")}`
       );
     } else if (PROVIDER_ENV[id]) {
@@ -491,10 +480,6 @@ async function main(argv: string[]): Promise<number> {
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     printHelp();
     return 0;
-  }
-
-  if (cmd !== "caps" && cmd !== "init") {
-    loadDotEnv();
   }
 
   switch (cmd) {

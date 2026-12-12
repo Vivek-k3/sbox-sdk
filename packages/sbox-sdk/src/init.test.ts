@@ -13,10 +13,12 @@ import {
   formatInit,
   initProviderIds,
   InitError,
+  isInitProvider,
   parseInitArgs,
   renderEnvExample,
   renderSandbox,
   scaffold,
+  unsupportedReason,
 } from "./init.js";
 
 let dir: string;
@@ -57,6 +59,17 @@ describe("parseInitArgs", () => {
       provider: "docker",
       yes: false,
     });
+  });
+
+  it("does not treat Object.prototype names as providers", async () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      expect(isInitProvider(name)).toBe(false);
+      expect(unsupportedReason(name)).toBeUndefined();
+      expect(checkCredentials(name, {})).toBeNull();
+      await expect(scaffold({ dir, provider: name })).rejects.toThrow(
+        /unknown provider/
+      );
+    }
   });
 
   it("rejects unknown flags, missing values and extra arguments", () => {
@@ -133,6 +146,49 @@ describe("scaffold: a provider with a key", () => {
     await writeFile(join(dir, ".env"), "E2B_API_KEY=keep-me\n");
     await scaffold({ dir, force: true, provider: "e2b" });
     expect(await read(".env")).toBe("E2B_API_KEY=keep-me\n");
+  });
+
+  it("creates a .gitignore that ignores .env but keeps .env.example", async () => {
+    const result = await scaffold({ dir, provider: "e2b" });
+    expect(await read(".gitignore")).toBe(".env\n.env.*\n!.env.example\n");
+    expect(result.entries).toContainEqual({
+      file: ".gitignore",
+      status: "created",
+    });
+  });
+
+  it("appends to an existing .gitignore and keeps its content", async () => {
+    await writeFile(join(dir, ".gitignore"), "node_modules\ndist");
+    const result = await scaffold({ dir, provider: "e2b" });
+    expect(await read(".gitignore")).toBe(
+      "node_modules\ndist\n.env\n.env.*\n!.env.example\n"
+    );
+    expect(result.entries).toContainEqual({
+      detail: "added .env rules",
+      file: ".gitignore",
+      status: "updated",
+    });
+  });
+
+  it("leaves a .gitignore that already has the rules alone, even with --force", async () => {
+    const mine = "# mine\r\n.env\r\n.env.*\r\n!.env.example\r\n";
+    await writeFile(join(dir, ".gitignore"), mine);
+    const result = await scaffold({ dir, force: true, provider: "e2b" });
+    expect(await read(".gitignore")).toBe(mine);
+    expect(result.entries.find((e) => e.file === ".gitignore")?.status).toBe(
+      "skipped"
+    );
+  });
+
+  it("never overwrites a .gitignore with --force", async () => {
+    await writeFile(join(dir, ".gitignore"), "keep-me\n");
+    await scaffold({ dir, force: true, provider: "e2b" });
+    expect(await read(".gitignore")).toMatch(/^keep-me\n\.env\n/);
+  });
+
+  it("writes no .gitignore for a provider with no .env", async () => {
+    await scaffold({ dir, provider: "memory" });
+    expect(existsSync(join(dir, ".gitignore"))).toBe(false);
   });
 
   it("lists credential alternatives and notes", () => {

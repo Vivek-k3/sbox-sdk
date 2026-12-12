@@ -73,7 +73,10 @@ npx tsx --env-file=.env sandbox.ts
 npx sbox-sdk doctor e2b     # checks Node, the provider SDK and your keys
 ```
 
-`init` never writes a key and never overwrites a file without `--force`. For CI,
+`init` never writes a key and never overwrites a file without `--force`. It also
+adds `.env` to `.gitignore` (appending, never overwriting). sbox never loads a
+`.env` on its own, so for `doctor` or `verify` export the variables or use
+`node --env-file=.env node_modules/sbox-sdk/dist/cli.js doctor e2b`. For CI,
 use `npx sbox-sdk init e2b --yes --install`. All options are in the
 [installation docs](https://www.sbox-sdk.dev/installation).
 

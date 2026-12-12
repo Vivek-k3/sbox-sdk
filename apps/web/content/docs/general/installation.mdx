@@ -66,8 +66,9 @@ That script created a sandbox, ran `echo`, printed the result and destroyed the 
 | `sandbox.ts`   | Create a sandbox, run a command, print the output, destroy it.                                                                                                                         |
 | `package.json` | Created if missing, with `"type": "module"` and a `sandbox` script. If you already have one, only missing scripts are added (`sandbox`, and `doctor` for providers other than memory). |
 | `.env.example` | The exact variable names that provider's adapter reads, with no values. Only written for providers that need a key.                                                                    |
+| `.gitignore`   | Written with the `.env.example` above. Ignores `.env` and `.env.*` but keeps `.env.example`. An existing `.gitignore` only gets the missing lines appended, never overwritten.         |
 
-`init` never writes a key and never creates or edits `.env`. It leaves an existing file alone unless you pass `--force`. If your `package.json` is not `"type": "module"`, the file is named `sandbox.mts` so it still runs as ESM, because sbox-sdk is ESM only.
+`init` never writes a key and never creates or edits `.env`. It leaves an existing file alone unless you pass `--force`, except `.gitignore`, which is never overwritten. If your `package.json` is not `"type": "module"`, the file is named `sandbox.mts` so it still runs as ESM, because sbox-sdk is ESM only.
 
 ### Use a cloud provider
 
@@ -83,6 +84,7 @@ sbox init
   ✔ created package.json
   ✔ created sandbox.ts
   ✔ created .env.example
+  ✔ created .gitignore
 
 Run `npm install sbox-sdk @e2b/code-interpreter` now? [Y/n] y
 $ npm install sbox-sdk @e2b/code-interpreter
@@ -93,7 +95,7 @@ Next:
   cp .env.example .env   # then set E2B_API_KEY
   npx tsx --env-file=.env sandbox.ts
 
-Keep .env out of git. sbox never writes your keys.
+.gitignore keeps .env out of git. sbox never writes your keys.
 
 Check your setup any time: npx sbox-sdk doctor e2b
 ```
@@ -111,7 +113,7 @@ Check your setup at any point:
 npx sbox-sdk doctor e2b
 ```
 
-`doctor` checks the Node version, that the provider's SDK is installed, and that its credentials are set. It reads `.env` in the current directory and prints variable names only, never values. To confirm a key is accepted by the provider, run `npx sbox-sdk verify e2b`.
+`doctor` checks the Node version, that the provider's SDK is installed, and that its credentials are set. It reads credentials from your shell environment only, never from a `.env` file on its own, and prints variable names only, never values. To use a `.env`, load it explicitly: `node --env-file=.env node_modules/sbox-sdk/dist/cli.js doctor e2b`. To confirm a key is accepted by the provider, run `npx sbox-sdk verify e2b`.
 
 ### Options
 
