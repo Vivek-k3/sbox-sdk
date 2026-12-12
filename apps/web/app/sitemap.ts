@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 
+import { liveLegalDocs } from "@/lib/legal-status";
 import { SITE_URL } from "@/lib/site";
 import { source } from "@/lib/source";
 
@@ -13,6 +14,12 @@ const sitemap = (): MetadataRoute.Sitemap => [
     changeFrequency: "weekly" as const,
     priority: PRIORITY_SECTION.test(page.url) ? 0.8 : 0.6,
     url: `${SITE_URL}${page.url}`,
+  })),
+  // Drafts (any placeholder left) stay out until the owner fills them.
+  ...liveLegalDocs().map((doc) => ({
+    changeFrequency: "yearly" as const,
+    priority: 0.3,
+    url: `${SITE_URL}/${doc.slug}`,
   })),
 ];
 

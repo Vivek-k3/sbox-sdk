@@ -239,24 +239,27 @@ export const Nav = ({
   home,
   links,
   cta,
+  signIn,
 }: {
   brand: string;
   home: string;
   links: readonly (readonly [string, string])[];
   cta: readonly [string, string];
+  /** A quiet text link beside the button, for people who already have access. */
+  signIn?: readonly [string, string];
 }) => (
   <header className="sticky top-0 z-50 border-b border-[#1c1c20] bg-[#0a0a0b]/85 backdrop-blur-md">
     <nav className="flex h-16 items-center justify-between px-6">
-      <a className="flex items-center gap-2.5" href={home}>
+      <a className="flex shrink-0 items-center gap-2.5" href={home}>
         <MarkDots />
         <span className="text-[15px] font-semibold tracking-[-0.02em]">
           {brand}
         </span>
       </a>
-      <div className="hidden items-center gap-8 md:flex">
+      <div className="hidden items-center gap-5 md:flex lg:gap-8">
         {links.map(([l, h]) => (
           <a
-            className="text-[14px] text-[#a0a0ab] transition-colors hover:text-[#ededef]"
+            className="text-[14px] whitespace-nowrap text-[#a0a0ab] transition-colors hover:text-[#ededef]"
             href={h}
             key={l}
           >
@@ -264,12 +267,22 @@ export const Nav = ({
           </a>
         ))}
       </div>
-      <a
-        className="inline-flex h-9 items-center border border-[#2e2e33] px-4 text-[13.5px] font-medium transition-colors hover:border-[#55555e]"
-        href={cta[1]}
-      >
-        {cta[0]}
-      </a>
+      <div className="flex items-center gap-5">
+        {signIn ? (
+          <a
+            className="hidden text-[13.5px] whitespace-nowrap text-[#a0a0ab] transition-colors hover:text-[#ededef] lg:block"
+            href={signIn[1]}
+          >
+            {signIn[0]}
+          </a>
+        ) : null}
+        <a
+          className="inline-flex h-9 items-center border border-[#2e2e33] px-4 whitespace-nowrap text-[13.5px] font-medium transition-colors hover:border-[#55555e]"
+          href={cta[1]}
+        >
+          {cta[0]}
+        </a>
+      </div>
     </nav>
   </header>
 );
@@ -277,10 +290,13 @@ export const Nav = ({
 export const Foot = ({
   blurb,
   cols,
+  legal,
   wordmark,
 }: {
   blurb: string;
   cols: [string, [string, string][]][];
+  /** Footer links to legal pages that are out of draft; empty hides the row. */
+  legal: readonly (readonly [string, string])[];
   wordmark: string;
 }) => (
   <footer className="border-t border-[#1c1c20]">
@@ -313,6 +329,18 @@ export const Foot = ({
     </div>
     <div className="flex flex-wrap justify-between gap-3 border-t border-[#1c1c20] px-6 py-5 font-mono text-[12px] text-[#8a8a94]">
       <span>2026 sbox. MIT licensed.</span>
+      {legal.length > 0 && (
+        <nav aria-label="Legal" className="flex gap-2">
+          {legal.map(([l, h], i) => (
+            <span className="flex gap-2" key={h}>
+              {i > 0 && <span aria-hidden>·</span>}
+              <a className="transition-colors hover:text-[#ededef]" href={h}>
+                {l}
+              </a>
+            </span>
+          ))}
+        </nav>
+      )}
       <span>Provider names and logos belong to their owners.</span>
     </div>
     <p

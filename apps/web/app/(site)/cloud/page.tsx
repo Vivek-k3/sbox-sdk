@@ -1,24 +1,29 @@
 import type { Metadata } from "next";
 
 import { JsonLd } from "@/components/json-ld";
+import { liveLegalFooterLinks } from "@/lib/legal-status";
 import { CLOUD_NAME, SITE_URL } from "@/lib/site";
 
 import {
   CloudCta,
   CloudHero,
-  DASHBOARD,
   Guards,
   How,
   Outage,
+  Pricing,
+  REQUEST_ACCESS,
   Routing,
+  SIGN_IN,
   Spec,
+  Spend,
+  Usage,
 } from "../_matrix/cloud";
 import { DotStrip, Foot, Nav, Page } from "../_matrix/ui";
 
 /* sbox cloud, set on the same dot-matrix panel as the SDK site. */
 
 const description =
-  "Sandbox Cloud (sbox cloud) gives your code one API key for every sandbox provider. Bring your own keys; it routes, fails over and meters every sandbox.";
+  "Sandbox Cloud (sbox cloud): one key for every sandbox provider, with routing, failover and usage in one place. Bring your own provider keys; each provider bills you directly.";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/cloud" },
@@ -61,8 +66,9 @@ const LD = {
 const LINKS = [
   ["How it works", "#how"],
   ["Routing", "#routing"],
-  ["Outages", "#outages"],
+  ["Spend", "#spend"],
   ["Security", "#security"],
+  ["Pricing", "#pricing"],
   ["SDK", "/"],
 ] as const;
 
@@ -71,9 +77,10 @@ const Cloud = () => (
     <JsonLd data={LD} />
     <Nav
       brand="sbox cloud"
-      cta={["Get your key", DASHBOARD]}
+      cta={["Request access", REQUEST_ACCESS]}
       home="/cloud"
       links={LINKS}
+      signIn={["Sign in", SIGN_IN]}
     />
     <main>
       <CloudHero />
@@ -81,20 +88,24 @@ const Cloud = () => (
       <How />
       <Routing />
       <Outage />
+      <Usage />
       <DotStrip />
+      <Spend />
       <Guards />
+      <Pricing />
       <Spec />
       <CloudCta />
     </main>
     <Foot
-      blurb="One key for every sandbox provider. Bring your own keys; sbox routes, fails over and meters every call."
+      blurb="One key for every sandbox provider, with routing, failover and usage in one place."
       cols={[
         [
           "sbox cloud",
           [
             ["How it works", "#how"],
             ["Routing", "#routing"],
-            ["Dashboard", DASHBOARD],
+            ["Pricing", "#pricing"],
+            ["Sign in", SIGN_IN],
           ],
         ],
         [
@@ -114,6 +125,7 @@ const Cloud = () => (
           ],
         ],
       ]}
+      legal={liveLegalFooterLinks()}
       wordmark="cloud"
     />
   </Page>
