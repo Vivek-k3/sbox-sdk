@@ -30,8 +30,10 @@ import type {
  * Requires the optional peer dependency `modal`.
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   defineProvider,
+  envValue,
   parseDockerfile,
   SandboxError,
   shellQuote as sq,
@@ -70,6 +72,12 @@ import type {
 export interface ModalOptions {
   tokenId?: string;
   tokenSecret?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` `MODAL_SERVER_URL` outside
+   * loopback. Code-only (there is deliberately no env var for it); prefer
+   * `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   environment?: string;
   /** Modal App that sandboxes (and template builds) attach to. Created if missing. */
   appName?: string;
@@ -409,7 +417,22 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Modal sandboxes via the `modal` JS SDK. */
 export const modal = defineProvider<ModalCaps, ModalSandbox, ModalOptions>(
-  (opts) => {
+  (opts = {}) => {
+    // The SDK resolves `serverUrl` from `MODAL_SERVER_URL` before consulting
+    // the `~/.modal.toml` profile. The profile's `server_url` is intentionally
+    // NOT validated: it is a user-authored stored config, like a stored
+    // microsandbox profile.
+    //
+    // `serverUrl` is a comma-separated failover list (the SDK default is
+    // "https://api.modal.com:443,https://api.modal2.com:443") — every entry is
+    // dialed, so validate each one.
+    for (const entry of (envValue("MODAL_SERVER_URL") ?? "").split(",")) {
+      assertSecureBaseUrl(entry.trim() || undefined, {
+        allow: opts.allowInsecureBaseUrl,
+        option: "MODAL_SERVER_URL",
+        provider: PROVIDER,
+      });
+    }
     const appName = opts.appName ?? DEFAULT_APP;
     let client: ModalClient | null = null;
     let appP: Promise<App> | null = null;

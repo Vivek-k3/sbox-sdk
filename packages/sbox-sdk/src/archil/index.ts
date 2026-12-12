@@ -13,6 +13,7 @@ import type {
 } from "disk";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   baseCapabilities,
   defineProvider,
@@ -48,6 +49,11 @@ export interface ArchilProviderOptions extends ArchilOptions {
   imageId?: string;
   /** Lifetime of newly issued private port tokens. Defaults to 1h. */
   portTokenTtl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
 }
 export const ARCHIL_CAPS = {
   ...baseCapabilities(),
@@ -631,6 +637,16 @@ const makeArchil = defineProvider<
   ArchilRaw,
   ArchilProviderOptions | undefined
 >((options = {}) => {
+  assertSecureBaseUrl(options.baseUrl, {
+    allow: options.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: "archil",
+  });
+  assertSecureBaseUrl(options.s3BaseUrl, {
+    allow: options.allowInsecureBaseUrl,
+    option: "s3BaseUrl",
+    provider: "archil",
+  });
   let mod: Promise<Mod> | undefined;
   const clients = new Map<string, Promise<Archil>>();
   function client(region = options.region): Promise<Archil> {

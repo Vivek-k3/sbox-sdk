@@ -9,10 +9,12 @@ import type {
 } from "maritime-sdk";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   baseCapabilities,
   defaultFlags,
   defineProvider,
+  envValue,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -40,6 +42,11 @@ export interface MaritimeOptions {
   apiKey?: string;
   /** Defaults to MARITIME_API_URL or https://api.maritime.sh. */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Native running-time limit, 5-1440 whole minutes. Restarts after resume. */
   timeLimitMinutes?: CreateEphemeralSandboxParams["timeLimitMinutes"];
 }
@@ -397,6 +404,11 @@ export const maritime = defineProvider<
   MaritimeRaw,
   MaritimeOptions
 >((opts = {}) => {
+  assertSecureBaseUrl(opts.baseUrl ?? envValue("MARITIME_API_URL"), {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: "maritime",
+  });
   const client = async (ctx: CallContext): Promise<Client> => {
     const { Maritime } = await import("maritime-sdk");
     return new Maritime({ ...opts, fetch: ctx.fetch });

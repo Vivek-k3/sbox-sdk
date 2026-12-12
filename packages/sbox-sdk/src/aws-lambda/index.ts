@@ -29,6 +29,7 @@ import type {
 } from "@aws-sdk/client-lambda-microvms";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   defineProvider,
   loadTemplateContext,
@@ -88,6 +89,11 @@ export interface AwsLambdaOptions {
   egressNetworkConnectors?: string[];
   /** Override the control-plane endpoint (testing/localstack). */
   endpoint?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Override the data-plane transport (testing). Defaults to the client's fetch. */
   fetch?: typeof fetch;
   // ---- template builds ----
@@ -427,6 +433,11 @@ export const awsLambda = defineProvider<
   MicrovmRef,
   AwsLambdaOptions
 >((opts) => {
+  assertSecureBaseUrl(opts.endpoint, {
+    allow: opts.allowInsecureBaseUrl,
+    option: "endpoint",
+    provider: P,
+  });
   const port = opts.port ?? 8080;
   const hooksPort = opts.hooksPort ?? 9000;
   const runnerBase = opts.runnerBasePath ?? "";

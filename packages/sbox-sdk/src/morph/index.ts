@@ -29,6 +29,7 @@
  * Requires the optional peer dependency `morphcloud`.
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   base64ToBytes,
   bytesToBase64,
@@ -69,6 +70,11 @@ export interface MorphOptions {
   /** Morph API key. Defaults to `MORPH_API_KEY`. */
   apiKey?: string;
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Morph image used when no template/snapshot is given. Default `morphvm-minimal`. */
   imageId?: string;
   /** vCPUs for the base snapshot built from an image. */
@@ -324,6 +330,11 @@ function info(inst: MorphInstance): SandboxInfo {
 
 export const morph = defineProvider<MorphCaps, MorphInstance, MorphOptions>(
   (opts = {}) => {
+    assertSecureBaseUrl(opts.baseUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseUrl",
+      provider: PROVIDER,
+    });
     let clientP: Promise<MorphClient> | null = null;
     const getClient = (): Promise<MorphClient> => {
       clientP ??= loadMorph().then(

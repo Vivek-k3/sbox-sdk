@@ -27,9 +27,11 @@ import type {
 } from "@blaxel/core";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   defaultTemplateName,
   defineProvider,
+  envValue,
   loadTemplateContext,
   parseDockerfile,
   SandboxError,
@@ -98,6 +100,17 @@ export interface BlaxelOptions {
    * Rulesets can only be set at creation. Default true.
    */
   egressFirewall?: boolean;
+  /**
+   * Blaxel control-plane host override, mapped to the SDK's `proxy` config:
+   * the API base URL becomes `${baseUrl}/api` and the run URL `${baseUrl}/run`.
+   * Defaults to `BL_API_URL` / `BL_RUN_URL` or the Blaxel cloud endpoints.
+   */
+  baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
 }
 
 export const BLAXEL_CAPS = {
@@ -768,15 +781,51 @@ function dockerConfigFor(
  */
 export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
   (opts = {}) => {
+    // `@blaxel/core` resolves its API base URL (where the Bearer token goes)
+    // and run URL from `settings`: a `proxy` config option first, then
+    // `BL_API_URL` / `BL_RUN_URL`, then the cloud default
+    // (settings.js:162-184).
+    assertSecureBaseUrl(opts.baseUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseUrl",
+      provider: PROVIDER,
+    });
+    assertSecureBaseUrl(envValue("BL_API_URL"), {
+      allow: opts.allowInsecureBaseUrl,
+      option: "BL_API_URL",
+      provider: PROVIDER,
+    });
+    assertSecureBaseUrl(envValue("BL_RUN_URL"), {
+      allow: opts.allowInsecureBaseUrl,
+      option: "BL_RUN_URL",
+      provider: PROVIDER,
+    });
     let modPromise: Promise<Mod> | undefined;
     const load = (): Promise<Mod> => {
       modPromise ??= import("@blaxel/core").then((mod) => {
-        if (opts.apiKey || opts.workspace) {
+        if (opts.apiKey || opts.workspace || opts.baseUrl !== undefined) {
           mod.initialize({
             ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
             ...(opts.workspace ? { workspace: opts.workspace } : {}),
+            // The SDK's `proxy` config derives baseUrl/runUrl as
+            // `${proxy}/api` and `${proxy}/run`.
+            ...(opts.baseUrl === undefined ? {} : { proxy: opts.baseUrl }),
           });
         }
+        // The SDK's `env` also merges a project `.env` file and
+        // `blaxel.toml` `[env]`, which `envValue` cannot see. The settings
+        // getters resolve the effective URL after all of those, so validate
+        // them too — before any request carries the token.
+        assertSecureBaseUrl(mod.settings.baseUrl, {
+          allow: opts.allowInsecureBaseUrl,
+          option: "BL_API_URL",
+          provider: PROVIDER,
+        });
+        assertSecureBaseUrl(mod.settings.runUrl, {
+          allow: opts.allowInsecureBaseUrl,
+          option: "BL_RUN_URL",
+          provider: PROVIDER,
+        });
         return mod;
       });
       return modPromise;
@@ -788,6 +837,18 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
       inst: SandboxInstance
     ): DriverHandle<SandboxInstance> => {
       const name = inst.metadata.name;
+      // Every process/fs/system call goes to the sandbox's own data-plane URL
+      // with the workspace Bearer token. The SDK resolves it as a forced URL
+      // first (`BL_SANDBOXES_<NAME>_URL` / `BL_SANDBOX_<NAME>_URL`, from
+      // process.env, a project `.env` or `blaxel.toml`), then the sandbox's
+      // own URL (internal.js getForcedUrl, action.js url getter). Check the
+      // resolved value before any call can carry the token.
+      const dataUrl = (inst.process as { url?: unknown }).url;
+      assertSecureBaseUrl(typeof dataUrl === "string" ? dataUrl : undefined, {
+        allow: opts.allowInsecureBaseUrl,
+        option: `sandbox '${name}' URL`,
+        provider: PROVIDER,
+      });
       const procs = new Set<string>();
 
       const followProcess = (

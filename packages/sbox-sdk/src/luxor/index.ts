@@ -15,7 +15,9 @@ import type {
 } from "@luxorai/sandbox";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
+  envValue,
   NotSupportedError,
   SandboxError,
 } from "../adapter/index.js";
@@ -46,6 +48,11 @@ export interface LuxorOptions extends ClientOptions {
   image?: string;
   /** Explicit workspace scope for service credentials. */
   workspaceId?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
 }
 export const LUXOR_CAPS = {
   background: "native",
@@ -625,9 +632,73 @@ function templateRef(t: Template): TemplateRef | undefined {
   };
 }
 
+// `@luxorai/sandbox` resolves three credential-bearing URLs: each family is
+// option-first, then a LUXOR_* env var before its TENKI_* alias, then a
+// default (client.js:53,56; workspace.js:18; constants.js:19-21). A whitespace
+// option counts as unset for the client, so mirror the SDK's `trim()` check.
+const LUXOR_BASE_URL_ENVS = [
+  "LUXOR_API_ENDPOINT",
+  "LUXOR_API_URL",
+  "TENKI_API_ENDPOINT",
+  "TENKI_API_URL",
+] as const;
+const LUXOR_GATEWAY_URL_ENVS = [
+  "LUXOR_SANDBOX_GATEWAY_URL",
+  "TENKI_SANDBOX_GATEWAY_URL",
+] as const;
+const LUXOR_CLOUD_API_URL_ENVS = [
+  "LUXOR_CLOUD_API_URL",
+  "TENKI_CLOUD_API_URL",
+] as const;
+
+/** First set env var in the SDK's precedence order, or undefined. */
+function luxorEnvWinner(
+  names: readonly string[]
+): { name: string; value: string } | undefined {
+  for (const name of names) {
+    const value = envValue(name)?.trim();
+    if (value) {
+      return { name, value };
+    }
+  }
+  return undefined;
+}
+
 export function luxor(
   options: LuxorOptions = {}
 ): SandboxProvider<LuxorCaps, LuxorRaw> {
+  assertSecureBaseUrl(options.baseUrl, {
+    allow: options.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: PROVIDER,
+  });
+  assertSecureBaseUrl(options.gatewayAddress, {
+    allow: options.allowInsecureBaseUrl,
+    option: "gatewayAddress",
+    provider: PROVIDER,
+  });
+  // Each env family is only read when its option is unset; validate the value
+  // that would actually win so an env-injected http:// URL cannot carry the
+  // auth token (or pin the SSH gateway / cloud API to cleartext).
+  const optionSet = (value: string | undefined) =>
+    value !== undefined && value.trim() !== "";
+  for (const [covered, envs] of [
+    [optionSet(options.baseUrl), LUXOR_BASE_URL_ENVS],
+    [optionSet(options.gatewayAddress), LUXOR_GATEWAY_URL_ENVS],
+    [optionSet(options.baseUrl), LUXOR_CLOUD_API_URL_ENVS],
+  ] as const) {
+    if (covered) {
+      continue;
+    }
+    const winner = luxorEnvWinner(envs);
+    if (winner) {
+      assertSecureBaseUrl(winner.value, {
+        allow: options.allowInsecureBaseUrl,
+        option: winner.name,
+        provider: PROVIDER,
+      });
+    }
+  }
   let clientPromise: Promise<LuxorSandbox> | undefined;
   const client = () =>
     (clientPromise ??= load().then(

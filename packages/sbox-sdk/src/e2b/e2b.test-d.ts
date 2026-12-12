@@ -35,9 +35,11 @@ export async function _typeChecks(): Promise<void> {
   // Options: everything optional (falls back to E2B_API_KEY / E2B_DOMAIN).
   expectTypeOf(e2b).parameter(0).toEqualTypeOf<{
     apiKey?: string;
+    apiUrl?: string;
     domain?: string;
     allowPublicTraffic?: boolean;
     requestTimeoutMs?: number;
+    allowInsecureBaseUrl?: boolean;
   }>();
 
   const memClient = createSandboxClient({ provider: memory() });

@@ -17,7 +17,13 @@
  */
 import type { Runloop } from "@runloop/api-client";
 
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  defineProvider,
+  envValue,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityFlags,
@@ -46,6 +52,11 @@ export interface RunloopOptions {
   apiKey?: string;
   /** Override the API base URL (default uses the SDK default). */
   baseURL?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default blueprint id used when `spec.template` is not provided. */
   blueprintId?: string;
 }
@@ -231,6 +242,12 @@ function tunnelPreview(tunnel: TunnelView, port: number): Preview {
  */
 export const runloop = defineProvider<RunloopCaps, DevboxView, RunloopOptions>(
   (opts = {}) => {
+    // `@runloop/api-client` defaults `baseURL` to `RUNLOOP_BASE_URL`.
+    assertSecureBaseUrl(opts.baseURL ?? envValue("RUNLOOP_BASE_URL"), {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseURL",
+      provider: PROVIDER,
+    });
     warnDeprecated();
     let clientP: Promise<RunloopClient> | null = null;
     const getClient = (): Promise<RunloopClient> => {

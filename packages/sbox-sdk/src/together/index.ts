@@ -8,11 +8,13 @@
  * optional peer dependency `together-sandbox`.
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
-  SandboxError,
   base64ToBytes,
   defineProvider,
+  envValue,
   loadTemplateContext,
+  SandboxError,
 } from "../adapter/index.js";
 import type {
   CallContext,
@@ -55,10 +57,15 @@ type ExecItem = Awaited<ReturnType<TSandbox["execs"]["create"]>>;
 type ExecBody = Parameters<TSandbox["execs"]["create"]>[0];
 
 export interface TogetherOptions {
-  /** Together AI API key (`TOGETHER_API_KEY`). */
-  apiKey: string;
+  /** Together AI API key. Defaults to `TOGETHER_API_KEY`. */
+  apiKey?: string;
   /** Management API host (`TOGETHER_BASE_URL`), without `/v1`. */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /**
    * Snapshot alias or id used when `create()` gets no `template` or
    * `fromSnapshot`. Together has no default image, so without this (or a
@@ -613,7 +620,13 @@ export const together = defineProvider<
   TogetherCaps,
   TogetherRaw,
   TogetherOptions
->((opts) => {
+>((opts = {}) => {
+  // `together-sandbox` falls back to `TOGETHER_BASE_URL` when `baseUrl` is unset.
+  assertSecureBaseUrl(opts.baseUrl ?? envValue("TOGETHER_BASE_URL"), {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: PROVIDER,
+  });
   let sdkPromise: Promise<TClient> | undefined;
   const getSdk = (): Promise<TClient> => {
     sdkPromise ??= import("together-sandbox").then(

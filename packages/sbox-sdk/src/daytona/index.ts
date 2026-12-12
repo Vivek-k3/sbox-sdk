@@ -30,7 +30,13 @@ import type {
  * Node-only (uses `Buffer`, and a temp dir for Dockerfile builds). Requires the
  * optional peer dependency `@daytona/sdk`.
  */
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  defineProvider,
+  envValue,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityFlags,
@@ -75,6 +81,11 @@ export interface DaytonaOptions {
    * it, so when set the adapter builds the v0 client directly.
    */
   apiUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default region (Daytona "target"), e.g. "us" or "eu". `spec.region` wins. */
   target?: string;
   /** How long `create()` waits for the sandbox to start. SDK default: 60 s. */
@@ -546,7 +557,16 @@ export const daytona = defineProvider<
   DaytonaCaps,
   DaytonaSandbox,
   DaytonaOptions
->((opts) => {
+>((opts = {}) => {
+  // Without `opts.apiUrl` the v0 client is built by the SDK root, whose
+  // `v0ApiUrl()` reads `DAYTONA_V0_API_URL` (root-config.js). The older
+  // `DAYTONA_API_URL`/`DAYTONA_SERVER_URL` are never consulted on this path —
+  // the root always passes `apiUrl` explicitly — so they are not validated.
+  assertSecureBaseUrl(opts.apiUrl ?? envValue("DAYTONA_V0_API_URL"), {
+    allow: opts.allowInsecureBaseUrl,
+    option: "apiUrl",
+    provider: PROVIDER,
+  });
   let root: InstanceType<RootModule["Daytona"]> | null = null;
   let client: DaytonaV0Client | null = null;
   const getClient = async (): Promise<DaytonaV0Client> => {

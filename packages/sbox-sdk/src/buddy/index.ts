@@ -12,10 +12,11 @@ import type {
 } from "@buddy-works/sandbox-sdk";
 
 import {
+  assertEnvKeys,
+  assertSecureBaseUrl,
   AsyncQueue,
   SandboxError,
   shellQuote,
-  assertEnvKeys,
 } from "../adapter/index.js";
 import type {
   CapabilityFlags,
@@ -48,6 +49,11 @@ export interface BuddyOptions extends ConnectionConfig {
   os?: "ubuntu:22.04" | "ubuntu:24.04";
   /** Stable credentials for adapter-managed private HTTP endpoints. */
   previewAuth?: { username: string; password: string };
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
 }
 export const BUDDY_CAPS = {
   background: "native",
@@ -476,6 +482,11 @@ export function buddy(
       region: opts.region ?? process.env.BUDDY_REGION,
       apiUrl: opts.apiUrl ?? process.env.BUDDY_API_URL,
     };
+    assertSecureBaseUrl(config.apiUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "apiUrl",
+      provider: PROVIDER,
+    });
     if (!config.token || !config.workspace || !config.project)
       throw new SandboxError(
         "Unauthorized",

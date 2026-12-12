@@ -166,6 +166,13 @@ export type { ResolvedCopy } from "../internal/dockerfile.js";
 export { normalizePreview, browserUrl } from "../internal/preview.js";
 export type { BuiltExec } from "../internal/shell.js";
 
+// ---- credential-bearing base URL guard ----
+export { assertSecureBaseUrl, envValue } from "../internal/base-url.js";
+export type { InsecureBaseUrlOption } from "../internal/base-url.js";
+
+// ---- terminal output sanitizer (provider-supplied strings) ----
+export { printable } from "../internal/printable.js";
+
 // ---- runtime probe ----
 export { detectRuntime, hasFetch } from "../internal/runtime.js";
 export type { Runtime } from "../internal/runtime.js";

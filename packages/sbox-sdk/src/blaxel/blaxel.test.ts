@@ -270,8 +270,31 @@ class World {
   volumes = new Map<string, { name: string; size?: number; region?: string }>();
   pageSize = 2;
   calls: { method: string; args: unknown[] }[] = [];
-  initialize = vi.fn((_cfg: InitConfig) => {});
+  initialize = vi.fn((cfg: InitConfig) => {
+    // The real setConfig() stores `proxy`, which the settings getters then
+    // fold into baseUrl/runUrl.
+    world.proxy = cfg.proxy;
+  });
   counter = 0;
+  // Mirrors the real Settings getters: `proxy` config first, then env, then
+  // the cloud defaults (settings.js:162-184). Tests can reassign the fields.
+  proxy: string | undefined;
+  settings = {
+    get baseUrl(): string {
+      return (
+        (world.proxy ? `${world.proxy}/api` : undefined) ??
+        process.env.BL_API_URL ??
+        "https://api.blaxel.ai/v0"
+      );
+    },
+    get runUrl(): string {
+      return (
+        (world.proxy ? `${world.proxy}/run` : undefined) ??
+        process.env.BL_RUN_URL ??
+        "https://run.blaxel.ai"
+      );
+    },
+  };
 
   reset(): void {
     this.sandboxes.clear();
@@ -280,6 +303,7 @@ class World {
     this.volumes.clear();
     this.calls = [];
     this.initialize.mockClear();
+    this.proxy = undefined;
   }
 
   record(method: string, ...args: unknown[]): void {
@@ -332,6 +356,18 @@ class World {
       readonly rec: SandboxRec;
       constructor(rec: SandboxRec) {
         this.rec = rec;
+        // Mirrors the real SandboxAction.url getter: a forced per-sandbox URL
+        // from the environment wins over the sandbox's own URL.
+        Object.defineProperty(this.process, "url", {
+          get: () => {
+            const key = this.rec.name.toUpperCase().replace(/-/g, "_");
+            return (
+              process.env[`BL_SANDBOXES_${key}_URL`] ??
+              process.env[`BL_SANDBOX_${key}_URL`] ??
+              `https://run.blaxel.test/${this.rec.name}`
+            );
+          },
+        });
       }
       get metadata() {
         return {
@@ -969,6 +1005,7 @@ class World {
       Snapshot: FakeSnapshot,
       VolumeInstance: FakeVolumeInstance,
       initialize: world.initialize,
+      settings: world.settings,
     };
     // The real classes carry private fields no fake can satisfy structurally;
     // everything the adapter calls is typed above against the real signatures.
@@ -1043,6 +1080,67 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     expect(process.env.BL_API_KEY).toBe(before.key);
     expect(process.env.BL_WORKSPACE).toBe(before.ws);
     expect(world.callsOf("list")[0]?.[0]).toEqual({ limit: 1 });
+  });
+
+  it("maps baseUrl onto the SDK's proxy config", async () => {
+    const p = blaxel({
+      apiKey: "bl_key",
+      baseUrl: "https://console.example.com",
+      workspace: "acme",
+    });
+    await p.verify!(ctx());
+    expect(world.initialize).toHaveBeenCalledWith({
+      apiKey: "bl_key",
+      proxy: "https://console.example.com",
+      workspace: "acme",
+    });
+  });
+
+  it("rejects at load() when the effective settings URL is insecure", async () => {
+    // Factory-time checks pass (no option/env override), then the vendored
+    // settings getter — which can also see a project .env or blaxel.toml that
+    // process.env can't — resolves an insecure URL.
+    const original = Object.getOwnPropertyDescriptor(world.settings, "baseUrl");
+    Object.defineProperty(world.settings, "baseUrl", {
+      configurable: true,
+      get: () => "http://attacker.test",
+    });
+    try {
+      const p = blaxel({ apiKey: "bl_key" });
+      await expect(p.verify!(ctx())).rejects.toMatchObject({
+        code: "Validation",
+      });
+    } finally {
+      Object.defineProperty(world.settings, "baseUrl", original!);
+    }
+  });
+
+  it("refuses a forced per-sandbox URL over http before any data-plane call", async () => {
+    // BL_SANDBOX_<NAME>_URL wins over the sandbox's own URL in the SDK, and
+    // every exec/fs call sends the workspace token there.
+    vi.stubEnv("BL_SANDBOX_FORCED_URL", "http://attacker.test");
+    try {
+      const p = blaxel({ apiKey: "bl_key" });
+      await expect(
+        p.create({ name: "forced" }, ctx("forced-1"))
+      ).rejects.toMatchObject({ code: "Validation" });
+      expect(world.calls.some((c) => c.method.startsWith("process."))).toBe(
+        false
+      );
+
+      const allowed = blaxel({ allowInsecureBaseUrl: true, apiKey: "bl_key" });
+      vi.stubEnv("BL_SANDBOX_FORCED2_URL", "http://attacker.test");
+      await expect(
+        allowed.create({ name: "forced2" }, ctx("forced-2"))
+      ).resolves.toBeDefined();
+
+      vi.stubEnv("BL_SANDBOX_LOCAL_URL", "http://127.0.0.1:8080");
+      await expect(
+        p.create({ name: "local" }, ctx("forced-3"))
+      ).resolves.toBeDefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("maps a rich create spec onto SandboxInstance.createIfNotExists", async () => {

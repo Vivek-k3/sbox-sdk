@@ -33,19 +33,20 @@ import type {
  *   build: boot a base VM, run the steps, snapshot it.
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   createTailStreamer,
   defaultTemplateName,
+  joinPath,
   loadTemplateContext,
   NotSupportedError,
   parseDockerfile,
-  SandboxError,
-  shellQuote,
-  joinPath,
   parseEnvArgs,
   resolveCopy,
   resolveTailStreaming,
+  SandboxError,
   shellForm,
+  shellQuote,
   splitFlags,
   splitShellWords as tokenize,
   substituteArgs,
@@ -87,6 +88,11 @@ export interface FreestyleOptions {
   apiKey?: string;
   /** API base URL override. */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Custom transport (proxy, retries). Defaults to the SDK's HTTP/2 client. */
   fetch?: typeof fetch;
   /**
@@ -566,6 +572,11 @@ export function resolveFrom(
 export function freestyle(
   opts: FreestyleOptions = {}
 ): SandboxProvider<FreestyleCaps, Vm> {
+  assertSecureBaseUrl(opts.baseUrl, {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: NAME,
+  });
   const execTimeout = opts.execTimeoutMs ?? 300_000;
   // Reject bad streaming options at construction, not on the first exec.
   resolveTailStreaming(opts.streaming);

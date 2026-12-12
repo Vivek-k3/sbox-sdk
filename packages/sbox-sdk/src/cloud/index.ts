@@ -13,6 +13,7 @@
  * routes share (honouring `requires`), so the sandbox API you get is exactly
  * what the gateway can serve. Previews are provider URLs and are not proxied.
  */
+import { assertSecureBaseUrl } from "../internal/base-url.js";
 import type { CapabilityName } from "../internal/capabilities.js";
 import { SandboxError, parseRetryAfter } from "../internal/errors.js";
 import { AsyncQueue } from "../internal/stream.js";
@@ -58,9 +59,15 @@ export interface CloudOptions<Req extends CapabilityName = never> {
   apiKey?: string;
   /**
    * Gateway origin (+ mount path). Default: `process.env.SBOX_BASE_URL`, else
-   * the hosted gateway at `https://api.sbox-sdk.dev`.
+   * the hosted gateway at `https://api.sbox-sdk.dev`. Must be `https:`;
+   * `http:` is accepted for loopback hosts only.
    */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Capabilities every route must provide (same semantics as `router`). */
   requires?: readonly Req[];
   /**
@@ -117,6 +124,11 @@ export async function cloud<const Req extends CapabilityName = never>(
     env("SBOX_BASE_URL") ??
     DEFAULT_BASE_URL
   ).replace(/\/$/, "");
+  assertSecureBaseUrl(baseUrl, {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: NAME,
+  });
   if (!apiKey) {
     throw new SandboxError(
       "Unauthorized",

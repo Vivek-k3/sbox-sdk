@@ -22,6 +22,7 @@
  *   is a short-lived signed URL; a public one is a permanent public port.
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   base64ToBytes,
   bytesToBase64,
@@ -92,6 +93,11 @@ export interface Agent37Options {
   apiUrl?: string;
   /** Exec host. Default `https://sandbox.agent37.app/v1`. */
   sandboxUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Instance/preview URL domain (a custom domain). Default `agent37.app`. */
   previewDomain?: string;
   /** Lifetime of private (signed-URL) previews, 60–604800 s. Default 3600. */
@@ -691,6 +697,16 @@ function envVar(name: string): string | undefined {
 
 const factory = defineProvider<Agent37Caps, Agent37Instance, Agent37Options>(
   (opts) => {
+    assertSecureBaseUrl(opts.apiUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "apiUrl",
+      provider: P,
+    });
+    assertSecureBaseUrl(opts.sandboxUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "sandboxUrl",
+      provider: P,
+    });
     const previewDomain = (opts.previewDomain ?? DEFAULT_PREVIEW_DOMAIN)
       .replace(/^https?:\/\//, "")
       .replace(/\/+$/, "");

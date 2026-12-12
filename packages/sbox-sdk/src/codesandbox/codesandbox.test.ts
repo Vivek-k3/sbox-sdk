@@ -22,6 +22,7 @@ import type {
 import {
   CODESANDBOX_CAPS,
   codesandbox,
+  csbSdkConfig,
   mapCsbError,
   mapCsbState,
   metadataToTags,
@@ -584,5 +585,56 @@ describe("codesandbox adapter (deprecated)", () => {
       code(Object.assign(new Error("slow down"), { type: "rate-limit" }))
     ).toBe("QuotaExceeded");
     expect(code(new Error("weird"))).toBeUndefined();
+  });
+});
+
+describe("csbSdkConfig against the real @codesandbox/sdk", () => {
+  // `vi.mock` above replaces the import for this file; `vi.importActual`
+  // reaches the real vendored SDK. The fake cannot reproduce the
+  // `...config`-over-default spread in `createApiClient` that made
+  // `baseUrl: undefined` blank the inferred URL (PR #96 review).
+  const configBaseUrl = (sdk: unknown): string | undefined =>
+    (
+      (
+        sdk as { sandboxes: { api: { getConfig(): { baseUrl?: string } } } }
+      ).sandboxes.api.getConfig() as { baseUrl?: string }
+    ).baseUrl;
+
+  it("keeps the SDK's inferred default when no baseUrl is passed", async () => {
+    const saved = process.env.CSB_BASE_URL;
+    delete process.env.CSB_BASE_URL;
+    try {
+      const real =
+        await vi.importActual<typeof import("@codesandbox/sdk")>(
+          "@codesandbox/sdk"
+        );
+      const sdk = new real.CodeSandbox("csb_test", csbSdkConfig(undefined));
+      expect(configBaseUrl(sdk)).toBe("https://api.codesandbox.io");
+      // The footgun this guards against: the vendored createApiClient spreads
+      // `...config` over the inferred default, so an explicit `undefined`
+      // clears it and every request goes to a relative URL.
+      const broken = new real.CodeSandbox("csb_test", {
+        baseUrl: undefined,
+      });
+      expect(configBaseUrl(broken)).toBeUndefined();
+    } finally {
+      if (saved === undefined) {
+        delete process.env.CSB_BASE_URL;
+      } else {
+        process.env.CSB_BASE_URL = saved;
+      }
+    }
+  });
+
+  it("passes an explicit baseUrl through", async () => {
+    const real =
+      await vi.importActual<typeof import("@codesandbox/sdk")>(
+        "@codesandbox/sdk"
+      );
+    const sdk = new real.CodeSandbox(
+      "csb_test",
+      csbSdkConfig("https://csb.example.com")
+    );
+    expect(configBaseUrl(sdk)).toBe("https://csb.example.com");
   });
 });

@@ -10,7 +10,9 @@
 import { createRequire } from "node:module";
 
 import type { CapabilityLevel } from "./internal/capabilities.js";
-import type { SandboxProvider } from "./internal/types.js";
+import { printable } from "./internal/printable.js";
+import type { ContextExcludeReason } from "./internal/templates.js";
+import type { FileBody, SandboxProvider } from "./internal/types.js";
 
 type ProviderFactory = (opts?: Record<string, unknown>) => SandboxProvider;
 
@@ -119,6 +121,17 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
   },
 };
 
+/**
+ * CLI-only escape hatch for the https-only base-URL check: setting
+ * `SBOX_ALLOW_INSECURE_BASE_URL=1` (or `true`) passes `allowInsecureBaseUrl`
+ * to whichever provider the CLI builds, so self-hosted and VPC `http://`
+ * endpoints still work without code changes. It is deliberately NOT a
+ * library-level env var: adapters only honor the code option, so an injected
+ * environment cannot disable the check for `sbox-sdk` callers — only for a
+ * user who set the variable for their own `sbox` invocation.
+ */
+const ALLOW_INSECURE_ENV = "SBOX_ALLOW_INSECURE_BASE_URL";
+
 function optionsFromEnv(id: string): Record<string, unknown> {
   const opts: Record<string, unknown> = {};
   for (const [option, env] of Object.entries(ENV_OPTIONS[id] ?? {})) {
@@ -134,6 +147,19 @@ function optionsFromEnv(id: string): Record<string, unknown> {
       value = value.slice("unix://".length);
     }
     opts[option] = value;
+    // Surface credential-bearing endpoint overrides: a redirected key should
+    // never be sent somewhere the user did not see.
+    if (
+      /url|endpoint|domain/i.test(option) &&
+      /^https?:/i.test(value) &&
+      URL.canParse(value)
+    ) {
+      writeErr(`sbox: using ${env}=${new URL(value).origin}`);
+    }
+  }
+  const insecure = process.env[ALLOW_INSECURE_ENV];
+  if (insecure === "1" || insecure?.toLowerCase() === "true") {
+    opts.allowInsecureBaseUrl = true;
   }
   return opts;
 }
@@ -244,11 +270,11 @@ const LEVEL_SYMBOL: Record<CapabilityLevel, string> = {
 };
 
 function write(s: string): void {
-  process.stdout.write(`${s}\n`);
+  process.stdout.write(`${printable(s)}\n`);
 }
 
 function writeErr(s: string): void {
-  process.stderr.write(`${s}\n`);
+  process.stderr.write(`${printable(s)}\n`);
 }
 
 function unknownProvider(id: string): number {
@@ -282,6 +308,10 @@ function printHelp(): void {
       "Credentials are read from the environment (e.g. E2B_API_KEY, DAYTONA_API_KEY,",
       "MODAL_TOKEN_ID/MODAL_TOKEN_SECRET; see each provider's docs). caps and doctor",
       "run fully offline; docker and agentos need no credentials.",
+      "",
+      "Credential-bearing endpoints must be https:// (http:// only for loopback).",
+      `Set ${ALLOW_INSECURE_ENV}=1 to opt out explicitly for self-hosted/VPC`,
+      "endpoints (CLI only; the library option is `allowInsecureBaseUrl`).",
     ].join("\n")
   );
 }
@@ -480,8 +510,25 @@ async function cmdTemplatesBuild(rest: string[]): Promise<number> {
   const force = rest.includes("--force");
   const { readFile } = await import("node:fs/promises");
   const { join, resolve } = await import("node:path");
+  const { loadTemplateContext } = await import("./internal/templates.js");
   const root = resolve(dir);
   const dockerfile = await readFile(join(root, "Dockerfile"), "utf-8");
+  // Load the context here so .dockerignore + the always-excluded secret
+  // patterns are applied once, and what stayed out is visible before upload.
+  const excluded: { path: string; reason: ContextExcludeReason }[] = [];
+  const files = await loadTemplateContext(root, {
+    onExcluded: (rel, reason) => excluded.push({ path: rel, reason }),
+  });
+  let bytes = 0;
+  const context: Record<string, FileBody> = {};
+  for (const [rel, data] of files) {
+    bytes += data.length;
+    context[rel] = data;
+  }
+  writeErr(`sbox: context ${files.size} files, ${bytes} bytes`);
+  for (const { path, reason } of excluded) {
+    writeErr(`  excluded ${path} (${reason})`);
+  }
   const { createSandboxClient } = await import("./index.js");
   return await withProvider(id, async (provider) => {
     const client = createSandboxClient({ provider });
@@ -491,12 +538,12 @@ async function cmdTemplatesBuild(rest: string[]): Promise<number> {
         return 1;
       }
       const ref = await client.templates.build(
-        { name, source: { context: root, dockerfile } },
+        { name, source: { context, dockerfile } },
         {
           force,
           onEvent: (e) => {
             if (e.type === "log") {
-              process.stderr.write(`${e.line.replace(/\n$/, "")}\n`);
+              process.stderr.write(`${printable(e.line).replace(/\n$/, "")}\n`);
             } else {
               writeErr(`[${e.status}]${e.message ? ` ${e.message}` : ""}`);
             }

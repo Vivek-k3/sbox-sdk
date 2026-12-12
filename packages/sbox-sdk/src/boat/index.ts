@@ -8,7 +8,12 @@ import type {
   SavedSnapshot,
 } from "@boatdev/sdk";
 
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  defineProvider,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityMap,
@@ -36,6 +41,11 @@ export interface BoatRaw {
 export interface BoatOptions {
   apiKey: string;
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default machine size. Resource requests select the smallest fitting size. */
   type?: CreateSandboxRequest["type"];
   environment?: string;
@@ -383,6 +393,11 @@ async function bytes(body: FileBody): Promise<Uint8Array> {
 }
 
 export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
+  assertSecureBaseUrl(opts.baseUrl, {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: "boat",
+  });
   let mod: Promise<Mod> | undefined;
   const load = () => (mod ??= import("@boatdev/sdk"));
   const apiFor = async (ctx: CallContext) => {

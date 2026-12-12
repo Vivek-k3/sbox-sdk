@@ -12,6 +12,7 @@ import type {
 } from "@basetenlabs/sandbox";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   defaultFlags,
   defineProvider,
@@ -39,12 +40,18 @@ import type {
 type Mod = typeof import("@basetenlabs/sandbox");
 export type BasetenRaw = BasetenSandbox;
 export interface BasetenOptions {
-  apiKey: string;
+  /** Baseten API key. Required (the SDK has no env fallback). */
+  apiKey?: string;
   teamId?: string;
   image?: string;
   region?: string;
   /** Explicit management API URL override. */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default 1 hour. */
   previewTokenTtlMs?: number;
   /** SDK transport/retry options. A CallContext fetch still takes priority. */
@@ -396,7 +403,20 @@ function imageRef(raw: ImageInfo, cacheKey?: string): TemplateRef {
 }
 
 export const baseten = defineProvider<BasetenCaps, BasetenRaw, BasetenOptions>(
-  (opts) => {
+  (opts = {}) => {
+    assertSecureBaseUrl(opts.baseUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseUrl",
+      provider: PROVIDER,
+    });
+    const apiKey = opts.apiKey;
+    if (!apiKey) {
+      throw new SandboxError(
+        "Unauthorized",
+        "baseten({ apiKey }) is required (BASETEN_API_KEY)",
+        { provider: PROVIDER }
+      );
+    }
     let mod: Promise<Mod> | undefined;
     const clients = new WeakMap<typeof fetch, Promise<SandboxClient>>();
     const client = (ctx: CallContext): Promise<SandboxClient> => {
@@ -406,7 +426,7 @@ export const baseten = defineProvider<BasetenCaps, BasetenRaw, BasetenOptions>(
         existing = mod.then(
           (m) =>
             new m.SandboxClient({
-              apiKey: opts.apiKey,
+              apiKey,
               teamId: opts.teamId,
               baseUrlOverride: opts.baseUrl,
               fetch: ctx.fetch,

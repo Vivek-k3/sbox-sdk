@@ -25,6 +25,7 @@
  * inject a fake transport.
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   base64ToBytes,
   bytesToBase64,
@@ -70,6 +71,11 @@ export interface FlyOptions {
   appDomain?: string;
   /** Machines API base (default https://api.machines.dev/v1). */
   apiBaseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Override the transport (testing). Defaults to the client's fetch. */
   fetch?: typeof fetch;
   /** "shared" (default) or "performance" CPUs. */
@@ -338,6 +344,11 @@ function publicPort(svc: FlyService): number {
 }
 
 export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
+  assertSecureBaseUrl(opts.apiBaseUrl, {
+    allow: opts.allowInsecureBaseUrl,
+    option: "apiBaseUrl",
+    provider: P,
+  });
   const base = (opts.apiBaseUrl ?? "https://api.machines.dev/v1").replace(
     /\/+$/,
     ""

@@ -13,9 +13,11 @@ import type {
 } from "@insforge/instabox-sdk";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
-  SandboxError,
   buildExecCommand,
+  envValue,
+  SandboxError,
   shellQuote,
 } from "../adapter/index.js";
 import type {
@@ -42,6 +44,11 @@ export interface InstaboxOptions extends Omit<ConnectionOptions, "fetch"> {
   /** Account Vault delivery is enabled by the SDK by default. Set false for untrusted workloads. */
   vault?: boolean;
   queue?: SandboxOpts["queue"];
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
 }
 
 export const INSTABOX_CAPS = {
@@ -354,6 +361,12 @@ function preview(p: PublicPort): Preview {
 export function instabox(
   options: InstaboxOptions = {}
 ): SandboxProvider<InstaboxCaps, InstaboxRaw> {
+  // The SDK defaults `apiUrl` to `INSTABOX_API_URL` (then its hosted default).
+  assertSecureBaseUrl(options.apiUrl ?? envValue("INSTABOX_API_URL"), {
+    allow: options.allowInsecureBaseUrl,
+    option: "apiUrl",
+    provider,
+  });
   function connection(ctx: CallContext, key?: string): ConnectionOptions {
     const {
       template: _template,

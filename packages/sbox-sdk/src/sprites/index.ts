@@ -23,7 +23,12 @@ import type {
   SpritesClient,
 } from "@fly/sprites";
 
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  defineProvider,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityFlags,
@@ -56,6 +61,11 @@ export interface SpritesOptions {
   token: string;
   /** API base URL. Defaults to `https://api.sprites.dev`. */
   baseURL?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default runtime image for new sprites. `spec.template` overrides it. */
   runtime?: "default" | "dev";
   /** Wait for capacity instead of failing fast when the org is at its limit. */
@@ -575,6 +585,11 @@ function bridgeCommand(
 
 export const sprites = defineProvider(
   (opts: SpritesOptions): SandboxProvider<SpritesCaps, SpritesRaw> => {
+    assertSecureBaseUrl(opts.baseURL, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseURL",
+      provider: PROVIDER,
+    });
     let clientP: Promise<SpritesClient> | undefined;
     const getClient = (): Promise<SpritesClient> => {
       clientP ??= loadSprites().then(

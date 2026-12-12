@@ -32,7 +32,12 @@ import type {
  *
  * Requires the optional peer dependency `railway`.
  */
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  defineProvider,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityFlags,
@@ -72,6 +77,11 @@ export interface RailwayOptions {
   environmentId?: string;
   /** Override the GraphQL endpoint (non-standard deployments only). */
   endpoint?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Custom fetch for the SDK's GraphQL calls. */
   fetch?: typeof fetch;
   /** WebSocket constructor where no global `WebSocket` exists. */
@@ -316,6 +326,11 @@ export const railway = defineProvider<
   RailwaySandbox,
   RailwayOptions
 >((opts = {}) => {
+  assertSecureBaseUrl(opts.endpoint, {
+    allow: opts.allowInsecureBaseUrl,
+    option: "endpoint",
+    provider: PROVIDER,
+  });
   let modPromise: Promise<Mod> | undefined;
   const load = (): Promise<Mod> => (modPromise ??= import("railway"));
 
