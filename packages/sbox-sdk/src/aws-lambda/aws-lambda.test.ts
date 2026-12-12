@@ -779,21 +779,26 @@ describe("runner/server.mjs (localhost)", () => {
     });
   });
 
-  it("enforces timeoutMs and kill", async () => {
-    const t = await execNd({ cmd: "sleep 5", id: "t1", timeoutMs: 200 });
-    expect(t.at(-1)).toMatchObject({ timedOut: true, type: "exit" });
-    const pending = execNd({ cmd: "sleep 5", id: "k1" });
-    await new Promise((r) => setTimeout(r, 200));
-    const k = await fetch(`${base}/sbox/kill`, {
-      body: JSON.stringify({ id: "k1" }),
-      method: "POST",
-    });
-    expect(k.status).toBe(200);
-    expect((await pending).at(-1)).toMatchObject({
-      exitCode: 137,
-      type: "exit",
-    });
-  });
+  // Inherently POSIX: the runner runs `sh -c` and kills the process group
+  // (`process.kill(-pid)`); it only ever runs on Linux (Lambda MicroVM).
+  it.skipIf(process.platform === "win32")(
+    "enforces timeoutMs and kill",
+    async () => {
+      const t = await execNd({ cmd: "sleep 5", id: "t1", timeoutMs: 200 });
+      expect(t.at(-1)).toMatchObject({ timedOut: true, type: "exit" });
+      const pending = execNd({ cmd: "sleep 5", id: "k1" });
+      await new Promise((r) => setTimeout(r, 200));
+      const k = await fetch(`${base}/sbox/kill`, {
+        body: JSON.stringify({ id: "k1" }),
+        method: "POST",
+      });
+      expect(k.status).toBe(200);
+      expect((await pending).at(-1)).toMatchObject({
+        exitCode: 137,
+        type: "exit",
+      });
+    }
+  );
 
   it("round-trips binary files", async () => {
     const bytes = new Uint8Array(256).map((_, i) => i);

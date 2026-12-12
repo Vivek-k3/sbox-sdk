@@ -8,7 +8,7 @@
  * export names and signatures.
  */
 import { readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -970,7 +970,7 @@ vi.mock("tensorlake", () => {
       throw new TypeError("expected a Dockerfile path");
     }
     sdkCalls.create.push({ envKey, options, path: source });
-    const dir = source.slice(0, source.lastIndexOf("/"));
+    const dir = dirname(source);
     const text = await readFile(source, "utf-8");
     const fs = new MemFs();
     for (const line of text.split("\n")) {

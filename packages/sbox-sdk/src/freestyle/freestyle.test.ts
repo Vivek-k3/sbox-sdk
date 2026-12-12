@@ -959,61 +959,69 @@ describe("freestyle adapter (offline conformance)", () => {
 });
 
 describe("freestyle adapter (tail streaming)", () => {
-  it("streams, separates stderr, spawns and kills through the VM's shell", async () => {
-    const scratch = mkdtempSync(join(tmpdir(), "sbox-freestyle-tail-"));
-    try {
-      const client = createSandboxClient({
-        provider: freestyle({
-          apiKey: "fs_test",
-          streaming: { maxPollMs: 50, minPollMs: 20, tmpDir: scratch },
-        }),
-        telemetry: false,
-      });
-      const sb = await client.create();
-      state.realShell = true;
+  // Drives the POSIX tail-streaming scripts through the local /bin/sh; the
+  // streaming.tmpDir is a path on the (Linux) VM, never a Windows path.
+  it.skipIf(process.platform === "win32")(
+    "streams, separates stderr, spawns and kills through the VM's shell",
+    async () => {
+      const scratch = mkdtempSync(join(tmpdir(), "sbox-freestyle-tail-"));
+      try {
+        const client = createSandboxClient({
+          provider: freestyle({
+            apiKey: "fs_test",
+            streaming: { maxPollMs: 50, minPollMs: 20, tmpDir: scratch },
+          }),
+          telemetry: false,
+        });
+        const sb = await client.create();
+        state.realShell = true;
 
-      const stamps: { at: number; data: string }[] = [];
-      const t0 = Date.now();
-      let exitAt = 0;
-      for await (const ev of sb.commands.run("echo one; sleep 0.6; echo two")) {
-        if (ev.type === "stdout") {
-          stamps.push({ at: Date.now() - t0, data: ev.data });
-        } else if (ev.type === "exit") {
-          exitAt = Date.now() - t0;
+        const stamps: { at: number; data: string }[] = [];
+        const t0 = Date.now();
+        let exitAt = 0;
+        for await (const ev of sb.commands.run(
+          "echo one; sleep 0.6; echo two"
+        )) {
+          if (ev.type === "stdout") {
+            stamps.push({ at: Date.now() - t0, data: ev.data });
+          } else if (ev.type === "exit") {
+            exitAt = Date.now() - t0;
+          }
         }
+        const first = stamps.find((s) => s.data.includes("one"));
+        expect(first).toBeDefined();
+        expect(exitAt - first!.at).toBeGreaterThan(300);
+
+        const r = await sb.commands.run("echo out; echo err >&2; exit 3", {
+          cwd: scratch,
+        });
+        expect(r).toMatchObject({
+          exitCode: 3,
+          stderr: "err\n",
+          stdout: "out\n",
+        });
+
+        const p = await sb.commands.spawn("echo bg");
+        expect((await p.wait()).stdout).toBe("bg\n");
+
+        const sleeper = await sb.commands.spawn("sleep 30");
+        await sb.commands.kill(sleeper.id);
+        expect((await sleeper.wait()).exitCode).toBe(143);
+
+        // stream: false is one buffered vm.exec.
+        const before = state.calls.filter((c) => c.method === "vm.exec").length;
+        expect(
+          (await sb.commands.run("echo quick", { stream: false })).stdout
+        ).toBe("quick\n");
+        expect(
+          state.calls.filter((c) => c.method === "vm.exec").length - before
+        ).toBe(1);
+      } finally {
+        rmSync(scratch, { force: true, recursive: true });
       }
-      const first = stamps.find((s) => s.data.includes("one"));
-      expect(first).toBeDefined();
-      expect(exitAt - first!.at).toBeGreaterThan(300);
-
-      const r = await sb.commands.run("echo out; echo err >&2; exit 3", {
-        cwd: scratch,
-      });
-      expect(r).toMatchObject({
-        exitCode: 3,
-        stderr: "err\n",
-        stdout: "out\n",
-      });
-
-      const p = await sb.commands.spawn("echo bg");
-      expect((await p.wait()).stdout).toBe("bg\n");
-
-      const sleeper = await sb.commands.spawn("sleep 30");
-      await sb.commands.kill(sleeper.id);
-      expect((await sleeper.wait()).exitCode).toBe(143);
-
-      // stream: false is one buffered vm.exec.
-      const before = state.calls.filter((c) => c.method === "vm.exec").length;
-      expect(
-        (await sb.commands.run("echo quick", { stream: false })).stdout
-      ).toBe("quick\n");
-      expect(
-        state.calls.filter((c) => c.method === "vm.exec").length - before
-      ).toBe(1);
-    } finally {
-      rmSync(scratch, { force: true, recursive: true });
-    }
-  }, 30_000);
+    },
+    30_000
+  );
 
   it('runs one buffered vm.exec per command with mode "off"', async () => {
     const sb = await createSandboxClient({
