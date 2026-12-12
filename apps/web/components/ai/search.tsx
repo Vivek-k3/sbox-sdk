@@ -20,6 +20,7 @@ import { Presence } from "@radix-ui/react-presence";
 import { DefaultChatTransport } from "ai";
 import type { Tool, UIToolInvocation } from "ai";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
+import { useSearchContext } from "fumadocs-ui/contexts/search";
 import {
   Bookmark,
   Check,
@@ -44,6 +45,8 @@ import {
 import type { ComponentProps, ReactNode, SyntheticEvent } from "react";
 
 import type { SearchTool } from "@/app/api/chat/route";
+import { parseAskAiError } from "@/lib/ask-ai-errors";
+import { slimMessagesForRequest } from "@/lib/ask-ai-request";
 import { POSTHOG_DISTINCT_ID_HEADER } from "@/lib/posthog-analytics";
 import { cn } from "@/lib/utils";
 
@@ -201,7 +204,43 @@ const Sources = ({ message }: { message: UIMessage }) => {
   );
 };
 
-const Message = ({ message }: { message: UIMessage }) => {
+/**
+ * Friendly error banner. Only ever shows our own fixed sentences (see
+ * `parseAskAiError`), never a raw provider or network error, and offers the
+ * docs search dialog as the fallback.
+ */
+const ErrorNotice = ({ error }: { error: Error }) => {
+  const { setOpenSearch } = useSearchContext();
+  const { message } = parseAskAiError(error.message);
+
+  return (
+    <div
+      className="mb-2 flex flex-col items-start gap-2 rounded-lg border border-fd-border bg-fd-secondary px-3 py-2 text-fd-muted-foreground text-xs"
+      role="alert"
+    >
+      <p>{message}</p>
+      <button
+        className="font-medium text-fd-foreground underline underline-offset-2 transition-colors hover:text-fd-primary"
+        onClick={() => {
+          posthog.capture("ai_chat_error_search_clicked");
+          setOpenSearch(true);
+        }}
+        type="button"
+      >
+        Search the docs
+      </button>
+    </div>
+  );
+};
+
+const Message = ({
+  message,
+  active,
+}: {
+  message: UIMessage;
+  /** True while this is the message currently being generated. */
+  active: boolean;
+}) => {
   if (message.role === "user") {
     const text = (message.parts ?? [])
       .map((part) => (part.type === "text" ? part.text : ""))
@@ -220,6 +259,12 @@ const Message = ({ message }: { message: UIMessage }) => {
     .map((part) => (part.type === "text" ? part.text : ""))
     .join("");
   const hasText = markdown.trim().length > 0;
+
+  // A failed request can leave an empty assistant message behind. Without this
+  // it would shimmer "Thinking" forever even though nothing is running.
+  if (!(hasText || active) && collectSources(message).length === 0) {
+    return null;
+  }
 
   return (
     <div>
@@ -493,7 +538,7 @@ export const AISearch = ({ children }: { children: ReactNode }) => {
     id: "search",
     onError: (error) => {
       posthog.capture("ai_chat_error", {
-        error_message: error.message,
+        error_code: parseAskAiError(error.message).code,
         trace_id: activeTraceId.current,
       });
       activeTraceId.current = null;
@@ -519,6 +564,15 @@ export const AISearch = ({ children }: { children: ReactNode }) => {
       api: "/api/chat",
       headers: () => ({
         [POSTHOG_DISTINCT_ID_HEADER]: posthog.get_distinct_id(),
+      }),
+      // Send plain-text turns only; the server re-validates and caps anyway.
+      prepareSendMessagesRequest: ({ body, id, messages, trigger }) => ({
+        body: {
+          ...body,
+          id,
+          messages: slimMessagesForRequest(messages),
+          trigger,
+        },
       }),
     }),
   });
@@ -590,6 +644,7 @@ export const AISearchPanel = () => {
   const messages = chat.messages.filter((message) => message.role !== "system");
   // `submitted` = request sent, response not started yet (no assistant message).
   const pending = chat.status === "submitted";
+  const generating = pending || chat.status === "streaming";
 
   return (
     <>
@@ -663,19 +718,18 @@ export const AISearchPanel = () => {
             ) : (
               <List className="flex-1 py-2">
                 <div className="flex flex-col gap-5 px-2">
-                  {messages.map((message) => (
-                    <Message key={message.id} message={message} />
+                  {messages.map((message, index) => (
+                    <Message
+                      active={generating && index === messages.length - 1}
+                      key={message.id}
+                      message={message}
+                    />
                   ))}
                   {pending && <Thinking label="Thinking" />}
                 </div>
               </List>
             )}
-            {chat.error && (
-              <div className="mb-2 rounded-lg border border-fd-border bg-fd-secondary px-3 py-2 text-fd-muted-foreground text-xs">
-                {chat.error.message ||
-                  "Something went wrong. Please try again."}
-              </div>
-            )}
+            {chat.error && <ErrorNotice error={chat.error} />}
             <Composer />
           </div>
         </div>

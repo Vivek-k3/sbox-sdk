@@ -32,3 +32,34 @@ pnpm --filter web types    # tsc --noEmit
 Drop an `.mdx` file under `content/docs/` with `title` + `description`
 frontmatter, then add its slug to the relevant `meta.json`. To document option
 types, point `<AutoTypeTable>` at the interface in the SDK source.
+
+## Ask AI limits and cost controls
+
+`/api/chat` (the Ask AI panel) is public and unauthenticated, so it is limited
+before it ever calls the model. All values are optional env vars.
+
+| Env                                                | Default                              | Meaning                                                                                                                                                                       |
+| -------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENROUTER_API_KEY`                               | none                                 | Required. Missing key returns a friendly "unavailable" response.                                                                                                              |
+| `OPENROUTER_MODEL`                                 | `openrouter/free`                    | Only this model is ever called. No fallback model or key exists. A model counts as free only if it is `openrouter/free` or ends in `:free`; anything else is treated as paid. |
+| `ASK_AI_DAILY_CAP`                                 | none for free models, `300` for paid | Hard cap on requests per 24h across all visitors. A paid model always has one; `0` or a non-number never means unlimited.                                                     |
+| `AI_RATELIMIT_MAX` / `AI_RATELIMIT_WINDOW_SECONDS` | `10` / `60`                          | Per-IP requests per window.                                                                                                                                                   |
+| `AI_RATELIMIT_DAILY_MAX`                           | `50`                                 | Per-IP requests per 24h.                                                                                                                                                      |
+
+Other caps are constants in `lib/ask-ai-config.ts`: 256 KB request body, 1,000
+characters per question, the last 6 messages forwarded, and 1,024 output tokens
+per model step.
+
+Limits use Upstash Redis when `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN` are set. Without it, or if Upstash errors (for
+example its quota is spent), they fall back to an in-memory window that is best
+effort: each serverless instance counts separately and resets on a cold start.
+The one exception is the global cap for a paid model, which denies requests
+rather than falling back when a configured Redis errors.
+
+When the model provider returns a rate-limit, quota or credit error (429, 402,
+or matching text), the panel shows "Ask AI is busy right now. Search the docs or
+try again later." with a button that opens docs search. Raw provider errors are
+never sent to the browser. The shared contract is in `lib/ask-ai-errors.ts`.
+
+Run the unit tests with `pnpm --filter web test`.

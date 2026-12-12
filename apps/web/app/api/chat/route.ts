@@ -15,30 +15,36 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
  */
 import { withTracing } from "@posthog/ai";
 import { convertToModelMessages, stepCountIs, streamText, tool } from "ai";
-import type { UIMessage } from "ai";
 import { Document } from "flexsearch";
 import type { DocumentData } from "flexsearch";
 import { after } from "next/server";
 import type { PostHog } from "posthog-node";
 import { z } from "zod";
 
+import { MAX_OUTPUT_TOKENS, resolveAskAiConfig } from "@/lib/ask-ai-config";
+import type { AskAiConfig } from "@/lib/ask-ai-config";
+import {
+  askAiErrorResponse,
+  classifyUpstreamError,
+  serializeAskAiError,
+} from "@/lib/ask-ai-errors";
+import { createAskAiLimiters, guardAskAiRequest } from "@/lib/ask-ai-guard";
+import type { AskAiLimiters } from "@/lib/ask-ai-guard";
 import { getPostHogDistinctIdFromRequest } from "@/lib/posthog-analytics";
 import { getPostHogClient } from "@/lib/posthog-server";
-import { getClientId, rateLimit } from "@/lib/rate-limit";
+import { getClientId } from "@/lib/rate-limit";
 import { source } from "@/lib/source";
 
 // Allow up to 30s of streaming on serverless platforms (e.g. Vercel).
 export const maxDuration = 30;
 
 /**
- * Model used when `OPENROUTER_MODEL` is unset. `openrouter/free` is OpenRouter's
- * free auto-router: it picks an available free, tool-capable model per request,
- * which sidesteps the per-model rate limits individual free models hit. Pin a
- * specific one via `OPENROUTER_MODEL` (e.g. `openai/gpt-oss-120b:free` or
- * `qwen/qwen3-coder:free`) — it must support function calling for `search`.
- * See the "free + tools" list at https://openrouter.ai/models?max_price=0.
+ * Cost and launch-load guardrails live in `lib/ask-ai-*.ts`: the model defaults
+ * to the free `openrouter/free` router (`OPENROUTER_MODEL` overrides it, and a
+ * paid model always gets a hard `ASK_AI_DAILY_CAP`), per-IP minute and day
+ * limits run before the model is called, request size and output tokens are
+ * capped, and upstream rate-limit/quota errors become a friendly message.
  */
-const DEFAULT_MODEL = "openrouter/free";
 
 /** Cap per-result content so a handful of pages never blows the model's context. */
 const MAX_CONTENT_CHARS = 4000;
@@ -134,7 +140,7 @@ const createSearchTool = ({
       return docs;
     },
     inputSchema: z.object({
-      limit: z.number().int().min(1).max(20).default(8),
+      limit: z.number().int().min(1).max(8).default(8),
       query: z.string().describe("A natural-language search query."),
     }),
   });
@@ -151,53 +157,54 @@ const systemPrompt = [
   "Prefer concise answers with fenced code examples. If the docs do not cover something, say so plainly instead of guessing.",
 ].join("\n");
 
+// Limiters hold per-instance state, so build them once per config, lazily.
+let limiterCache: { key: string; limiters: AskAiLimiters } | undefined;
+
+const getLimiters = (config: AskAiConfig): AskAiLimiters => {
+  const key = JSON.stringify(config);
+  if (limiterCache?.key !== key) {
+    limiterCache = { key, limiters: createAskAiLimiters(config) };
+  }
+  return limiterCache.limiters;
+};
+
 export const POST = async (req: Request) => {
   const clientId = getClientId(req);
   const posthog = getPostHogClient();
+  const config = resolveAskAiConfig();
 
-  // Fair-use throttle first, so abuse never reaches the (paid) model call.
-  const { success, limit, remaining, reset } = await rateLimit(clientId);
-  if (!success) {
-    const retryAfter = Math.max(1, Math.ceil((reset - Date.now()) / 1000));
-    const distinctId = getPostHogDistinctIdFromRequest(req, clientId);
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    console.error("Ask AI: OPENROUTER_API_KEY is not set.");
+    return askAiErrorResponse("unavailable", 503);
+  }
+
+  // Fair-use throttle, size caps and the daily cap come first, so abuse never
+  // reaches the model call.
+  const guard = await guardAskAiRequest(req, {
+    clientId,
+    limiters: getLimiters(config),
+  });
+  if (!guard.ok) {
     posthog.capture({
-      distinctId,
-      event: "ai_chat_rate_limit_hit",
-      properties: { rate_limit: limit, retry_after_seconds: retryAfter },
+      distinctId: getPostHogDistinctIdFromRequest(req, clientId),
+      event: "ai_chat_rejected",
+      properties: {
+        reason: guard.reason,
+        retry_after_seconds: guard.retryAfterSeconds,
+      },
     });
     after(async () => {
       await posthog.flush();
     });
-    return new Response(
-      "You've reached the Ask AI usage limit. Please wait a moment and try again.",
-      {
-        headers: {
-          "Retry-After": String(retryAfter),
-          "X-RateLimit-Limit": String(limit),
-          "X-RateLimit-Remaining": String(remaining),
-          "X-RateLimit-Reset": String(reset),
-        },
-        status: 429,
-      }
-    );
-  }
-
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    return new Response("Missing OPENROUTER_API_KEY environment variable.", {
-      status: 500,
-    });
+    return guard.response;
   }
 
   // Build the provider per request so the API key is read at request time
   // rather than captured at module load (when env may not yet be populated).
   const openrouter = createOpenRouter({ apiKey });
-  const {
-    messages,
-    trace_id: clientTraceId,
-  }: { messages: UIMessage[]; trace_id?: string } = await req.json();
-  const modelId = process.env.OPENROUTER_MODEL ?? DEFAULT_MODEL;
-  const traceId = clientTraceId ?? crypto.randomUUID();
+  const { messages, traceId } = guard;
+  const { modelId } = config;
   const distinctId = getPostHogDistinctIdFromRequest(req, clientId);
 
   posthog.capture({
@@ -210,8 +217,20 @@ export const POST = async (req: Request) => {
     },
   });
 
+  let modelMessages: Awaited<ReturnType<typeof convertToModelMessages>>;
+  try {
+    modelMessages = await convertToModelMessages(messages);
+  } catch {
+    return askAiErrorResponse("bad_request", 400);
+  }
+
   const result = streamText({
-    messages: await convertToModelMessages(messages),
+    abortSignal: req.signal,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    // No automatic retries: a retry against a rate-limited upstream just burns
+    // more of the daily quota. The user gets the friendly message instead.
+    maxRetries: 0,
+    messages: modelMessages,
     model: withTracing(openrouter.chat(modelId), posthog, {
       posthogCaptureImmediate: true,
       posthogDistinctId: distinctId,
@@ -232,5 +251,18 @@ export const POST = async (req: Request) => {
     await posthog.flush();
   });
 
-  return result.toUIMessageStreamResponse();
+  return result.toUIMessageStreamResponse({
+    // Never stream a raw provider error to the browser. Rate-limit, quota and
+    // credit errors become "busy"; everything else "unavailable".
+    onError: (error) => {
+      const code = classifyUpstreamError(error);
+      console.error("Ask AI upstream error:", code, error);
+      posthog.capture({
+        distinctId,
+        event: "ai_chat_upstream_error",
+        properties: { code, model: modelId, trace_id: traceId },
+      });
+      return serializeAskAiError(code);
+    },
+  });
 };
