@@ -17,31 +17,50 @@ pnpm start
 
 ## What it shows
 
-- **An in-process gateway** (`gateway.ts`) — the SDK's own
+- **An in-process gateway** (`gateway.ts`): the SDK's own
   `createGatewayHandler` (`sbox-sdk/cloud/server`) over a loopback HTTP
   server, in front of the `memory()` provider. Its `resolve` checks the API
-  key and, on creates only, calls the budget layer's `enforceCreate` — a cap
+  key and, on creates only, calls the budget layer's `enforceCreate`. A cap
   refuses _new_ sandboxes, never running ones.
-- **A budget layer** (`budget.ts`) — per-customerId estimated spend at a
+- **A budget layer** (`budget.ts`): per-customerId estimated spend at a
   fixed fake rate ($0.36/hour → $0.0001/second) against a controllable clock,
   so a month of spend plays out in seconds. `acme`'s cap is $0 (a suspended
   customer); `beta`'s is $0.001. Crossing 80% or 100% of a cap POSTs a
   `budget.threshold` event to the webhook URL, signed exactly like sbox cloud
   signs it (`sbox-signature: t=<unix>,v1=<HMAC-SHA256 hex>` of `"<t>.<body>"`).
   Past the cap, creates throw `SandboxError` `code: "QuotaExceeded"`,
-  `reason: "budget"`, `retryable: false` — the hosted error shape, message and
+  `reason: "budget"`, `retryable: false`, the hosted error shape, message and
   all.
-- **A webhook receiver** (`receiver.ts` + `verify.ts`) — verifies the
+- **A webhook receiver** (`receiver.ts` + `verify.ts`): verifies the
   signature over the raw body, enforces the 300-second timestamp tolerance,
   and dedupes on event id. `verify.ts` is a drop-in verifier you can copy
   into a real endpoint.
-- **A client script** (`caps.ts`) — plain `createSandboxClient` +
+- **A client script** (`caps.ts`): plain `createSandboxClient` +
   `cloud({ baseUrl, apiKey: "local", customerId })`, the same API you'd point
   at the real gateway. It shows `acme`'s create refused with
-  `reason: "budget"` (and how to detect it: a non-retryable `QuotaExceeded`;
-  rate limits are `QuotaExceeded` too, but retryable), `beta`'s create
-  succeeding, a command running in a sandbox `acme` created _before_ the cap
-  landed, and both webhooks verified.
+  `reason: "budget"`, `beta`'s create succeeding, a command running in a
+  sandbox `acme` created _before_ the cap landed, and both webhooks verified.
+
+## Detecting a refusal
+
+Import `isBudgetError` from `sbox-sdk`. It is true only for a `QuotaExceeded`
+error whose `reason` is `"budget"`, the shape the gateway puts on the wire for a
+create past a spend cap. A rate limit is also `QuotaExceeded`, but it is
+retryable and has no `reason`, so it is not matched:
+
+```ts
+import { isBudgetError } from "sbox-sdk";
+
+try {
+  await client.create();
+} catch (error) {
+  if (isBudgetError(error)) {
+    // Retrying cannot help until the cap is raised or the month rolls over.
+  } else {
+    throw error;
+  }
+}
+```
 
 ## Expected output
 
@@ -55,7 +74,7 @@ acme: ran a command: hello from acme
 acme: monthly budget set to $0.00
 acme: create refused (QuotaExceeded, retryable: false)
       [sbox] [gateway] customer "acme" monthly budget reached ($0.00 of $0.00); raise it at https://platform.sbox-sdk.dev/~/customers
-      wire: HTTP 429 {"error":{"code":"QuotaExceeded","message":"customer \"acme\" monthly budget reached ($0.00 of $0.00); raise it at https://platform.sbox-sdk.dev/~/customers","provider":"gateway","retryable":false,"reason":"budget"}}
+      wire: HTTP 429 {"error":{"code":"QuotaExceeded","message":"customer \"acme\" monthly budget reached ($0.00 of $0.00); raise it at https://platform.sbox-sdk.dev/~/customers","provider":"gateway","reason":"budget","retryable":false}}
 beta: created mem_2
 beta: monthly budget set to $0.001
 beta: spent $0.0009 of $0.001 -> webhook budget.threshold evt_0c3738df82d68557 at 80% (signature verified)
@@ -70,19 +89,19 @@ cleanup: destroyed 2 of 2 sandboxes
 
 Everything here runs on your machine: the gateway, the provider, the clock,
 and the billing math are all local stand-ins. The wire behavior is what
-[sbox cloud](https://www.sbox-sdk.dev/cloud) does for real — tag creates with
+[sbox cloud](https://www.sbox-sdk.dev/cloud) does for real: tag creates with
 `cloud({ customerId })`, get per-customer estimated spend and monthly caps,
 the same `QuotaExceeded` / `reason: "budget"` refusal shape, and the same
-signed `budget.threshold` webhooks — backed by real compute. You bring your
+signed `budget.threshold` webhooks, backed by real compute. You bring your
 own provider keys; providers bill you directly.
 
 ## Files
 
 | File           | Role                                                             |
 | -------------- | ---------------------------------------------------------------- |
-| `caps.ts`      | The demo client — `pnpm start` runs this                         |
+| `caps.ts`      | The demo client: `pnpm start` runs this                          |
 | `gateway.ts`   | HTTP server wrapping `createGatewayHandler` + budget enforcement |
 | `budget.ts`    | Spend ledger, caps, threshold alerts, webhook signing            |
 | `receiver.ts`  | Local webhook endpoint                                           |
 | `verify.ts`    | `sbox-signature` verification + delivery dedupe (copyable)       |
-| `caps.test.ts` | Vitest e2e — runs `pnpm start` and asserts on the output         |
+| `caps.test.ts` | Vitest e2e: runs `pnpm start` and asserts on the output          |

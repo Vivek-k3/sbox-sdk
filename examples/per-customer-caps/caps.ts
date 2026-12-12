@@ -3,13 +3,13 @@
  * in-process gateway (the SDK's own `createGatewayHandler` over loopback
  * HTTP, backed by the in-memory provider) tags each create with the app's
  * end-customer id, estimates spend from sandbox lifetime, and refuses
- * creates past a monthly cap — while signed `budget.threshold` webhooks go
+ * creates past a monthly cap, while signed `budget.threshold` webhooks go
  * to a local receiver. See README.md.
  */
 import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-import { SandboxError, createSandboxClient } from "sbox-sdk";
+import { createSandboxClient, isBudgetError } from "sbox-sdk";
 import type { Sandbox } from "sbox-sdk";
 import { cloud } from "sbox-sdk/cloud";
 
@@ -25,17 +25,6 @@ import { startReceiver } from "./receiver.js";
 const API_KEY = "local";
 /** beta's monthly cap: 10 sandbox-seconds at the fake rate. */
 const BETA_CAP_USD = 0.001;
-
-/**
- * A create the gateway refused because a spend cap was reached. The hosted
- * error carries `reason: "budget"`; until the SDK exposes it (and the
- * `isBudgetError` helper), a non-retryable QuotaExceeded is the tell — rate
- * limits are QuotaExceeded too, but retryable.
- */
-const isBudgetError = (err: unknown): err is SandboxError =>
-  err instanceof SandboxError &&
-  err.code === "QuotaExceeded" &&
-  ((err as { reason?: string }).reason === "budget" || !err.retryable);
 
 export const run = async (log: (line: string) => void): Promise<void> => {
   const clock = createClock();

@@ -2,7 +2,7 @@
  * The example's in-process gateway: the SDK's own `createGatewayHandler`
  * over a real loopback HTTP server, in front of the in-memory provider.
  * `resolve` checks the API key and enforces the per-customer monthly cap on
- * creates only — a cap refuses new sandboxes, never running ones.
+ * creates only: a cap refuses new sandboxes, never running ones.
  */
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -62,38 +62,6 @@ const sendResponse = async (
   res.end();
 };
 
-/**
- * sbox cloud tags QuotaExceeded refusals with `reason: "budget"` in the JSON
- * body. This sbox-sdk version does not carry `reason` over the wire yet (it
- * is being added to the protocol), so the sim stamps it onto error bodies
- * itself — the wire then matches the hosted shape exactly.
- */
-const withBudgetReason =
-  (
-    handler: (req: Request) => Promise<Response>
-  ): ((req: Request) => Promise<Response>) =>
-  async (req) => {
-    const res = await handler(req);
-    if (res.status !== 429) {
-      return res;
-    }
-    let body: { error?: Record<string, unknown> };
-    try {
-      body = (await res.json()) as typeof body;
-    } catch {
-      return res;
-    }
-    const { error } = body;
-    if (
-      error?.code === "QuotaExceeded" &&
-      error.retryable === false &&
-      !("reason" in error)
-    ) {
-      error.reason = "budget";
-    }
-    return Response.json(body, { status: res.status });
-  };
-
 export interface GatewayOptions {
   apiKey: string;
   budgets: Budgets;
@@ -107,30 +75,27 @@ export interface Gateway {
 
 export const startGateway = async (opts: GatewayOptions): Promise<Gateway> => {
   const provider = opts.provider ?? memory();
-  const handler = withBudgetReason(
-    createGatewayHandler({
-      onEvent: (event) => {
-        opts.budgets.record(event);
-      },
-      resolve: (req, { customerId }) => {
-        if (req.headers.get("authorization") !== `Bearer ${opts.apiKey}`) {
-          throw new SandboxError("Unauthorized", "bad api key", {
-            provider: "gateway",
-          });
-        }
-        const isCreate =
-          req.method === "POST" &&
-          new URL(req.url).pathname === "/v1/sandboxes";
-        if (isCreate && customerId) {
-          // Refuse the create when this end customer is at its monthly cap.
-          opts.budgets.enforceCreate(customerId);
-        } else {
-          opts.budgets.tick();
-        }
-        return provider;
-      },
-    })
-  );
+  const handler = createGatewayHandler({
+    onEvent: (event) => {
+      opts.budgets.record(event);
+    },
+    resolve: (req, { customerId }) => {
+      if (req.headers.get("authorization") !== `Bearer ${opts.apiKey}`) {
+        throw new SandboxError("Unauthorized", "bad api key", {
+          provider: "gateway",
+        });
+      }
+      const isCreate =
+        req.method === "POST" && new URL(req.url).pathname === "/v1/sandboxes";
+      if (isCreate && customerId) {
+        // Refuse the create when this end customer is at its monthly cap.
+        opts.budgets.enforceCreate(customerId);
+      } else {
+        opts.budgets.tick();
+      }
+      return provider;
+    },
+  });
 
   const server: Server = createServer(async (req, res) => {
     try {
