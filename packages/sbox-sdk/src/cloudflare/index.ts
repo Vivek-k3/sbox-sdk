@@ -607,9 +607,92 @@ function stripCookie(headers: Headers, name: string): void {
   }
 }
 
+/** How a preview request carried its credential, so it can be scrubbed. */
+type PreviewScrub =
+  | {
+      mode: "subdomain";
+      /** Token-less preview host the app should see (includes any port). */
+      publicHost: string;
+      /** Host the browser actually requested (carries the token). */
+      requestedHost: string;
+      token?: string;
+    }
+  | { mode: "path"; token?: string };
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Remove the preview credential from every header the browser derives from the
+ * tokenized URL, so it never reaches the app:
+ *
+ * - subdomain mode: the token lives in the host label, so `Origin`, `Referer`,
+ *   `Sec-WebSocket-Origin`, `X-Forwarded-Host` and `Forwarded` have the
+ *   tokenized host swapped for the token-less one. `Host` is *set* (not
+ *   deleted) to that token-less host: the Durable Object forwards the request
+ *   to `container.getTcpPort(port).fetch()`, which passes headers through
+ *   as-is, so an explicit token-less `Host` matches the (already rewritten)
+ *   target URL whether or not the runtime re-derives it.
+ * - path mode: sub-resource requests carry `Referer: …?token=…`; the `token`
+ *   query parameter is dropped from it, and the header is deleted if it cannot
+ *   be parsed.
+ *
+ * As a backstop, any other header whose value still contains the credential is
+ * deleted rather than forwarded.
+ */
+function scrubPreviewHeaders(headers: Headers, scrub: PreviewScrub): void {
+  if (scrub.mode === "subdomain") {
+    const from = new RegExp(escapeRegExp(scrub.requestedHost), "gi");
+    for (const name of [
+      "Origin",
+      "Referer",
+      "Sec-WebSocket-Origin",
+      "X-Forwarded-Host",
+      "Forwarded",
+    ]) {
+      const value = headers.get(name);
+      if (value !== null) {
+        headers.set(name, value.replace(from, scrub.publicHost));
+      }
+    }
+    headers.set("Host", scrub.publicHost);
+  } else {
+    const referer = headers.get("Referer");
+    if (referer !== null) {
+      try {
+        const ref = new URL(referer);
+        const value = ref.searchParams.get("token");
+        if (value !== null && isPreviewToken(value)) {
+          ref.searchParams.delete("token");
+        }
+        headers.set("Referer", ref.toString());
+      } catch {
+        headers.delete("Referer");
+      }
+    }
+  }
+
+  const token = scrub.token?.toLowerCase();
+  if (token) {
+    // The worker lib omits `Headers` iteration typings; the runtime has them.
+    const all = headers as unknown as Iterable<[string, string]>;
+    const leaking: string[] = [];
+    for (const [name, value] of all) {
+      if (value.toLowerCase().includes(token)) {
+        leaking.push(name);
+      }
+    }
+    for (const name of leaking) {
+      headers.delete(name);
+    }
+  }
+}
+
 /**
  * Forward to the sandbox's Durable Object, preserving method, body and
- * headers. (`new Request(url, { ...request })` would drop all of them: a
+ * headers (minus the preview credential, see `scrubPreviewHeaders`).
+ * (`new Request(url, { ...request })` would drop all of them: a
  * `Request`'s fields are prototype getters, not own enumerable properties.)
  */
 function forwardToSandbox(
@@ -617,8 +700,10 @@ function forwardToSandbox(
   request: Request,
   target: URL,
   port: number,
-  headers: Headers
+  headers: Headers,
+  scrub: PreviewScrub
 ): Promise<Response> {
+  scrubPreviewHeaders(headers, scrub);
   headers.set("X-Sbox-Port", String(port));
   return stub.fetch(
     new Request(target.toString(), new Request(request, { headers }))
@@ -633,8 +718,11 @@ function forwardToSandbox(
  * Private path previews authenticate with the `?token=` query parameter on the
  * first request; the response then sets an `HttpOnly` cookie scoped to that
  * preview's path so sub-resources, fetches and WebSockets keep working. The
- * token and that cookie are stripped before the request reaches the sandbox.
- * The app's own `Authorization` header and cookies are never touched.
+ * token and that cookie are stripped before the request reaches the sandbox,
+ * as is the token from `Referer` (path mode) or the tokenized host from `Host`,
+ * `Origin`, `Referer`, `Sec-WebSocket-Origin`, `X-Forwarded-Host` and
+ * `Forwarded` (subdomain mode). The app's own `Authorization` header and
+ * cookies are never touched.
  */
 export async function handlePreviewRequest(
   request: Request,
@@ -662,7 +750,13 @@ export async function handlePreviewRequest(
         request,
         target,
         parsed.port,
-        new Headers(request.headers)
+        new Headers(request.headers),
+        {
+          mode: "subdomain",
+          publicHost: target.host,
+          requestedHost: url.host,
+          token: parsed.token,
+        }
       );
     }
   }
@@ -725,7 +819,10 @@ export async function handlePreviewRequest(
   const headers = new Headers(request.headers);
   stripCookie(headers, PREVIEW_COOKIE);
 
-  const res = await forwardToSandbox(stub, request, targetUrl, port, headers);
+  const res = await forwardToSandbox(stub, request, targetUrl, port, headers, {
+    mode: "path",
+    token,
+  });
 
   // Remember a query token for this preview only (path-scoped, not readable by
   // page scripts) so sub-resources and sockets don't need `?token=` too.

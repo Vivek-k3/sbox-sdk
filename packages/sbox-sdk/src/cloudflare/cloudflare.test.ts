@@ -1583,6 +1583,188 @@ describe("review fixes: preview forwarding (H1, M3)", () => {
   });
 });
 
+describe("review fixes: preview token never reaches the app via headers", () => {
+  /** Assert the token appears nowhere in the forwarded URL or any header. */
+  function expectNoToken(
+    call: { headers: Record<string, string>; url: string },
+    token: string
+  ) {
+    expect(call.url.toLowerCase()).not.toContain(token);
+    for (const [name, value] of Object.entries(call.headers)) {
+      expect(value.toLowerCase(), `header ${name}`).not.toContain(token);
+    }
+  }
+
+  async function subdomainPrivate(name: string) {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewDomain: PREVIEW_DOMAIN,
+    }).create({ name }, ctx);
+    const p = await h.exposePort!(3000, { private: true }, ctx);
+    const token = /-([a-z2-7]{26})\./.exec(p.url)![1]!;
+    const tokenHost = new URL(p.url).host;
+    const publicHost = tokenHost.replace(`-${token}`, "");
+    return { binding, p, publicHost, token, tokenHost };
+  }
+
+  it("subdomain: Host, Origin, Referer, X-Forwarded-Host and Forwarded are rewritten to the token-less host", async () => {
+    const { binding, p, publicHost, token, tokenHost } =
+      await subdomainPrivate("hdr-sub");
+    const res = await handlePreviewRequest(
+      new Request(`${p.url}page`, {
+        headers: {
+          Cookie: "a=1",
+          Forwarded: `for=1.2.3.4;host=${tokenHost};proto=https`,
+          Host: tokenHost,
+          Origin: `https://${tokenHost}`,
+          Referer: `https://${tokenHost}/prev?x=1`,
+          "X-Forwarded-Host": tokenHost,
+          "X-App": "keep",
+        },
+        method: "POST",
+        body: "x",
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect(res?.status).toBe(200);
+    const call = state.tcpFetchCalls.at(-1)!;
+    expectNoToken(call, token);
+    expect(call.headers.host).toBe(publicHost);
+    expect(call.headers.origin).toBe(`https://${publicHost}`);
+    expect(call.headers.referer).toBe(`https://${publicHost}/prev?x=1`);
+    expect(call.headers["x-forwarded-host"]).toBe(publicHost);
+    expect(call.headers.forwarded).toBe(
+      `for=1.2.3.4;host=${publicHost};proto=https`
+    );
+    // The app's own headers are untouched.
+    expect(call.headers["x-app"]).toBe("keep");
+    expect(call.headers.cookie).toBe("a=1");
+  });
+
+  it("subdomain: sets a token-less Host even when the client sent none, and drops stray headers that echo the token", async () => {
+    const { binding, p, publicHost, token } =
+      await subdomainPrivate("hdr-sub2");
+    await handlePreviewRequest(
+      new Request(p.url, {
+        headers: { "X-Original-Host": p.url, "X-Other": "ok" },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    const call = state.tcpFetchCalls.at(-1)!;
+    expectNoToken(call, token);
+    expect(call.headers.host).toBe(publicHost);
+    expect(call.headers["x-original-host"]).toBeUndefined();
+    expect(call.headers["x-other"]).toBe("ok");
+  });
+
+  it("subdomain WebSocket upgrades: no forwarded header carries the token", async () => {
+    const { binding, p, publicHost, token, tokenHost } =
+      await subdomainPrivate("hdr-sub-ws");
+    const res = await handlePreviewRequest(
+      new Request(`${p.url}sock`, {
+        headers: {
+          Host: tokenHost,
+          Origin: `https://${tokenHost}`,
+          "Sec-WebSocket-Origin": `https://${tokenHost}`,
+          Upgrade: "websocket",
+        },
+      }),
+      binding,
+      { previewDomain: PREVIEW_DOMAIN }
+    );
+    expect((res as Response & { webSocket?: unknown }).webSocket).toBeTruthy();
+    const call = state.tcpFetchCalls.at(-1)!;
+    expect(call.headers.upgrade).toBe("websocket");
+    expectNoToken(call, token);
+    expect(call.headers.origin).toBe(`https://${publicHost}`);
+    expect(call.headers["sec-websocket-origin"]).toBe(`https://${publicHost}`);
+  });
+
+  it("path: ?token= is removed from Referer (other params and app Referer kept); unparseable Referer is dropped", async () => {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewOrigin: PREVIEW_ORIGIN,
+    }).create({ name: "hdr-path" }, ctx);
+    const p = await h.exposePort!(8080, { private: true }, ctx);
+    const token = (p.auth as { token: string }).token;
+    const cookie = `sbox_preview_token=${token}`;
+
+    const cases: { referer: string; expected?: string }[] = [
+      {
+        expected: `${PREVIEW_ORIGIN}/__sbox/preview/hdr-path/8080/?keep=1`,
+        referer: `${PREVIEW_ORIGIN}/__sbox/preview/hdr-path/8080/?token=${token}&keep=1`,
+      },
+      {
+        expected: `${PREVIEW_ORIGIN}/__sbox/preview/hdr-path/8080/index`,
+        referer: `${PREVIEW_ORIGIN}/__sbox/preview/hdr-path/8080/index?token=${token}`,
+      },
+      // Not the preview's own URL: left alone.
+      {
+        expected: "https://other.example/page?q=1",
+        referer: "https://other.example/page?q=1",
+      },
+      // Unparseable: deleted rather than forwarded.
+      { referer: `not a url ${token}` },
+    ];
+    for (const c of cases) {
+      const res = await handlePreviewRequest(
+        new Request(pathPreview("hdr-path", 8080, "app.js"), {
+          headers: { Cookie: cookie, Referer: c.referer },
+        }),
+        binding
+      );
+      expect(res?.status).toBe(200);
+      const call = state.tcpFetchCalls.at(-1)!;
+      expectNoToken(call, token);
+      expect(call.headers.referer).toBe(c.expected);
+    }
+
+    // First request (token in the query) with an Origin: nothing leaks either.
+    await handlePreviewRequest(
+      new Request(pathPreview("hdr-path", 8080, "", `?token=${token}`), {
+        headers: { Origin: PREVIEW_ORIGIN },
+      }),
+      binding
+    );
+    const first = state.tcpFetchCalls.at(-1)!;
+    expectNoToken(first, token);
+    expect(first.headers.origin).toBe(PREVIEW_ORIGIN);
+  });
+
+  it("path WebSocket upgrades: no forwarded header carries the token", async () => {
+    const binding = await makeBinding();
+    const h = await cloudflare({
+      binding,
+      previewOrigin: PREVIEW_ORIGIN,
+    }).create({ name: "hdr-path-ws" }, ctx);
+    const p = await h.exposePort!(8080, { private: true }, ctx);
+    const token = (p.auth as { token: string }).token;
+
+    const res = await handlePreviewRequest(
+      new Request(pathPreview("hdr-path-ws", 8080, "sock", `?token=${token}`), {
+        headers: {
+          Origin: PREVIEW_ORIGIN,
+          Referer: `${PREVIEW_ORIGIN}/__sbox/preview/hdr-path-ws/8080/?token=${token}`,
+          "Sec-WebSocket-Origin": PREVIEW_ORIGIN,
+          Upgrade: "websocket",
+        },
+      }),
+      binding
+    );
+    expect((res as Response & { webSocket?: unknown }).webSocket).toBeTruthy();
+    const call = state.tcpFetchCalls.at(-1)!;
+    expect(call.headers.upgrade).toBe("websocket");
+    expectNoToken(call, token);
+    expect(call.headers.referer).toBe(
+      `${PREVIEW_ORIGIN}/__sbox/preview/hdr-path-ws/8080/`
+    );
+  });
+});
+
 describe("review fixes: subdomain preview labels (H2)", () => {
   it("round-trips UUID and mixed-case sandbox ids to the right Durable Object", async () => {
     const binding = await makeBinding();
