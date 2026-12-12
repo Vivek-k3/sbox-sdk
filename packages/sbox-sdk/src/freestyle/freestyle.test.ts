@@ -126,8 +126,11 @@ const state = {
   vms: new Map<string, VmRecord>(),
   /** Run `vm.exec` on the host's real `/bin/sh` (tail-streaming tests). */
   realShell: false,
+  /** Delay the tail wrapper's boot (real shell only) to widen the pid race. */
+  bootDelaySec: 0,
   reset() {
     this.realShell = false;
+    this.bootDelaySec = 0;
     this.calls = [];
     this.firewall.clear();
     this.identities.clear();
@@ -246,10 +249,16 @@ function runReal(
   env: Record<string, string> | undefined,
   timeoutMs: number
 ): Promise<FsExecResult> {
+  const script = state.bootDelaySec
+    ? command.replaceAll(
+        "trap : TERM INT HUP",
+        `sleep ${state.bootDelaySec}; trap : TERM INT HUP`
+      )
+    : command;
   return new Promise((resolve) => {
     execFile(
       "/bin/sh",
-      ["-c", command],
+      ["-c", script],
       { env: { ...process.env, ...env }, timeout: timeoutMs },
       (err, stdout, stderr) => {
         const statusCode =
@@ -1010,6 +1019,33 @@ describe("freestyle adapter (tail streaming)", () => {
       expect(
         state.calls.filter((c) => c.method === "vm.exec").length - before
       ).toBe(1);
+    } finally {
+      rmSync(scratch, { force: true, recursive: true });
+    }
+  }, 30_000);
+
+  it("kill() right after spawn() is not lost while the wrapper is still booting", async () => {
+    // `spawn()` resolves once the launch exec returns, but the detached wrapper
+    // records its pid a moment later. A kill that lands in that gap used to be
+    // dropped, so `sleep 30` ran to the 30 s test timeout on slow runners.
+    // Delaying the wrapper's boot makes that gap certain instead of rare.
+    const scratch = mkdtempSync(join(tmpdir(), "sbox-freestyle-boot-"));
+    try {
+      const sb = await createSandboxClient({
+        provider: freestyle({
+          apiKey: "fs_test",
+          streaming: { maxPollMs: 50, minPollMs: 20, tmpDir: scratch },
+        }),
+        telemetry: false,
+      }).create();
+      state.realShell = true;
+      state.bootDelaySec = 0.4;
+
+      const sleeper = await sb.commands.spawn("sleep 30");
+      const t0 = Date.now();
+      await sb.commands.kill(sleeper.id);
+      expect((await sleeper.wait()).exitCode).toBe(143);
+      expect(Date.now() - t0).toBeLessThan(10_000);
     } finally {
       rmSync(scratch, { force: true, recursive: true });
     }
