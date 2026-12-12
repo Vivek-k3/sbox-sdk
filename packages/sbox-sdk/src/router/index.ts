@@ -182,6 +182,48 @@ export type RouterCaps<Req extends CapabilityName> = {
     : CapabilityLevel;
 };
 
+/** One route in a {@link RoutePlan}. */
+export interface RoutePlanEntry {
+  readonly route: string;
+  readonly provider: string;
+  /** Why the route sits where it does (or why it was excluded). */
+  readonly reason: string;
+  /**
+   * The candidate's `costPerHour`, the same rate the `"cheapest"` strategy
+   * sorts by. Same unit you configured it in (the hosted gateway uses USD).
+   * Absent when the route is unpriced.
+   */
+  readonly costPerHour?: number;
+  /** Smoothed create latency (ms), when measured. */
+  readonly latencyMs?: number;
+  /**
+   * The route is cooling down after repeated failures. It is still tried, but
+   * after every healthy route.
+   */
+  readonly unhealthy?: boolean;
+  /** Epoch ms when the cooldown ends, when `unhealthy`. */
+  readonly unhealthyUntil?: number;
+  /** Set when `create()` would not try this route at all. */
+  readonly excluded?: { readonly reason: string };
+}
+
+/** What `create()` would do for a spec, without creating anything. */
+export interface RoutePlan {
+  /**
+   * Routes `create()` would try, first to last, followed by the routes it
+   * would skip (each with `excluded`). On failover it moves down the list.
+   */
+  readonly order: readonly RoutePlanEntry[];
+  /**
+   * Set when `create()` would fail before trying any route (no route serves
+   * the region, the snapshot's route is unknown, ...).
+   */
+  readonly error?: {
+    readonly code: SandboxError["code"];
+    readonly message: string;
+  };
+}
+
 export interface RouterProvider<
   Req extends CapabilityName = never,
 > extends SandboxProvider<RouterCaps<Req>, unknown> {
@@ -189,7 +231,27 @@ export interface RouterProvider<
   readonly routes: readonly string[];
   /** Live per-route stats (latency, failures, health). */
   stats(): Promise<RouteInfo[]>;
+  /**
+   * Dry run: the order `create(spec)` would try routes in right now, and why,
+   * without creating anything. Uses the same selection code as `create()`,
+   * the same stats and the same retry stickiness. It does not advance the
+   * `"round-robin"` rotation; a custom strategy function is called once.
+   *
+   * Optional on the interface so existing hand-written `RouterProvider`
+   * implementations still type-check; `router()` always returns a
+   * {@link PlanningRouter}, where it is present.
+   *
+   * Retry stickiness is keyed on `spec.idempotencyKey` only. `create()` also
+   * honours the key the SDK generates and passes in its call context, and
+   * `plan(spec)` cannot see that one. To see a pinned retry, pass the same
+   * explicit `spec.idempotencyKey` you used for the failed create.
+   */
+  plan?(spec?: ResolvedSandboxSpec): Promise<RoutePlan>;
 }
+
+/** What `router()` returns: a {@link RouterProvider} whose `plan()` exists. */
+export type PlanningRouter<Req extends CapabilityName = never> =
+  RouterProvider<Req> & Required<Pick<RouterProvider<Req>, "plan">>;
 
 // ---------------------------------------------------------------------------
 // Id helpers
@@ -580,7 +642,7 @@ const DEFINITELY_NO_VM = new Set<SandboxError["code"]>([
 
 export function router<const Req extends CapabilityName = never>(
   opts: RouterOptions<Req>
-): RouterProvider<Req> {
+): PlanningRouter<Req> {
   const requires = (opts.requires ?? []) as readonly CapabilityName[];
   for (const r of requires) {
     if (UNROUTED.has(r)) {
@@ -622,9 +684,17 @@ export function router<const Req extends CapabilityName = never>(
     seen.add(r.name);
   }
 
-  const routes = all.filter((r) =>
-    requires.every((cap) => r.provider.capabilities[cap] !== "unsupported")
-  );
+  /** Route -> the required capabilities it lacks (only for dropped routes). */
+  const lacking = new Map<string, CapabilityName[]>();
+  for (const r of all) {
+    const missing = requires.filter(
+      (cap) => r.provider.capabilities[cap] === "unsupported"
+    );
+    if (missing.length > 0) {
+      lacking.set(r.name, missing);
+    }
+  }
+  const routes = all.filter((r) => !lacking.has(r.name));
   if (routes.length === 0) {
     throw new SandboxError(
       "Validation",
@@ -682,85 +752,239 @@ export function router<const Req extends CapabilityName = never>(
     unhealthy: st.unhealthyUntil > now,
   });
 
-  const order = async (spec: ResolvedSandboxSpec): Promise<Route[]> => {
+  interface Planned {
+    /** Routes `create()` tries, first to last. Empty when `error` is set. */
+    ordered: Route[];
+    /** The same decision, explained: `ordered` first, then skipped routes. */
+    entries: RoutePlanEntry[];
+    /** What `create()` throws before trying any route. */
+    error?: SandboxError;
+  }
+
+  const declared = (r: Route): number => all.indexOf(r);
+
+  /**
+   * The one place routing decisions are made: `create()` tries `ordered`,
+   * `plan()` returns `entries`, so the dry run can't drift from behaviour.
+   * `commit` advances the round-robin rotation (create only).
+   */
+  const planFor = async (
+    spec: ResolvedSandboxSpec,
+    key: string | undefined,
+    commit: boolean
+  ): Promise<Planned> => {
     const now = Date.now();
+    const skipped = new Map<Route, string>();
+    for (const r of all) {
+      const missing = lacking.get(r.name);
+      if (missing) {
+        skipped.set(
+          r,
+          `missing required ${missing.length > 1 ? "capabilities" : "capability"} ${missing.map((c) => `'${c}'`).join(", ")}`
+        );
+      }
+    }
+    const skipRest = (keep: readonly Route[], why: string): void => {
+      for (const r of routes) {
+        if (!keep.includes(r) && !skipped.has(r)) {
+          skipped.set(r, why);
+        }
+      }
+    };
+    const skippedEntries = (): RoutePlanEntry[] =>
+      [...skipped]
+        .toSorted(([a], [b]) => declared(a) - declared(b))
+        .map(([r, why]) => ({
+          costPerHour: r.costPerHour,
+          excluded: { reason: why },
+          provider: r.provider.name,
+          reason: why,
+          route: r.name,
+        }));
+    const fail = (error: SandboxError): Planned => ({
+      entries: skippedEntries(),
+      error,
+      ordered: [],
+    });
+    const done = (
+      ordered: Route[],
+      why: (r: Route, i: number) => string,
+      st?: (r: Route) => RouteStat
+    ): Planned => ({
+      entries: [
+        ...ordered.map((r, i): RoutePlanEntry => {
+          const s = st?.(r);
+          const cooling = s !== undefined && s.unhealthyUntil > now;
+          return {
+            costPerHour: r.costPerHour,
+            latencyMs: s?.latencyMs,
+            provider: r.provider.name,
+            reason: cooling
+              ? `${why(r, i)}; cooling down after ${s.consecutiveFailures} consecutive failures, so tried after healthy routes`
+              : why(r, i),
+            route: r.name,
+            ...(cooling
+              ? { unhealthy: true, unhealthyUntil: s.unhealthyUntil }
+              : {}),
+          };
+        }),
+        ...skippedEntries(),
+      ],
+      ordered,
+    });
+
+    /** Stored health for `rs`. A failing store degrades to unranked health. */
+    const statsFor = async (
+      rs: readonly Route[]
+    ): Promise<(r: Route) => RouteStat> => {
+      const loaded = await loadStats(rs.map((r) => r.name)).catch(
+        () => new Map<string, RouteStat>()
+      );
+      return (r) => loaded.get(r.name) ?? EMPTY_STAT;
+    };
+
+    // A retry whose create failed ambiguously sticks to that route.
+    const stuck = key === undefined ? undefined : byName.get(sticky.get(key)!);
+    if (stuck) {
+      skipRest([stuck], `retry is pinned to route '${stuck.name}'`);
+      return done(
+        [stuck],
+        () =>
+          "retry of an idempotency key whose create failed ambiguously here (a VM may exist)",
+        await statsFor([stuck])
+      );
+    }
+
     // A snapshot lives on one provider: booting from it pins the route.
     const snap = spec.fromSnapshot ? routeOf(spec.fromSnapshot) : undefined;
     if (snap) {
       const pinned = byName.get(snap.route);
       if (!pinned) {
-        throw new SandboxError(
-          "NotFound",
-          `router: snapshot '${spec.fromSnapshot}' is on unknown route '${snap.route}'`,
-          { provider: ROUTER }
+        skipRest([], `snapshot is on route '${snap.route}'`);
+        return fail(
+          new SandboxError(
+            "NotFound",
+            `router: snapshot '${spec.fromSnapshot}' is on unknown route '${snap.route}'`,
+            { provider: ROUTER }
+          )
         );
       }
+      skipRest([pinned], `snapshot is on route '${pinned.name}'`);
       if (
         spec.region &&
         pinned.regions &&
         !pinned.regions.includes(spec.region)
       ) {
-        throw new SandboxError(
-          "Validation",
-          `router: snapshot '${spec.fromSnapshot}' is on route '${pinned.name}', which does not serve region '${spec.region}'`,
-          { provider: ROUTER }
+        skipped.set(pinned, `does not serve region '${spec.region}'`);
+        return fail(
+          new SandboxError(
+            "Validation",
+            `router: snapshot '${spec.fromSnapshot}' is on route '${pinned.name}', which does not serve region '${spec.region}'`,
+            { provider: ROUTER }
+          )
         );
       }
-      return [pinned];
+      return done(
+        [pinned],
+        () => "the snapshot lives on this route",
+        await statsFor([pinned])
+      );
     }
+
     const eligible = routes.filter(
       (r) => !spec.region || !r.regions || r.regions.includes(spec.region)
     );
+    for (const r of routes) {
+      if (!eligible.includes(r)) {
+        skipped.set(
+          r,
+          `does not serve region '${spec.region}' (serves ${r.regions!.join(", ")})`
+        );
+      }
+    }
     if (eligible.length === 0) {
-      throw new SandboxError(
-        "Validation",
-        `router: no route serves region '${spec.region}'`,
-        { provider: ROUTER }
+      return fail(
+        new SandboxError(
+          "Validation",
+          `router: no route serves region '${spec.region}'`,
+          { provider: ROUTER }
+        )
       );
     }
     // A failing store degrades to unranked health, never a failed create.
-    const stats = await loadStats(eligible.map((r) => r.name)).catch(
-      () => new Map<string, RouteStat>()
-    );
-    const st = (r: Route): RouteStat => stats.get(r.name) ?? EMPTY_STAT;
+    const st = await statsFor(eligible);
     let ordered: Route[];
+    let why: (r: Route, i: number) => string;
     if (typeof strategy === "function") {
-      const picked = strategy(
-        eligible.map((r) => info(r, st(r), now)),
-        spec
-      );
+      let picked: ReturnType<typeof strategy>;
+      try {
+        picked = strategy(
+          eligible.map((r) => info(r, st(r), now)),
+          spec
+        );
+      } catch (e) {
+        // A strategy that rejects the request on purpose fails the create
+        // before any route is tried; that is a plan error, not a crash.
+        // Anything else is a bug in the strategy and still throws.
+        if (e instanceof SandboxError) {
+          skipRest([], "the strategy function rejected the request");
+          return fail(e);
+        }
+        throw e;
+      }
       ordered = picked
         .map((x) => byName.get(typeof x === "string" ? x : x.name))
         .filter((r): r is Route => !!r && eligible.includes(r));
+      skipRest(ordered, "the strategy function did not select it");
       if (ordered.length === 0) {
-        throw new SandboxError(
-          "Validation",
-          "router: strategy returned no eligible routes",
-          { provider: ROUTER }
+        return fail(
+          new SandboxError(
+            "Validation",
+            "router: strategy returned no eligible routes",
+            { provider: ROUTER }
+          )
         );
       }
+      why = (_r, i) => `custom strategy: position ${i + 1}`;
     } else if (strategy === "cheapest") {
       ordered = eligible.toSorted(
         (a, b) =>
           (a.costPerHour ?? Number.POSITIVE_INFINITY) -
           (b.costPerHour ?? Number.POSITIVE_INFINITY)
       );
+      why = (r) =>
+        r.costPerHour === undefined
+          ? "cheapest: unpriced, sorts last"
+          : `cheapest: ${r.costPerHour}/hour`;
     } else if (strategy === "fastest") {
       // Unmeasured routes go first so every route gets measured once.
       ordered = eligible.toSorted(
         (a, b) => (st(a).latencyMs ?? -1) - (st(b).latencyMs ?? -1)
       );
+      why = (r) => {
+        const ms = st(r).latencyMs;
+        return ms === undefined
+          ? "fastest: not measured yet, so tried first to measure it"
+          : `fastest: ${Math.round(ms)}ms smoothed create latency`;
+      };
     } else if (strategy === "round-robin") {
-      const start = rr++ % eligible.length;
+      const start = (commit ? rr++ : rr) % eligible.length;
       ordered = [...eligible.slice(start), ...eligible.slice(0, start)];
+      why = (_r, i) =>
+        i === 0
+          ? "round-robin: next in the rotation"
+          : `round-robin: position ${i + 1}`;
     } else {
       ordered = [...eligible];
+      why = (r) => `priority: declared #${declared(r) + 1}`;
     }
     // Demote (don't drop) routes that are cooling down. Stable sort keeps order.
-    return ordered.toSorted(
+    const final = ordered.toSorted(
       (a, b) =>
         Number(st(a).unhealthyUntil > now) - Number(st(b).unhealthyUntil > now)
     );
+    // Reasons cite the strategy's own rank, before demotion.
+    return done(final, (r) => why(r, ordered.indexOf(r)), st);
   };
 
   /** Stats must never break a create: store errors are swallowed. */
@@ -807,7 +1031,7 @@ export function router<const Req extends CapabilityName = never>(
     return DEFINITELY_NO_VM.has(err.code) || !!spec.idempotencyKey;
   };
 
-  const provider: RouterProvider<Req> = {
+  const provider: PlanningRouter<Req> = {
     capabilities: capabilities as RouterCaps<Req>,
     flags,
     name: ROUTER,
@@ -823,11 +1047,28 @@ export function router<const Req extends CapabilityName = never>(
       return routes.map((r) => info(r, stats.get(r.name) ?? EMPTY_STAT, now));
     },
 
+    async plan(spec = {}) {
+      const p = await planFor(spec, spec.idempotencyKey, false);
+      return {
+        order: p.entries,
+        ...(p.error
+          ? {
+              error: {
+                code: p.error.code,
+                message: p.error.message.replace(/^\[sbox\] \[router\] /, ""),
+              },
+            }
+          : {}),
+      };
+    },
+
     async create(spec, ctx) {
       const key = spec.idempotencyKey ?? ctx.idempotencyKey;
-      const stuck =
-        key === undefined ? undefined : byName.get(sticky.get(key)!);
-      const ordered = stuck ? [stuck] : await order(spec);
+      const planned = await planFor(spec, key, true);
+      if (planned.error) {
+        throw planned.error;
+      }
+      const { ordered } = planned;
       emit({ order: ordered.map((r) => r.name), type: "selected" });
       const attempts: ProviderAttempt[] = [];
       for (const r of ordered) {

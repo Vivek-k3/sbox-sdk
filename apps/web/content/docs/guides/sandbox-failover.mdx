@@ -257,6 +257,33 @@ router({
 
 `"fastest"` uses smoothed create latency from the stats, and `"round-robin"` spreads load. You can also pass a function `(routes, spec) => orderedNames` for anything custom, such as region pinning or a per-tenant provider choice. The prices above are list prices for each provider's default sandbox (E2B: 2 vCPU / 512 MiB, Daytona: 1 vCPU / 1 GiB), from our [sandbox pricing comparison](/compare/sandbox-pricing).
 
+## Step 5 (optional): see the plan before you create
+
+`plan()` is a dry run. It tells you which route the next `create()` would try first, the full fallback order and why, without creating anything:
+
+```ts
+const r = router({ strategy: "cheapest", candidates, requires: ["snapshot"] });
+const { order, error } = await r.plan({ region: "us" });
+for (const e of order) {
+  console.log(
+    e.route,
+    e.excluded ? `skipped: ${e.excluded.reason}` : e.reason,
+    e.costPerHour
+  );
+}
+// daytona  cheapest: 0.0666/hour                         0.0666
+// e2b      cheapest: 0.1089/hour; cooling down after 3 consecutive failures, so tried after healthy routes  0.1089
+// docker   skipped: missing required capability 'snapshot'
+```
+
+Routes `create()` would try come first, in order; each carries its `reason`, its `costPerHour` (the same rate `"cheapest"` sorts by) and, when it is cooling down, `unhealthy: true`. Routes it would skip follow, each with `excluded.reason`: a missing `requires` capability, a region it doesn't serve, a snapshot that lives on another route, a retry pinned to the route that failed ambiguously, or a custom strategy that didn't pick it. If `create()` would fail before trying anything (no route serves the region, say), `error` holds the code and message instead of throwing.
+
+`plan()` runs the same selection code as `create()`, against the same stats, so it can't disagree with it. It doesn't advance the `"round-robin"` rotation. Against the hosted gateway, `(await cloud()).plan(spec)` returns the gateway's plan; gateways that predate it throw `NotSupported`.
+
+One limit: `plan(spec)` shows a pinned retry only when you pass the same explicit `spec.idempotencyKey` the failed create used. When a create has no key, the client generates one and hands it to `create()` through the call context, which `plan(spec)` can't see, so a retry pinned under a generated key won't appear in the plan. (With the default `failover: "safe"`, a pin forms only for such a generated key; with `failover: "never"`, an explicit key pins too.) A gateway that builds its router per request keeps no pins at all, so its plan never shows one.
+
+When you run a gateway, `createGatewayHandler({ planFields })` controls what customers see of upstream routes. By default the plan includes `costPerHour`, `latencyMs` and `unhealthy`/`unhealthyUntil`; set any of them to `false` to strip it (the `reason` of each route that would be tried is then reduced to its position, since the text quotes those numbers). Every reason also goes through your `redact` hook.
+
 ## Checklist for production
 
 - Every create that matters carries an idempotency key derived from the unit of work.

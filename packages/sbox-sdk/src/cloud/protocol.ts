@@ -19,6 +19,13 @@
  *   GET    /v1/sandboxes/:id/files?path=...           -> bytes
  *   PUT    /v1/sandboxes/:id/files?path=...  (bytes)  -> 204
  *   POST   /v1/sandboxes/:id/rpc        {method, args} -> { result }
+ *   POST   /v1/plan                     {spec}   -> RoutePlan  (optional)
+ *
+ * `/plan` is a dry run of create: the order the gateway's router would try
+ * routes in, and why. It was added within v1, so older gateways do not set
+ * `SessionInfo.plan`, and the client then reports `NotSupported` without
+ * calling it; a gateway whose provider is not a router leaves it unset too
+ * (and answers `NotSupported` itself if called).
  *
  * `methods` lists the RPC methods the routed sandbox actually implements, so
  * the client can omit uncapped ones (listDir, mkdir, ...) and let the core use
@@ -40,6 +47,7 @@ import type {
   DriverHandle,
   ExecOptions,
   OutputEvent,
+  ResolvedSandboxSpec,
   SandboxInfo,
 } from "../internal/types.js";
 
@@ -132,11 +140,23 @@ export interface SessionInfo {
   flags: CapabilityFlags;
   /** Route names the account can use (informational). */
   routes?: string[];
+  /**
+   * True when `POST /v1/plan` is served for this account (the gateway's
+   * provider has `plan()`). Absent on gateways that predate it, so the client
+   * can tell "no such endpoint" from a real `NotFound` without matching on an
+   * error message, which a gateway's `redact` hook may rewrite.
+   */
+  plan?: boolean;
 }
 
 export interface ExecRequest {
   cmd: string;
   opts: Pick<ExecOptions, "cwd" | "env" | "timeoutMs" | "user">;
+}
+
+/** Body of `POST /v1/plan`. The response is a `RoutePlan` (`sbox-sdk/router`). */
+export interface PlanRequest {
+  spec: ResolvedSandboxSpec;
 }
 
 export interface RpcRequest {
