@@ -1,11 +1,6 @@
 import { RootProvider } from "fumadocs-ui/provider/next";
 import type { Metadata, Viewport } from "next";
-import {
-  Bricolage_Grotesque,
-  Geist,
-  Geist_Mono,
-  Martian_Mono,
-} from "next/font/google";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
 import "./globals.css";
@@ -13,23 +8,31 @@ import { PosthogPageTracker } from "@/components/posthog-page-tracker";
 import { KEYWORDS, REPO_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
-const geistSans = Geist({ subsets: ["latin"], variable: "--font-sans" });
-const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
+const geistSans = localFont({
+  src: "./fonts/geist/geist-latin-wght-normal.woff2",
+  variable: "--font-sans",
+  weight: "100 900",
+});
+const geistMono = localFont({
+  src: "./fonts/geist-mono/geist-mono-latin-wght-normal.woff2",
+  variable: "--font-mono",
+  weight: "100 900",
+});
 
 // Display: an engineered-humanist grotesque, used big and tight for headlines.
-const display = Bricolage_Grotesque({
+const display = localFont({
   display: "swap",
-  subsets: ["latin"],
+  src: "./fonts/bricolage-grotesque/bricolage-grotesque-latin-wght-normal.woff2",
   variable: "--font-display",
-  weight: ["500", "600", "700"],
+  weight: "200 800",
 });
 
 // Data: the instrument-panel label voice — wide, mono, uppercase, tiny.
-const dataMono = Martian_Mono({
+const dataMono = localFont({
   display: "swap",
-  subsets: ["latin"],
+  src: "./fonts/martian-mono/martian-mono-latin-wght-normal.woff2",
   variable: "--font-data",
-  weight: ["500", "600"],
+  weight: "100 800",
 });
 
 const description =

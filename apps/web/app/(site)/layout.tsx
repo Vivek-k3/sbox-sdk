@@ -1,14 +1,17 @@
-import { Doto, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const inter = localFont({
+  src: "../fonts/inter/inter-latin-wght-normal.woff2",
+  variable: "--font-inter",
+  weight: "100 900",
+});
 
 /* Doto: a dot-matrix display face. ROND at 100 gives round LED dots. */
-const doto = Doto({
-  axes: ["ROND"],
-  subsets: ["latin"],
+const doto = localFont({
+  src: "../fonts/doto/doto-latin-full-normal.woff2",
   variable: "--font-doto",
-  weight: "variable",
+  weight: "100 900",
 });
 
 // The hero headline powers on in CSS so it never waits for hydration.
