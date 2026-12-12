@@ -1015,6 +1015,36 @@ describe("freestyle adapter (tail streaming)", () => {
     }
   }, 30_000);
 
+  it("kills a process spawned immediately before, with no wait for the pid file", async () => {
+    // Regression: spawn() resolves before the detached wrapper has recorded
+    // its pid; a kill landing in that window used to be silently dropped and
+    // `sleep 30` ran to completion.
+    const scratch = mkdtempSync(join(tmpdir(), "sbox-freestyle-kill-"));
+    try {
+      const sb = await createSandboxClient({
+        provider: freestyle({
+          apiKey: "fs_test",
+          streaming: { maxPollMs: 50, minPollMs: 20, tmpDir: scratch },
+        }),
+        telemetry: false,
+      }).create();
+      state.realShell = true;
+
+      const sleeper = await sb.commands.spawn("sleep 30");
+      const t0 = Date.now();
+      await sb.commands.kill(sleeper.id);
+      expect((await sleeper.wait()).exitCode).toBe(143);
+      expect(Date.now() - t0).toBeLessThan(15_000);
+
+      // Killing an exited process resolves cleanly, it must not throw.
+      const done = await sb.commands.spawn("echo hi");
+      await done.wait();
+      await sb.commands.kill(done.id);
+    } finally {
+      rmSync(scratch, { force: true, recursive: true });
+    }
+  }, 30_000);
+
   it('runs one buffered vm.exec per command with mode "off"', async () => {
     const sb = await createSandboxClient({
       provider: freestyle({ apiKey: "fs_test", streaming: { mode: "off" } }),

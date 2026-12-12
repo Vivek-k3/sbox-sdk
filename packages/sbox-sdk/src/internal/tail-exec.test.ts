@@ -3,10 +3,17 @@
  * scripts are correct, and a scripted fake transport drives the failure paths
  * (above all: the user's command never runs twice).
  */
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -15,7 +22,9 @@ import { SandboxError } from "./errors.js";
 import { createExecHandle } from "./exec.js";
 import { AsyncQueue } from "./stream.js";
 import {
+  buildTailInner,
   buildTailKill,
+  buildTailLaunch,
   buildTailPoll,
   buildTailProbeCheck,
   createTailStreamer,
@@ -360,6 +369,254 @@ describe("tail streaming over a real /bin/sh", () => {
     expect(Date.now() - t1).toBeLessThan(10_000);
   }, 30_000);
 
+  it("kills a spawned process immediately, with no wait for the wrapper", async () => {
+    // spawn() resolves as soon as the launch exec returns — before the
+    // detached wrapper may have recorded its pid. The kill must not be lost.
+    const { streamer } = realStreamer();
+    const proc = await streamer.spawn("sleep 30", {}, ctx);
+    const t0 = Date.now();
+    await streamer.kill(proc.id, "SIGTERM", ctx);
+    const events = await drain(proc);
+    expect(events.at(-1)).toMatchObject({
+      exitCode: 143,
+      signal: "SIGTERM",
+      type: "exit",
+    });
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  }, 30_000);
+
+  it("kill() landing between pid write and the child spawn is still honored", async () => {
+    // Delay the wrapper between its pre-spawn check and the fork of the
+    // user's command, so the kill lands in the window where a group signal
+    // can only reach the wrapper itself (which ignores it). Without the
+    // persisted `sig` marker the kill would be dropped and `sleep 30` would
+    // run to completion.
+    const log: LogEntry[] = [];
+    const delayed = realSh(log);
+    const transport: TailTransport = (cmd, opts, c) =>
+      delayed(
+        classify(cmd) === "launch"
+          ? cmd.replaceAll("fi\nsh -c ", "fi\nsleep 0.8\nsh -c ")
+          : cmd,
+        opts,
+        c
+      );
+    const streamer = createTailStreamer({
+      provider: "test",
+      streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
+      transport,
+    });
+    const source = streamer.exec("sleep 30", {}, ctx);
+    await source.pid;
+    const t0 = Date.now();
+    await source.kill("SIGTERM");
+    const events = await drain(source);
+    expect(events.at(-1)).toMatchObject({
+      exitCode: 143,
+      signal: "SIGTERM",
+      type: "exit",
+    });
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  }, 30_000);
+
+  it("kill() survives past the boot retry budget via the recorded marker", async () => {
+    // A kill during the pid-is-still-0 window records its signal in the run's
+    // `sig` file; the wrapper honors it at its own checkpoint even after
+    // sendKill's retry budget (bootTimeoutMs) is spent.
+    const log: LogEntry[] = [];
+    const slow = realSh(log);
+    const transport: TailTransport = (cmd, opts, c) =>
+      slow(
+        classify(cmd) === "launch"
+          ? cmd.replaceAll(
+              "trap : TERM INT HUP",
+              "sleep 0.4; trap : TERM INT HUP"
+            )
+          : cmd,
+        opts,
+        c
+      );
+    const streamer = createTailStreamer({
+      bootTimeoutMs: 100,
+      provider: "test",
+      streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
+      transport,
+    });
+    const proc = await streamer.spawn("sleep 30", {}, ctx);
+    await streamer.kill(proc.id, "SIGTERM", ctx);
+    // The wrapper exits its delayed boot at ~400 ms, past the 100 ms kill
+    // budget; consume only after that so the poll loop's own boot deadline
+    // does not fire first.
+    await sleep(600);
+    const events = await drain(proc);
+    expect(events.at(-1)).toMatchObject({
+      exitCode: 143,
+      signal: "SIGTERM",
+      type: "exit",
+    });
+  }, 30_000);
+
+  it("SIGINT on a running command exits 130 and reports the signal", async () => {
+    // sleep ignores INT forever (SIG_IGN throughout the detached tree), so
+    // the kill script delivers INT, waits out its grace period, and
+    // escalates to SIGKILL — reported as 130/SIGINT/escalated.
+    const { source } = realTail("sleep 30");
+    setTimeout(() => void source.kill("SIGINT"), 800);
+    const t0 = Date.now();
+    const events = await drain(source);
+    expect(events.at(-1)).toMatchObject({
+      escalated: true,
+      exitCode: 130,
+      signal: "SIGINT",
+      type: "exit",
+    });
+    expect(Date.now() - t0).toBeLessThan(10_000);
+  }, 30_000);
+
+  it("SIGQUIT on a running command exits 131", async () => {
+    const { source } = realTail("sleep 30");
+    setTimeout(() => void source.kill("SIGQUIT"), 800);
+    const t0 = Date.now();
+    const events = await drain(source);
+    expect(events.at(-1)).toMatchObject({
+      escalated: true,
+      exitCode: 131,
+      signal: "SIGQUIT",
+      type: "exit",
+    });
+    expect(Date.now() - t0).toBeLessThan(10_000);
+  }, 30_000);
+
+  it("SIGINT runs a command's own handler and reports its real exit", async () => {
+    // node sigaction()s over the inherited SIG_IGN, so the real SIGINT
+    // lands, the handler runs, and the run reports exit 7 — no escalation.
+    const { source } = realTail(
+      `node -e 'process.on("SIGINT", () => { console.log("INT_HANDLED"); process.exit(7) }); setInterval(() => {}, 1e9)'`
+    );
+    setTimeout(() => void source.kill("SIGINT"), 800);
+    const t0 = Date.now();
+    const events = await drain(source);
+    const exit = events.at(-1);
+    expect(exit).toMatchObject({
+      exitCode: 7,
+      signal: "SIGINT",
+      type: "exit",
+    });
+    expect((exit as { escalated?: boolean }).escalated).toBeUndefined();
+    expect(
+      events.some((e) => e.type === "stdout" && e.data.includes("INT_HANDLED"))
+    ).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(10_000);
+  }, 30_000);
+
+  it("a kill issued before the command spawns never runs it (143)", async () => {
+    // Delay the wrapper between its pid write and the pre-spawn check so the
+    // kill lands while the command has not started. The pre-spawn checkpoint
+    // must record 128+n without ever executing the user's command.
+    const log: LogEntry[] = [];
+    const slow = realSh(log);
+    const transport: TailTransport = (cmd, opts, c) =>
+      slow(
+        classify(cmd) === "launch"
+          ? cmd.replaceAll(
+              "trap : TERM INT HUP",
+              "sleep 0.4; trap : TERM INT HUP"
+            )
+          : cmd,
+        opts,
+        c
+      );
+    const streamer = createTailStreamer({
+      provider: "test",
+      streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
+      transport,
+    });
+    const source = streamer.exec("echo NEVER_RAN; sleep 30", {}, ctx);
+    await source.pid;
+    const t0 = Date.now();
+    await source.kill("SIGTERM");
+    const events = await drain(source);
+    expect(events.at(-1)).toMatchObject({
+      exitCode: 143,
+      signal: "SIGTERM",
+      type: "exit",
+    });
+    expect(
+      events.some((e) => e.type === "stdout" && e.data.includes("NEVER_RAN"))
+    ).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  }, 30_000);
+
+  it("kill() immediately after spawn is never dropped (50x under CPU load)", async () => {
+    // Each iteration kills as soon as spawn() resolves — squarely inside the
+    // boot window this PR exists for. Concurrent CPU burners widen the races.
+    const { streamer } = realStreamer();
+    const burners = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        streamer.spawn("while :; do :; done", {}, ctx)
+      )
+    );
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 50 }, async () => {
+          const proc = await streamer.spawn("sleep 30", {}, ctx);
+          await streamer.kill(proc.id, "SIGTERM", ctx);
+          return drain(proc);
+        })
+      );
+      for (const events of results) {
+        expect(events.at(-1)).toMatchObject({
+          exitCode: 143,
+          signal: "SIGTERM",
+          type: "exit",
+        });
+      }
+    } finally {
+      await Promise.all(
+        burners.map((b) => streamer.kill(b.id, "SIGKILL", ctx).catch(() => {}))
+      );
+    }
+  }, 120_000);
+
+  it("rejects stop signals instead of hanging the run", async () => {
+    const { streamer } = realStreamer();
+    const proc = await streamer.spawn("sleep 30", {}, ctx);
+    await expect(streamer.kill(proc.id, "SIGSTOP", ctx)).rejects.toMatchObject({
+      code: "Validation",
+    });
+    await expect(streamer.kill(proc.id, "SIGTSTP", ctx)).rejects.toMatchObject({
+      code: "Validation",
+    });
+    await expect(proc.kill("TTOU")).rejects.toMatchObject({
+      code: "Validation",
+    });
+    await streamer.kill(proc.id, "SIGKILL", ctx);
+    const events = await drain(proc);
+    expect(events.at(-1)).toMatchObject({ signal: "SIGKILL", type: "exit" });
+  }, 30_000);
+
+  it("runs the user command verbatim through the nested checkpoint", async () => {
+    // Single quotes, $, backticks and a newline must survive two levels of
+    // sh -c quoting: the checkpoint child and the command shell it execs.
+    const cmd =
+      `echo "it's \\$HOME \\\`uname\\\`" # trailing comment\n` +
+      "echo 'single'\\''quoted'\n" +
+      "printf last";
+    const result = await createExecHandle(realTail(cmd).source);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("it's $HOME `uname`\nsingle'quoted\nlast");
+  }, 20_000);
+
+  it("kill() after the process already exited resolves cleanly", async () => {
+    const { streamer } = realStreamer();
+    const proc = await streamer.spawn("echo done", {}, ctx);
+    await createExecHandle(proc);
+    await streamer.kill(proc.id, "SIGKILL", ctx);
+    await streamer.kill(proc.id, "SIGTERM", ctx);
+    // An unknown but well-formed run id is also a silent no-op.
+    await streamer.kill(globalThis.crypto.randomUUID(), "SIGTERM", ctx);
+  }, 20_000);
+
   it("spawns a background process that is polled only once consumed", async () => {
     const { log, streamer } = realStreamer();
     const proc = await streamer.spawn("echo bg; echo warn >&2", {}, ctx);
@@ -392,6 +649,290 @@ describe("tail streaming over a real /bin/sh", () => {
     expect(b.exitCode).toBe(0);
     expect(log.map((e) => classify(e.cmd))).toEqual(["user", "user"]);
   }, 20_000);
+});
+
+// ---------------------------------------------------------------------------
+// Fixture 1b: generated scripts run under real shells via a harness script.
+// The host /bin/sh always runs; busybox ash and dash run in Docker when the
+// daemon is available.
+// ---------------------------------------------------------------------------
+
+const HARNESS_PATH = fileURLToPath(
+  new URL("../../scripts/tail-kill-harness.sh", import.meta.url)
+);
+
+const HAS_DOCKER = (() => {
+  try {
+    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 15_000 });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+const REAL_GUESTS: { guest: "host" | string; name: string }[] = [
+  { guest: "host", name: "/bin/sh" },
+  ...(HAS_DOCKER
+    ? [
+        { guest: "alpine:3", name: "alpine:3 (busybox ash)" },
+        { guest: "debian:bookworm-slim", name: "debian:bookworm-slim (dash)" },
+      ]
+    : []),
+];
+
+interface HarnessResult {
+  rc: string;
+  sig: string;
+  /** "1" when the kill script escalated to SIGKILL after its grace period. */
+  esc: string;
+  /** Grace ticks (x100 ms) the kill script waited. "" when it never waited. */
+  w: string;
+  out: string;
+  raw: string;
+}
+
+function runSync(cmd: string, args: string[], timeoutMs = 120_000) {
+  return new Promise<string>((resolve, reject) => {
+    execFile(
+      cmd,
+      args,
+      { maxBuffer: 16 * 1024 * 1024, timeout: timeoutMs },
+      (err, stdout, stderr) => {
+        if (err) {
+          reject(
+            new Error(`${cmd} failed: ${err.message}\n${stdout}\n${stderr}`)
+          );
+        } else {
+          resolve(stdout);
+        }
+      }
+    );
+  });
+}
+
+function parseHarness(stdout: string): HarnessResult {
+  return {
+    esc: /^ESC:(.*)$/m.exec(stdout)?.[1]?.trim() ?? "",
+    out: stdout.split("OUT<<\n")[1]?.split(">>OUT")[0] ?? "",
+    raw: stdout,
+    rc: /^RC:(.*)$/m.exec(stdout)?.[1]?.trim() ?? "none",
+    sig: /^SIG:(.*)$/m.exec(stdout)?.[1]?.trim() ?? "",
+    w: /^W:(\d+)$/m.exec(stdout)?.[1] ?? "",
+  };
+}
+
+const SIGNUM: Record<string, number> = {
+  HUP: 1,
+  INT: 2,
+  KILL: 9,
+  QUIT: 3,
+  TERM: 15,
+  USR1: 10,
+  USR2: 12,
+};
+
+/**
+ * A long-running program that installs a SIGINT handler, per guest. INT is
+ * SIG_IGN throughout the detached tree and cannot be reset by a shell trap,
+ * but a program that sigaction()s it gets the real signal. `rc` is the exit
+ * status the handler leaves behind; `marker` proves the handler ran.
+ */
+const INT_HANDLERS: Record<
+  string,
+  { cmd: string; rc: string; marker: string }
+> = {
+  host: {
+    cmd: `node -e 'process.on("SIGINT", () => { console.log("INT_HANDLED"); process.exit(7) }); setInterval(() => {}, 1e9)'`,
+    marker: "INT_HANDLED",
+    rc: "7",
+  },
+  "alpine:3": {
+    cmd: "ping 127.0.0.1",
+    marker: "ping statistics",
+    rc: "0",
+  },
+  "debian:bookworm-slim": {
+    cmd: `perl -e '$SIG{INT} = sub { print "INT_HANDLED\\n"; exit 7 }; while (1) { sleep 1 }'`,
+    marker: "INT_HANDLED",
+    rc: "7",
+  },
+};
+
+/**
+ * The exit status the streamer reports for a harness run. `gone` means the
+ * wrapper died without an rc — either the requested signal was one the
+ * detached tree ignores on entry (the kill script sent KILL instead), or a
+ * signal landed before the wrapper installed its traps — and the streamer's
+ * gone path reports `128+<marker>` for it. An rc file, when present, is the
+ * real wait status.
+ */
+function effectiveRc(r: HarnessResult): string {
+  return r.rc === "gone" ? String(128 + (SIGNUM[r.sig] ?? 15)) : r.rc;
+}
+
+/**
+ * Render the real launch/kill scripts for a run dir, write them plus the
+ * harness into a scratch dir, and run them under the guest's `sh`. `guest` is
+ * "host" for the local /bin/sh or a Docker image name; generated paths always
+ * use what the guest sees ($mount or /w).
+ */
+async function harness(
+  guest: "host" | string,
+  opts: {
+    cmd: string;
+    signal?: string;
+    delay?: string;
+    load?: number;
+    bootDelaySec?: number;
+  }
+): Promise<HarnessResult> {
+  const mount = mkdtempSync(join(tmpdir(), "sbox-harness-"));
+  try {
+    const root = guest === "host" ? mount : "/w";
+    const tmpDir = `${root}/tmp`;
+    const dir = `${tmpDir}/run`;
+    let inner = buildTailInner(dir, opts.cmd);
+    if (opts.bootDelaySec) {
+      inner = inner.replace(
+        "trap : TERM INT HUP",
+        `sleep ${opts.bootDelaySec}; trap : TERM INT HUP`
+      );
+    }
+    writeFileSync(
+      join(mount, "launch.sh"),
+      buildTailLaunch(tmpDir, dir, inner)
+    );
+    writeFileSync(
+      join(mount, "kill.sh"),
+      buildTailKill(dir, opts.signal ?? "TERM")
+    );
+    writeFileSync(join(mount, "harness.sh"), readFileSync(HARNESS_PATH));
+    const delay = opts.delay ?? "0.5";
+    const load = String(opts.load ?? 0);
+    const stdout =
+      guest === "host"
+        ? await runSync("/bin/sh", [
+            join(mount, "harness.sh"),
+            join(mount, "launch.sh"),
+            join(mount, "kill.sh"),
+            dir,
+            delay,
+            load,
+          ])
+        : await runSync("docker", [
+            "run",
+            "--rm",
+            "-v",
+            `${mount}:/w`,
+            "-w",
+            "/w",
+            guest,
+            "sh",
+            "/w/harness.sh",
+            "/w/launch.sh",
+            "/w/kill.sh",
+            dir,
+            delay,
+            load,
+          ]);
+    return parseHarness(stdout);
+  } finally {
+    rmSync(mount, { force: true, recursive: true });
+  }
+}
+
+describe("tail kill semantics on real shells (harness)", () => {
+  for (const { name, guest } of REAL_GUESTS) {
+    describe(name, () => {
+      it.each([
+        { escalated: true, expectRc: "130", signal: "SIGINT" },
+        { escalated: true, expectRc: "131", signal: "SIGQUIT" },
+        { escalated: false, expectRc: "143", signal: "SIGTERM" },
+      ])(
+        "$signal on a running command exits $expectRc",
+        async ({ signal, expectRc, escalated }) => {
+          const r = await harness(guest, {
+            cmd: "sleep 30",
+            delay: "0.6",
+            signal,
+          });
+          // `sleep` installs no handler: TERM kills it outright (real 143 in
+          // rc). INT/QUIT are SIG_IGN throughout the detached tree (the `&`
+          // launch and nohup) and can never be delivered, so the kill script
+          // waits out its grace period and escalates to SIGKILL — the wrapper
+          // dies without rc and the gone path reports 128+<marker>.
+          expect(effectiveRc(r)).toBe(expectRc);
+          expect(r.sig).toBe(signal.slice(3));
+          expect(r.esc).toBe(escalated ? "1" : "0");
+          // Escalation happens only after the grace window (~2 s = 20 ticks);
+          // a deliverable signal ends the run within a few ticks.
+          if (escalated) {
+            expect(Number(r.w)).toBeGreaterThanOrEqual(15);
+            expect(Number(r.w)).toBeLessThanOrEqual(25);
+          } else {
+            expect(Number(r.w)).toBeLessThan(10);
+          }
+        },
+        90_000
+      );
+
+      it("SIGINT runs a program's own handler and reports its real exit", async () => {
+        const handler = INT_HANDLERS[guest];
+        if (!handler) {
+          return;
+        }
+        const r = await harness(guest, {
+          cmd: handler.cmd,
+          delay: "0.6",
+          signal: "SIGINT",
+        });
+        // The program sigaction()s over the inherited SIG_IGN, so the real
+        // SIGINT lands: its handler runs, the run records that exit status,
+        // and no escalation is needed (few grace ticks, no esc marker).
+        expect(r.rc).toBe(handler.rc);
+        expect(r.sig).toBe("INT");
+        expect(r.esc).toBe("0");
+        expect(Number(r.w)).toBeLessThan(15);
+        expect(r.out).toContain(handler.marker);
+      }, 90_000);
+
+      it("a kill before spawn never runs the command (143)", async () => {
+        const r = await harness(guest, {
+          bootDelaySec: 0.6,
+          cmd: "echo NEVER_RAN; sleep 30",
+          delay: "0.1",
+          signal: "SIGTERM",
+        });
+        expect(effectiveRc(r)).toBe("143");
+        expect(r.sig).toBe("TERM");
+        expect(r.out).not.toContain("NEVER_RAN");
+      }, 90_000);
+
+      it("kill right after launch is never dropped (10x under load)", async () => {
+        for (let i = 0; i < 10; i++) {
+          const r = await harness(guest, {
+            cmd: "sleep 30",
+            delay: "0",
+            load: 2,
+            signal: "SIGTERM",
+          });
+          expect(effectiveRc(r)).toBe("143");
+          expect(r.sig).toBe("TERM");
+        }
+      }, 300_000);
+
+      it("a kill after a natural exit is a harmless no-op", async () => {
+        const r = await harness(guest, {
+          cmd: "echo done",
+          delay: "1",
+          signal: "SIGTERM",
+        });
+        expect(r.rc).toBe("0");
+        expect(r.sig).toBe("");
+        expect(r.out).toContain("done");
+      }, 90_000);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -690,6 +1231,18 @@ describe("tail streaming fallback and failure taxonomy", () => {
     await expect(streamer.kill("1234", undefined, ctx)).rejects.toMatchObject({
       code: "NotFound",
     });
+  });
+
+  it("kill() rejects with a SandboxError when the signal exec fails", async () => {
+    const { streamer } = scripted({
+      kill: () => thrower(new Error("transport down")),
+    });
+    const err = await streamer
+      .kill(globalThis.crypto.randomUUID(), "SIGTERM", ctx)
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(SandboxError);
+    expect((err as SandboxError).code).toBe("Provider");
+    expect(String(err)).toMatch(/failed|transport down/);
   });
 });
 
