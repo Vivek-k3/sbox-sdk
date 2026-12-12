@@ -723,7 +723,18 @@ export interface ConnectOptions {
 
 export interface RetryPolicy {
   retries?: number;
+  /**
+   * Delay before retry `attempt + 1`. Default: exponential backoff (100 ms
+   * doubling, max 2 s), or the error's `retryAfterMs` when it is longer. An
+   * error asking for more than 30 s is thrown instead of waited on. A custom
+   * `delayMs` replaces all of this; read `err.retryAfterMs` yourself.
+   */
   delayMs?: (attempt: number, err: unknown) => number;
+  /**
+   * Whether to retry. Default: `err.retryable`. Budget refusals
+   * (`QuotaExceeded` with `reason: "budget"`) are never retried, whatever
+   * this returns.
+   */
   shouldRetry?: (err: unknown, attempt: number) => boolean;
 }
 

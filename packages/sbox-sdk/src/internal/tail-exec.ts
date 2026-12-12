@@ -65,6 +65,8 @@ export interface ResolvedTailStreaming {
 
 export const TAIL_OK = "__sbox_tail_ok";
 export const TAIL_FAIL = "__sbox_tail_fail";
+/** Printed by a kill script that found the wrapper launched but not yet booted. */
+export const TAIL_BOOT = "__sbox_tail_boot";
 export const DEFAULT_TMP_DIR = "/tmp/.sbox";
 
 const DEFAULT_MIN_POLL_MS = 150;
@@ -85,6 +87,8 @@ const GONE_CONFIRMATIONS = 2;
 const DEFAULT_BOOT_TIMEOUT_MS = 10_000;
 /** Grace between TERM and KILL when a timeout fires. */
 const KILL_GRACE_MS = 2000;
+/** Pause between kill attempts while the wrapper has not recorded its pid. */
+const KILL_BOOT_RETRY_MS = 50;
 
 const MODES = new Set<TailStreamingMode>(["auto", "tail", "off"]);
 const OUT_RE = /^O:([A-Za-z0-9+/=]*)$/m;
@@ -310,13 +314,17 @@ export function buildTailPoll(
 
 /**
  * Signal the wrapper's process group (it leads its own session under setsid);
- * without a group, walk the process tree children-first.
+ * without a group, walk the process tree children-first. A run that was
+ * launched but whose wrapper has not recorded its pid yet (the launcher
+ * pre-writes `0`) cannot be signalled: the script prints `TAIL_BOOT` and sends
+ * nothing, and the caller retries (see `sendKill`). Unknown or finished runs
+ * are a silent no-op.
  */
 export function buildTailKill(dir: string, signal: string): string {
   const s = normalizeSignal(signal);
   return [
     `d=${shellQuote(dir)}; p=$(cat "$d/pid" 2>/dev/null)`,
-    'case "$p" in ""|0|*[!0-9]*) exit 0;; esac',
+    `case "$p" in 0) echo ${TAIL_BOOT}; exit 0;; ""|*[!0-9]*) exit 0;; esac`,
     `printf %s ${s} > "$d/sig" 2>/dev/null`,
     `k(){ for c in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$c"; done; kill -s ${s} "$1" 2>/dev/null; }`,
     `kill -s ${s} -- "-$p" 2>/dev/null || k "$p"`,
@@ -447,6 +455,38 @@ function runPlumbing(
   );
 }
 
+/**
+ * Signal a run. `pid` (and so a run id) is handed out as soon as the launch
+ * exec returns, which can be before the detached wrapper has recorded its own
+ * pid; a signal sent in that window would reach nobody and the command would
+ * run on. The kill script reports that state, and this retries until the
+ * wrapper is up, `stop()` says the run is over, or the boot budget is spent.
+ */
+async function sendKill(
+  shared: Shared,
+  ctx: CallContext,
+  dir: string,
+  signal: string,
+  base: ExecOptions,
+  stop: () => boolean = () => false
+): Promise<void> {
+  const script = buildTailKill(dir, signal);
+  const deadline = Date.now() + shared.bootTimeoutMs;
+  for (;;) {
+    const { stdout } = await runPlumbing(
+      shared,
+      ctx,
+      script,
+      SIDECAR_TIMEOUT_MS,
+      base
+    );
+    if (!stdout.includes(TAIL_BOOT) || stop() || Date.now() > deadline) {
+      return;
+    }
+    await delay(KILL_BOOT_RETRY_MS);
+  }
+}
+
 /** Probe once per streamer (= per sandbox handle); never throws. */
 function probe(
   shared: Shared,
@@ -556,7 +596,23 @@ class TailRun implements DriverProcess {
     const sig = normalizeSignal(signal);
     this.#killSignal = sig;
     if (this.#launched && !this.#settled) {
-      await this.#sidecar(buildTailKill(this.#dir, sig));
+      await this.#kill(sig);
+    }
+  }
+
+  /** Signal the wrapper, waiting out its boot; failures never surface. */
+  async #kill(signal: string): Promise<void> {
+    try {
+      await sendKill(
+        this.#shared,
+        this.#ctx,
+        this.#dir,
+        signal,
+        this.#opts,
+        () => this.#settled
+      );
+    } catch {
+      // Sidecars must not mask the real outcome.
     }
   }
 
@@ -617,7 +673,7 @@ class TailRun implements DriverProcess {
       this.#launched = true;
       this.#setPid(this.id);
       if (this.#killSignal) {
-        await this.#sidecar(buildTailKill(this.#dir, this.#killSignal));
+        await this.#kill(this.#killSignal);
       }
       await this.#pollingRequested;
       await this.#pollLoop();
@@ -683,7 +739,7 @@ class TailRun implements DriverProcess {
     } catch (error) {
       // The wrapper may or may not have started: re-running is unacceptable.
       // Best-effort stop of whatever did start.
-      void this.#sidecar(buildTailKill(this.#dir, "KILL"));
+      void this.#kill("KILL");
       if (signal?.aborted) {
         throw this.#abortError(error);
       }
@@ -751,7 +807,7 @@ class TailRun implements DriverProcess {
     for (;;) {
       if (signal?.aborted) {
         this.#killSignal ??= "TERM";
-        await this.#sidecar(buildTailKill(this.#dir, "TERM"));
+        await this.#kill("TERM");
         this.#fail(this.#abortError(signal.reason));
         return;
       }
@@ -759,11 +815,11 @@ class TailRun implements DriverProcess {
         this.#timedOut = true;
         this.#killSignal = "TERM";
         hardKillAt = Date.now() + KILL_GRACE_MS;
-        await this.#sidecar(buildTailKill(this.#dir, "TERM"));
+        await this.#kill("TERM");
       } else if (this.#timedOut && Date.now() > hardKillAt) {
         hardKillAt = Number.POSITIVE_INFINITY;
         this.#killSignal = "KILL";
-        await this.#sidecar(buildTailKill(this.#dir, "KILL"));
+        await this.#kill("KILL");
       }
 
       let reading: PollReading;
@@ -774,7 +830,7 @@ class TailRun implements DriverProcess {
         failures += 1;
         if (failures >= MAX_POLL_FAILURES) {
           // Leave nothing running that nobody can observe any more.
-          await this.#sidecar(buildTailKill(this.#dir, "KILL"));
+          await this.#kill("KILL");
           this.#fail(error);
           return;
         }
@@ -820,7 +876,7 @@ class TailRun implements DriverProcess {
       } else {
         gone = 0;
         if (!booted && Date.now() > bootDeadline) {
-          await this.#sidecar(buildTailKill(this.#dir, "KILL"));
+          await this.#kill("KILL");
           this.#fail(
             this.#error(
               "Provider",
@@ -953,13 +1009,7 @@ export function createTailStreamer(cfg: TailStreamerConfig): TailStreamer {
         });
       }
       const sig = normalizeSignal(signal);
-      await runPlumbing(
-        shared,
-        ctx,
-        buildTailKill(`${shared.opts.tmpDir}/${id}`, sig),
-        SIDECAR_TIMEOUT_MS,
-        {}
-      );
+      await sendKill(shared, ctx, `${shared.opts.tmpDir}/${id}`, sig, {});
     },
     options: shared.opts,
     owns: (id) => RUN_ID_RE.test(id),

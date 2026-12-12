@@ -1,0 +1,106 @@
+---
+title: "Sandbox pricing compared: E2B, Daytona, Modal, Vercel"
+description: Per vCPU-hour and per GiB-hour list prices for AI agent sandbox providers, normalized to the same sizes, with sources and check dates. Includes what each provider bills on (provisioned vs active CPU), default sizes, free allowances and plan fees.
+---
+
+Last checked: 2026-12-11
+
+We build an open-source TypeScript SDK that puts one API over these providers, and a hosted gateway that estimates sandbox spend. Providers bill you directly for the compute you use. We keep this table because spend caps need a default hourly rate for every provider.
+
+**Short answer.** On list price, a 1 vCPU / 2 GiB sandbox running for a full hour costs between **$0.06 and $0.12** on most providers. E2B, Daytona, Superserve, Sprites and Blaxel are around $0.082. Freestyle, Beam and Together are a little lower. Modal and Cloudflare are higher, and Vercel and Railway are higher still if the CPU stays busy. Northflank's rates are the lowest in the table. **The billing model matters more than the rate:** Vercel, Cloudflare, Railway and Sprites charge for CPU only while it's busy, and agent sandboxes spend much of their time waiting on a model. At 10% CPU utilization, Vercel's price for the same box falls from $0.170 to $0.055 per hour.
+
+## Rates
+
+List prices in USD, pay as you go, default region. "1×2" is 1 vCPU + 2 GiB for one hour, "2×4" is 2 vCPU + 4 GiB. Figures marked (calc.) are derived from the provider's own unit, which is shown next to them. Prices exclude storage, network egress, snapshots, GPUs and plan fees.
+
+| Provider                                      | vCPU                                                         | Memory                                 | CPU billed on                                       | 1×2 / hr                            | 2×4 / hr                | Default sandbox                                                                        | Source                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------ | -------------------------------------- | --------------------------------------------------- | ----------------------------------- | ----------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [E2B](/adapters/e2b)                          | $0.000014/vCPU-s ($0.0504/hr, calc.)                         | $0.0000045/GiB-s ($0.0162/hr, calc.)   | provisioned                                         | $0.0828                             | $0.1656                 | 2 vCPU / 512 MiB, $0.1089/hr (calc.)                                                   | [pricing](https://e2b.dev/pricing), [default size](https://docs.e2b.dev/faq/calculate-sandbox-price)              |
+| [Daytona](/adapters/daytona)                  | $0.0504/vCPU-hr                                              | $0.0162/GiB-hr                         | provisioned, per second                             | $0.0828                             | $0.1656                 | 1 vCPU / 1 GiB, $0.0666/hr (calc.)                                                     | [pricing](https://www.daytona.io/pricing), [default size](https://www.daytona.io/docs/en/sandboxes/)              |
+| [Modal](/adapters/modal) Sandboxes            | $0.00003942/core-s, 1 core = 2 vCPU ($0.0710/vCPU-hr, calc.) | $0.00000667/GiB-s ($0.0240/hr, calc.)  | larger of requested and used                        | $0.1190                             | $0.2380                 | 0.125 core (0.25 vCPU) / 128 MiB, $0.0207/hr (calc.)                                   | [pricing](https://modal.com/pricing), [resources](https://modal.com/docs/guide/sandbox-resources)                 |
+| [Vercel Sandbox](/adapters/vercel)            | $0.128/active-CPU-hr                                         | $0.0212/GB-hr provisioned              | **active CPU only**                                 | $0.1704 at 100% CPU, $0.0552 at 10% | $0.3408, $0.1104 at 10% | 2 vCPU, 2 GB per vCPU                                                                  | [pricing](https://vercel.com/docs/sandbox/pricing) (rates for `iad1`)                                             |
+| [Cloudflare](/adapters/cloudflare) Containers | $0.000020/vCPU-s ($0.072/hr, calc.)                          | $0.0000025/GiB-s ($0.009/hr, calc.)    | **active CPU**; memory and disk on provisioned size | $0.0900 at 100% CPU                 | $0.1800                 | fixed instance types from `lite` (1/16 vCPU, 256 MiB) to `standard-4` (4 vCPU, 12 GiB) | [pricing](https://developers.cloudflare.com/containers/platform/pricing/)                                         |
+| [Railway](/adapters/railway) Sandboxes        | $0.00001929/vCPU-s ($0.0694/hr, calc.)                       | $0.00001929/GB-s ($0.0694/hr, calc.)   | active CPU; memory while running                    | $0.2083 at 100% CPU                 | $0.4167                 | not stated                                                                             | [pricing](https://railway.com/pricing)                                                                            |
+| [Fly Sprites](/adapters/sprites)              | $0.0385/CPU-hr                                               | $0.021875/GB-hr                        | **actual usage** (CPU time and actual memory)       | $0.0822 at full use                 | $0.1645                 | billed on use, no fixed size                                                           | [pricing](https://fly.io/sprites/)                                                                                |
+| [Superserve](/adapters/superserve)            | $0.0504/vCPU-hr                                              | $0.0162/GiB-hr                         | per second                                          | $0.0828                             | $0.1656                 | not stated                                                                             | [pricing](https://www.superserve.ai/pricing)                                                                      |
+| [Freestyle](/adapters/freestyle)              | $0.04032/vCPU-hr                                             | $0.0129/GiB-hr                         | provisioned                                         | $0.0661                             | $0.1322                 | 4 vCPU / 8 GiB, $0.2645/hr (calc.)                                                     | [pricing](https://www.freestyle.sh/pricing), [default size](https://www.freestyle.sh/docs/vms/pricing-and-limits) |
+| [Blaxel](/adapters/blaxel)                    | included with memory                                         | $0.0000115/GB-s ($0.0414/GB-hr, calc.) | allocated memory, active time                       | $0.0828                             | $0.1656                 | not stated                                                                             | [pricing](https://blaxel.ai/pricing)                                                                              |
+| [Beam](/adapters/beam)                        | $0.05/vCPU-hr (Performance)                                  | $0.01/GiB-hr                           | while running, per millisecond                      | $0.0700                             | $0.1400                 | not stated; Shared and Spot tiers cost less                                            | [pricing](https://www.beam.cloud/pricing)                                                                         |
+| [Together](/adapters/together) Code Sandbox   | $0.0446/vCPU-hr                                              | $0.0149/GiB-hr                         | not stated                                          | $0.0744                             | $0.1488                 | not stated                                                                             | [pricing](https://www.together.ai/pricing)                                                                        |
+| [Northflank](/adapters/northflank)            | $0.01667/vCPU-hr                                             | $0.00833/GB-hr                         | per second, CPU and memory used                     | $0.0333                             | $0.0667                 | not stated                                                                             | [pricing](https://northflank.com/pricing), [sandboxes](https://northflank.com/product/sandboxes)                  |
+| [Tensorlake](/adapters/tensorlake)            | $0.07/core-hr (Usage Credits)                                | $0.015/GB-hr                           | active CPU, minimum 20% of allocated                | not computed (per-core unit)        | not computed            | not stated                                                                             | [pricing](https://www.tensorlake.ai/pricing) (lower rates on Pro)                                                 |
+| [Fly Machines](/adapters/fly)                 | `shared-cpu-1x` 256 MB: $2.19/month ($0.0030/hr, calc.)      | included in preset                     | per-size presets                                    | not comparable                      | not comparable          | named presets                                                                          | [pricing](https://docs.fly.io/about/pricing) (lowest-priced regions)                                              |
+
+Railway's sandbox memory rate is the same per-second figure as its vCPU rate, as quoted on its pricing page.
+
+Not in the table: **Upstash Box** (its pricing page lists per-size rates per active CPU-hour, and its worked example implies a different per-core rate, so we couldn't pick one; see [upstash.com/pricing/box](https://upstash.com/pricing/box)) and **Morph** (its rate is per "MCU" with no time unit on the page we read; see [cloud.morph.so/web/pricing](https://cloud.morph.so/web/pricing)).
+
+## Plan fees, free allowances, limits
+
+Rates aren't the whole bill. Plan fees and concurrency limits decide which provider you can use at all.
+
+| Provider                                                                     | Free                                                                                    | Paid plan fee                                                                               | Session and concurrency limits (as stated)                                                                                  |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [E2B](https://e2b.dev/pricing)                                               | one-time $100 usage credit (Hobby)                                                      | Pro $150/mo plus usage; concurrency add-ons bring plan and add-on fees to $650 or $1,150/mo | Hobby: 1 h sessions, 10 concurrent. Pro: 24 h, 100 concurrent (600 or 1,100 with add-ons). Up to 8 vCPU / 8 GiB per sandbox |
+| [Daytona](https://www.daytona.io/pricing)                                    | $200 compute credit, no card                                                            | pay as you go; startup credits up to $50k                                                   | not stated on the pricing page; [docs](https://www.daytona.io/docs/en/sandboxes/) give a 4 vCPU / 8 GB per-sandbox maximum  |
+| [Modal](https://modal.com/pricing)                                           | $30/mo credit (Starter)                                                                 | Team $250/mo plus compute, $100/mo credit                                                   | sandboxes billed at 3× the list price (non-preemptible)                                                                     |
+| [Vercel Sandbox](https://vercel.com/docs/sandbox/pricing)                    | Hobby: 5 active-CPU hours, 420 GB-hours, 5,000 creations a month (paused when exceeded) | Pro: usage against the $20/mo credit; creations $0.60 per million                           | Hobby: 45 min sessions, 10 concurrent. Pro: 24 h, 10,000 concurrent                                                         |
+| [Cloudflare](https://developers.cloudflare.com/containers/platform/pricing/) | not on the Free plan                                                                    | Workers Paid $5/mo, includes 375 vCPU-minutes, 25 GiB-hours, 200 GB-hours of disk           | Workers and Durable Objects usage is billed on top                                                                          |
+| [Railway](https://railway.com/pricing)                                       | Trial: $5 credit for 30 days. Free plan: $5/mo credit                                   | Hobby $5/mo, Pro $20/mo (credit included)                                                   | Trial and Free: 10 running, 2 vCPU / 2 GB max. Hobby: 50. Pro: 100                                                          |
+| [Fly Sprites](https://fly.io/sprites/)                                       | $1 trial credit for 7 days; Free plan $5/mo usage                                       | usage                                                                                       | warm and cold Sprites aren't billed for compute, only storage                                                               |
+| [Superserve](https://www.superserve.ai/pricing)                              | not stated                                                                              | Developer $20/mo, Pro $250/mo                                                               | same rates on every plan                                                                                                    |
+| [Freestyle](https://www.freestyle.sh/pricing)                                | 200 vCPU-hours, 400 GiB-hours included (hard stop)                                      | Hobby $50/mo, Pro $500/mo (fee counts toward usage)                                         | Free: 10 concurrent VMs, 4 vCPU / 8 GiB max                                                                                 |
+| [Blaxel](https://blaxel.ai/pricing)                                          | up to $200 credit; Tier 0: 10 sandboxes                                                 | Tier 1: $20 minimum top-up (50 sandboxes); Tier 2: $50 minimum top-up (200)                 | scales to zero after about 5 seconds of inactivity                                                                          |
+
+## What the table doesn't tell you
+
+1. **Agents are mostly idle.** A coding agent spends much of its wall-clock time waiting for the model. Active-CPU billing (Vercel, Cloudflare, Railway, Sprites, Tensorlake) can be much cheaper for that shape than provisioned billing. Vercel's own worked examples assume 10% CPU utilization.
+2. **Idle time and pause.** Pausing or stopping between agent turns can matter more than the rate. Blaxel scales to zero after about 5 seconds. Warm and cold Sprites pay only for storage. In the SDK, `lifecycle: { idleTimeoutMs, onIdle: "pause" }` pauses where the provider supports it (see [Lifecycle](/general/lifecycle)).
+3. **Default sizes vary a lot.** Modal's default reservation is 0.25 vCPU / 128 MiB. Vercel's default is 2 vCPU. Freestyle's is 4 vCPU / 8 GiB. If you never set a size, compare default sandboxes, not unit prices. The SDK's [size presets](/general/capabilities) set the same shape everywhere.
+4. **Minimums and granularity.** Vercel bills provisioned memory in 1-minute minimum increments. Cloudflare bills every 10 ms. Modal bills the larger of what you requested and what you used.
+5. **Concurrency is often the real constraint.** Free and hobby tiers commonly cap you at around 10 concurrent sandboxes, and some cap session length at 45 to 60 minutes. That's one reason teams run two providers. See [sandbox failover](/guides/sandbox-failover).
+
+## How we use this table
+
+[Sandbox Cloud](/cloud) estimates each workspace's sandbox spend as **sandbox lifetime × hourly rate**, so spend caps and 80% / 100% alerts can fire before the invoice arrives. When you haven't set your own rate for a provider, it uses a default from public list prices. An unpriced provider counts as $0 and can never trip a cap, so the dashboard warns you about it. These are estimates, not invoices. Discounts, other sizes and other tiers change your real bill, so set your own rate per provider if you have one. See [per-customer spend caps](/guides/per-customer-spend-caps).
+
+In the open-source SDK, the same idea drives the router's `cheapest` strategy. Give each route a `costPerHour` and it tries the cheapest healthy route first:
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { daytona } from "sbox-sdk/daytona";
+import { e2b } from "sbox-sdk/e2b";
+import { router } from "sbox-sdk/router";
+
+const client = createSandboxClient({
+  provider: router({
+    strategy: "cheapest",
+    candidates: [
+      // default 2 vCPU / 512 MiB
+      {
+        provider: e2b({ apiKey: process.env.E2B_API_KEY! }),
+        costPerHour: 0.1089,
+      },
+      // default 1 vCPU / 1 GiB
+      {
+        provider: daytona({ apiKey: process.env.DAYTONA_API_KEY! }),
+        costPerHour: 0.0666,
+      },
+    ],
+  }),
+});
+```
+
+## Method
+
+- Prices are public list prices from each provider's own pricing page or docs, read on 2026-12-11. Each row links its source.
+- Per-hour = per-second × 3,600. Modal's per-core price is halved for per-vCPU, since Modal defines 1 physical core as 2 vCPU. Fly Machines' monthly price is divided by 720 hours.
+- GB and GiB are shown as each provider writes them. We didn't convert them, because the difference (about 7%) is smaller than the uncertainty in default sizes.
+- "1×2" and "2×4" are reference shapes for comparison, not offers. Fixed-size products (Cloudflare instance types, Fly presets) don't have those exact shapes.
+- We haven't measured performance here. A cheaper vCPU isn't necessarily the same vCPU.
+
+## Corrections
+
+If a number is wrong or out of date, [open an issue](https://github.com/vivek-k3/sbox-sdk/issues/new?title=Pricing%20page%20correction) with a link to the provider's page.
+
+- 2026-12-11: first published.

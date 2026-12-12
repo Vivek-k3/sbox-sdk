@@ -60,9 +60,7 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement by contacting the
-maintainer through GitHub: open a private
-[security advisory](https://github.com/Vivek-k3/sbox-sdk/security/advisories/new)
-or message [@Vivek-k3](https://github.com/Vivek-k3). All complaints will be
+maintainers at [support@sbox-sdk.dev](mailto:support@sbox-sdk.dev). All complaints will be
 reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

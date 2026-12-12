@@ -1,3 +1,12 @@
 {
-  "pages": ["general", "adapters", "plugins", "ai", "api"]
+  "pages": [
+    "general",
+    "adapters",
+    "plugins",
+    "ai",
+    "api",
+    "cloud",
+    "guides",
+    "compare"
+  ]
 }

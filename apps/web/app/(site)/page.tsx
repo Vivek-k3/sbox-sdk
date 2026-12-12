@@ -6,10 +6,10 @@ import { getLatestVersion } from "@/lib/version";
 
 import {
   Agents,
-  Capabilities,
   CloudTeaser,
   Cta,
   Hero,
+  Pillars,
   Providers,
   Swap,
 } from "./_matrix/sdk";
@@ -17,14 +17,19 @@ import { DotStrip, Foot, Nav, Page } from "./_matrix/ui";
 
 /*
  * One visual system: every graphic is an LED dot matrix, every headline is
- * set in dots, every band sits in one ruled column.
+ * set in dots, every band sits in one ruled column. The page leads with the
+ * SDK: one API for every sandbox provider. sbox cloud comes last.
  */
+
+const TITLE = "Sandbox SDK: one TypeScript API for every sandbox provider";
+const DESCRIPTION =
+  "One TypeScript API for every sandbox provider. Swap providers in one line; route and fail over between them. Open source, with typed tools for AI agents.";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
+  description: DESCRIPTION,
   openGraph: {
-    description:
-      "Sandbox SDK (sbox-sdk) is one TypeScript API for every code sandbox provider: E2B, Daytona, Vercel, Modal, Docker and 30+ more.",
+    description: DESCRIPTION,
     images: [
       {
         alt: "Sandbox SDK: one API, every sandbox",
@@ -34,12 +39,15 @@ export const metadata: Metadata = {
       },
     ],
     siteName: SITE_NAME,
-    title: "Sandbox SDK: one TypeScript API for every sandbox provider",
+    title: TITLE,
     type: "website",
     url: "/",
   },
-  title: {
-    absolute: "Sandbox SDK: one TypeScript API for every sandbox provider",
+  title: { absolute: TITLE },
+  twitter: {
+    description: DESCRIPTION,
+    images: ["/og/home.png"],
+    title: TITLE,
   },
 };
 
@@ -57,7 +65,7 @@ const LD = {
       alternateName: "sbox-sdk",
       codeRepository: REPO_URL,
       description:
-        "One TypeScript API for every code sandbox provider: E2B, Daytona, Vercel, Modal, Docker and 30+ more.",
+        "One TypeScript API for every sandbox provider. Swap providers in one line; route and fail over between them.",
       license: "https://opensource.org/licenses/MIT",
       name: SITE_NAME,
       programmingLanguage: "TypeScript",
@@ -88,9 +96,9 @@ const Home = () => (
       <Hero version={getLatestVersion()} />
       <DotStrip />
       <Swap />
-      <Providers />
+      <Pillars />
       <DotStrip />
-      <Capabilities />
+      <Providers />
       <Agents />
       <DotStrip />
       <CloudTeaser />

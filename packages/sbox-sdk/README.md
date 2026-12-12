@@ -1,8 +1,25 @@
 # sbox-sdk ![status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
-**One unified SDK for agent sandbox providers.** Write your code against a stable
-`Sandbox` / `SandboxClient` interface. Swap the adapter import to change provider,
-and the rest of your code stays the same.
+**One TypeScript API for every sandbox provider.** Swap providers in one line;
+route and fail over between them.
+
+- **Portable.** Every provider in the [table below](#providers) behind one
+  `Sandbox` / `SandboxClient` interface. Every adapter passes a shared
+  conformance suite. No lock-in.
+- **Reliable.** [`router()`](#routing-and-sandbox-cloud) picks a provider by
+  capability, cost or your own strategy. It fails over only when a retry is
+  safe: the error proves no sandbox was created, or you passed an
+  idempotency key.
+- **Agent-ready.** Typed [tool sets](#ai-agent-tools) for the Vercel AI SDK,
+  Mastra, OpenAI Agents, Anthropic and LangChain, with an approval policy. An
+  MCP server for Claude Code, Cursor and Codex is coming.
+- **Production.** [sbox Cloud](https://www.sbox-sdk.dev/cloud) gives your code
+  one key. Provider keys are encrypted server-side, routing and failover run on
+  the server, and usage and spend controls work per workspace, project, key and
+  end-customer. Invite-only for now:
+  [request access](https://platform.sbox-sdk.dev/sign-in).
+
+Bring your own provider keys; each provider bills you directly.
 
 > Status: **alpha** (`0.x`). Adapters for every provider in the
 > [table below](#providers), plus a built-in in-memory provider. Every adapter
@@ -242,7 +259,7 @@ createSandboxClient({ telemetry: false });
 ```bash
 DO_NOT_TRACK=1
 SBOX_TELEMETRY=0              # also: SBOX_TELEMETRY_DISABLED=1, SBOX_DISABLE_TELEMETRY=1
-SBOX_TELEMETRY_QUIET=1        # keep telemetry on, hide the first-send notice (also hidden when CI is set)
+SBOX_TELEMETRY_QUIET=1        # keep telemetry on, hide the first-send notice (the notice is also skipped when `CI` is set, unless it is `false`/`0`/`no`/`off`)
 ```
 
 Full details: [www.sbox-sdk.dev/general/telemetry](https://www.sbox-sdk.dev/general/telemetry).

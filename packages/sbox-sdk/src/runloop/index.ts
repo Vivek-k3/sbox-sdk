@@ -3,7 +3,7 @@
  *
  * **Deprecated.** Runloop is winding down: support for existing customers ended
  * on 2026-11-13. This adapter only receives crash/leak fixes and will be
- * removed in sbox-sdk 0.2.0.
+ * removed in a future minor release.
  *
  * A "sandbox" is a Runloop devbox. exec is `executeAndAwaitCompletion` (the
  * devbox runs it through a shell, so the core folds cwd/env into a wrapper:
@@ -112,7 +112,7 @@ function warnDeprecated(): void {
   if (!warned) {
     warned = true;
     console.warn(
-      "[sbox] sbox-sdk/runloop is deprecated: Runloop ended customer support on 2026-11-13. The adapter will be removed in sbox-sdk 0.2.0."
+      "[sbox] sbox-sdk/runloop is deprecated: Runloop ended customer support on 2026-11-13. The adapter will be removed in a future minor release."
     );
   }
 }
@@ -227,7 +227,7 @@ function tunnelPreview(tunnel: TunnelView, port: number): Preview {
 
 /**
  * @deprecated Runloop ended customer support on 2026-11-13. This adapter will
- * be removed in sbox-sdk 0.2.0.
+ * be removed in a future minor release.
  */
 export const runloop = defineProvider<RunloopCaps, DevboxView, RunloopOptions>(
   (opts = {}) => {

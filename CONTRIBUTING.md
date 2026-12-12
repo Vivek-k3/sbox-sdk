@@ -38,8 +38,13 @@ to fire from your machine (tests already disable it).
 - Keep PRs focused, and describe why as well as what.
 - Add or update tests. Behavior changes need a test; docs-only changes don't.
 - Run `pnpm types`, `pnpm test` and `pnpm check` before pushing.
-- **Every merge to `main` publishes a patch release to npm.** Maintainers merge;
-  put `#minor` or `#major` in the PR title to bump those instead.
+- **A merge to `main` that changes anything in `packages/sbox-sdk/`,
+  `packages/config/`, the root `package.json` or `pnpm-workspace.yaml` publishes
+  a patch release to npm.** Docs-only and `apps/web` changes don't (maintainers can run the release
+  workflow manually). Maintainers merge. To bump minor or major, put `#minor` or
+  `#major` in the commit message that lands on `main`: the PR title for a squash
+  merge, or the last commit message for a rebase merge. A `[skip ci]` marker
+  skips the release.
 - Update docs under `apps/web/content/docs` when you change public behavior.
   After changing a capability table, run
   `pnpm --filter sbox-sdk build && pnpm --filter sbox-sdk gen:capabilities`.
@@ -49,7 +54,7 @@ to fire from your machine (tests already disable it).
 An adapter maps one provider's SDK or REST API onto the shared driver contract.
 Start from these two things, in this order:
 
-1. [`packages/sbox-sdk/docs/adapter-brief.md`](./packages/sbox-sdk/docs/adapter-brief.md):
+1. [`packages/sbox-sdk/docs/adapter-guide.md`](./packages/sbox-sdk/docs/adapter-guide.md):
    the quality bar every adapter has to meet (spec mapping, truthful capability
    table, exec/files/previews/templates, error mapping, tests, docs).
 2. `packages/sbox-sdk/src/memory/index.ts`: the reference adapter that implements
@@ -74,9 +79,12 @@ The checklist:
    `runConformance(provider, { live: true })` offline against it. The fake
    should follow the real SDK's method names and argument shapes. Also test
    spec mapping, error mapping, status mapping and pagination.
-6. Add `apps/web/content/docs/adapters/<provider>.mdx` and an entry in
-   `apps/web/content/docs/adapters/meta.json`, then regenerate the capability
-   matrix (see above) and add the provider to the README table.
+6. Add the provider id to `ADAPTERS` in
+   `packages/sbox-sdk/scripts/gen-capabilities.mjs` (and to `DEPRECATED` there
+   if it is deprecated); a provider missing from that list is silently left out
+   of the matrix. Add `apps/web/content/docs/adapters/<provider>.mdx` and an
+   entry in `apps/web/content/docs/adapters/meta.json`, then regenerate the
+   capability matrix (see above) and add the provider to the README table.
 7. Run live conformance if you have an account, and say in the PR whether the
    adapter was verified live or only offline. We label adapters honestly.
 

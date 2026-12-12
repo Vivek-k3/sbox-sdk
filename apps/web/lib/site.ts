@@ -14,6 +14,8 @@ export const KEYWORDS = [
   "sbox-sdk",
   "sbox sdk",
   "typescript sandbox sdk",
+  "sandbox router",
+  "sandbox failover",
   "ai agent sandbox",
   "code sandbox api",
   "code execution sandbox",
