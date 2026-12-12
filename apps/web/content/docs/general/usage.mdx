@@ -15,7 +15,7 @@ const client = createSandboxClient({
   provider: e2b({ apiKey: process.env.E2B_API_KEY! }),
 });
 
-const sandbox = await client.create({ template: "python-3.12", ttlMs: 60_000 });
+const sandbox = await client.create({ template: "base", ttlMs: 60_000 });
 ```
 
 ```ts

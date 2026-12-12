@@ -7,11 +7,17 @@
 import type { CapabilityMap } from "../internal/capabilities.js";
 import type { SandboxProvider } from "../internal/types.js";
 
-/** Typed-identity wrapper so a provider factory infers its Caps/Raw/Opts. */
+/**
+ * Typed-identity wrapper so a provider factory infers its Caps/Raw/Opts.
+ * When every option is optional (an empty object is a valid `Opts`), the returned factory
+ * can be called with no arguments, e.g. `e2b()` reading `E2B_API_KEY`.
+ */
 export function defineProvider<Caps extends CapabilityMap, Raw, Opts>(
   factory: (opts: Opts) => SandboxProvider<Caps, Raw>
-): (opts: Opts) => SandboxProvider<Caps, Raw> {
-  return factory;
+): Record<string, never> extends Opts
+  ? (opts?: Opts) => SandboxProvider<Caps, Raw>
+  : (opts: Opts) => SandboxProvider<Caps, Raw> {
+  return factory as never;
 }
 
 // ---- contract + result/option types ----

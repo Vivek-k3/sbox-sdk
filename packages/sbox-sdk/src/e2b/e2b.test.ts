@@ -1262,6 +1262,16 @@ describe("e2b adapter: mapping helpers", () => {
       "Unauthorized"
     );
     expect(code(apiError("nope", 403))).toBe("Unauthorized");
+    // The E2B SDK's missing-key text points at `Sandbox.create({ apiKey })`;
+    // we rewrite it to say what to do with sbox-sdk.
+    const missing = mapE2BError(
+      new actual.AuthenticationError(
+        "API key is required, please visit the API Keys tab"
+      )
+    );
+    expect(missing?.code).toBe("Unauthorized");
+    expect(missing?.message).toContain("E2B_API_KEY");
+    expect(missing?.message).not.toContain("Sandbox.create");
     expect(code(new actual.SandboxNotFoundError("gone"))).toBe("NotFound");
     expect(code(new actual.FileNotFoundError("gone"))).toBe("NotFound");
     expect(code(apiError("missing", 404))).toBe("NotFound");

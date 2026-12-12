@@ -338,6 +338,8 @@ function errorStatus(e: unknown): number | undefined {
   return undefined;
 }
 
+const MISSING_KEY_RE = /API key is required/i;
+
 /** Normalize E2B SDK errors (by HTTP status, then class name, then message). */
 export function mapE2BError(e: unknown): SandboxError | undefined {
   if (e instanceof SandboxError) {
@@ -347,7 +349,12 @@ export function mapE2BError(e: unknown): SandboxError | undefined {
     e && typeof e === "object" && "name" in e
       ? String((e as { name?: unknown }).name)
       : "";
-  const msg = e instanceof Error ? e.message : String(e);
+  const rawMsg = e instanceof Error ? e.message : String(e);
+  // The E2B SDK's missing-key message tells you to call `Sandbox.create({ apiKey })`,
+  // which isn't how you use sbox-sdk. Say what to do here instead.
+  const msg = MISSING_KEY_RE.test(rawMsg)
+    ? "E2B API key is missing. Set E2B_API_KEY or pass e2b({ apiKey }). Get a key at https://e2b.dev/dashboard?tab=keys"
+    : rawMsg;
   const status = errorStatus(e);
   const make = (
     code: SandboxError["code"],

@@ -31,10 +31,13 @@ Bring your own provider keys; each provider bills you directly.
 
 ## Install
 
+Node 20.10 or later. sbox-sdk is ESM, so a new project needs `"type": "module"`
+(`npm init` creates a CommonJS one by default):
+
 ```bash
+mkdir my-sandbox && cd my-sandbox
+npm init -y && npm pkg set type=module
 npm install sbox-sdk
-# then install the provider SDK you use (an optional peer dependency):
-npm install @e2b/code-interpreter
 ```
 
 > **`npm install` fails with `ERESOLVE` on sbox-sdk 0.1.0–0.2.5.** Those
@@ -48,13 +51,64 @@ npm install @e2b/code-interpreter
 
 ## Quickstart
 
+### 1. No account needed
+
+`createSandboxClient()` defaults to a built-in in-memory provider (a tiny
+emulated shell, for tests and local dev). Save as `first.mjs`:
+
+```js
+import { createSandboxClient } from "sbox-sdk";
+
+const client = createSandboxClient();
+const sandbox = await client.create();
+
+const res = await sandbox.commands.run("echo hello");
+console.log(res.exitCode, res.stdout); // 0 "hello\n"
+
+await sandbox.destroy();
+await client.dispose();
+```
+
+```bash
+node first.mjs
+```
+
+### 2. A real provider (E2B)
+
+Install the provider's SDK next to sbox-sdk and export your key
+([get one](https://e2b.dev/dashboard?tab=keys)):
+
+```bash
+npm install @e2b/code-interpreter
+export E2B_API_KEY=e2b_...
+npx sbox verify e2b    # optional: checks the key without creating a sandbox
+```
+
+Save as `e2b.mjs` and run `node e2b.mjs`:
+
 ```ts
 import { createSandboxClient } from "sbox-sdk";
 import { e2b } from "sbox-sdk/e2b";
 
-const client = createSandboxClient({
-  provider: e2b({ apiKey: process.env.E2B_API_KEY! }),
-});
+const client = createSandboxClient({ provider: e2b() }); // reads E2B_API_KEY
+const sandbox = await client.create();
+try {
+  const res = await sandbox.commands.run("echo hello from e2b");
+  console.log(res.exitCode, res.stdout);
+} finally {
+  await sandbox.destroy(); // sandboxes bill while they run: always clean up
+  await client.dispose();
+}
+```
+
+For TypeScript, `npm install -D tsx typescript @types/node` and run
+`npx tsx e2b.ts` (same code, `"type": "module"` as above). `npx sbox doctor e2b`
+checks your Node version and provider SDK offline. The first run prints a
+one-line usage notice to stderr (see [Telemetry](#telemetry)).
+
+### More: exec, streaming, files
+
+```ts
 const sandbox = await client.create({
   template: "base",
   lifecycle: { idleTimeoutMs: 10 * 60_000, onIdle: "pause" },
@@ -65,7 +119,7 @@ const res = await sandbox.commands.run("echo hi", { cwd: "/tmp" });
 console.log(res.exitCode, res.stdout);
 
 // ...or for-await the SAME handle to stream live:
-for await (const ev of sandbox.commands.run(["python", "train.py"])) {
+for await (const ev of sandbox.commands.run(["python3", "-c", "print('hi')"])) {
   if (ev.type === "stdout") process.stdout.write(ev.data);
 }
 
@@ -75,14 +129,6 @@ const text = await (await sandbox.files.read("/tmp/data.json")).text();
 
 await sandbox.destroy();
 await client.dispose();
-```
-
-Zero config? `createSandboxClient()` defaults to a built-in in-memory provider,
-which is useful for tests and local dev:
-
-```ts
-const sb = await createSandboxClient().create();
-await sb.commands.run("echo works offline");
 ```
 
 ## Build a template from a Dockerfile
