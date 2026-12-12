@@ -12,6 +12,12 @@
  *   --hang-ms N        provider-A hang before Timeout (default 50)
  *   --latency a,b,c    injected latencies (default 0,20,100)
  *   --concurrency N    concurrent iterations when latency > 0 (default 32)
+ *   --paired           run only the paired concurrency section
+ *   --no-paired        skip the paired concurrency section in a full run
+ *   --paired-iterations N  timed paired iterations per cell (default 1000)
+ *   --paired-warmup N      warmup paired iterations per cell (default 100)
+ *   --paired-latency N     injected latency for paired cells (default 20)
+ *   --paired-concurrency a,b,c  paired concurrencies (default 8,32,64)
  *   --seed N           cell-order shuffle seed (default: random, printed in
  *                      the report so a run's ordering can be reproduced)
  *   --out DIR          results directory (default bench/results)
@@ -23,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { runFailover } from "./failover.js";
 import { benchEnv } from "./harness.js";
 import { runOverhead } from "./overhead.js";
+import { runPaired } from "./paired.js";
 import { renderMarkdown } from "./report.js";
 import type { BenchResults } from "./report.js";
 
@@ -34,6 +41,12 @@ export interface BenchCliOptions {
   hangMs: number;
   latencies: number[];
   concurrency: number;
+  paired: boolean;
+  pairedOnly: boolean;
+  pairedIterations: number;
+  pairedWarmup: number;
+  pairedLatency: number;
+  pairedConcurrencies: number[];
   seed?: number;
   outDir: string;
   write: boolean;
@@ -47,6 +60,12 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
     iterations: 1500,
     latencies: [0, 20, 100],
     outDir: fileURLToPath(new URL("results", import.meta.url)),
+    paired: true,
+    pairedConcurrencies: [8, 32, 64],
+    pairedIterations: 1000,
+    pairedLatency: 20,
+    pairedWarmup: 100,
+    pairedOnly: false,
     smoke: false,
     write: true,
   };
@@ -98,6 +117,37 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
       case "--concurrency":
         o.concurrency = intArg(1);
         break;
+      case "--paired":
+        o.paired = true;
+        o.pairedOnly = true;
+        break;
+      case "--no-paired":
+        o.paired = false;
+        break;
+      case "--paired-iterations":
+        o.pairedIterations = intArg(1);
+        break;
+      case "--paired-warmup":
+        o.pairedWarmup = intArg(0);
+        break;
+      case "--paired-latency":
+        o.pairedLatency = intArg(1);
+        break;
+      case "--paired-concurrency": {
+        const raw = next();
+        const concurrencies = String(raw).split(",").map(Number);
+        if (
+          raw === undefined ||
+          raw === "" ||
+          concurrencies.some((c) => !Number.isInteger(c) || c < 1)
+        ) {
+          throw new Error(
+            `--paired-concurrency expects integers >= 1, got ${raw}`
+          );
+        }
+        o.pairedConcurrencies = concurrencies;
+        break;
+      }
       case "--seed":
         o.seed = intArg(0);
         break;
@@ -120,6 +170,11 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
     if (o.latencies.length === 0) {
       o.latencies = [0];
     }
+    o.pairedIterations = Math.min(o.pairedIterations, 30);
+    o.pairedWarmup = Math.min(o.pairedWarmup, 10);
+  }
+  if (o.pairedOnly && !o.paired) {
+    throw new Error("--paired and --no-paired cannot be used together");
   }
   return o;
 }
@@ -127,19 +182,33 @@ export function parseArgs(argv: readonly string[]): BenchCliOptions {
 export async function runBench(o: BenchCliOptions): Promise<BenchResults> {
   const progress = (msg: string) => console.log(`[bench] ${msg}`);
   const seed = o.seed ?? Math.floor(Math.random() * 2 ** 31);
-  const overhead = await runOverhead({
-    concurrency: o.concurrency,
-    iterations: o.iterations,
-    latencies: o.latencies,
-    onProgress: progress,
-    seed,
-    warmup: o.warmup ?? 100,
-  });
-  const failover = await runFailover({
-    hangMs: o.hangMs,
-    iterations: o.failoverIterations,
-    onProgress: progress,
-  });
+  const overhead = o.pairedOnly
+    ? []
+    : await runOverhead({
+        concurrency: o.concurrency,
+        iterations: o.iterations,
+        latencies: o.latencies,
+        onProgress: progress,
+        seed,
+        warmup: o.warmup ?? 100,
+      });
+  const failover = o.pairedOnly
+    ? []
+    : await runFailover({
+        hangMs: o.hangMs,
+        iterations: o.failoverIterations,
+        onProgress: progress,
+      });
+  const paired = o.paired
+    ? await runPaired({
+        concurrencies: o.pairedConcurrencies,
+        iterations: o.pairedIterations,
+        latencyMs: o.pairedLatency,
+        onProgress: progress,
+        seed,
+        warmup: o.pairedWarmup,
+      })
+    : [];
   return {
     failover,
     meta: {
@@ -148,11 +217,17 @@ export async function runBench(o: BenchCliOptions): Promise<BenchResults> {
       failoverIterations: o.failoverIterations,
       hangMs: o.hangMs,
       iterations: o.iterations,
+      pairedConcurrencies: o.pairedConcurrencies,
+      pairedIterations: o.pairedIterations,
+      pairedLatency: o.pairedLatency,
+      pairedWarmup: o.pairedWarmup,
+      pairedOnly: o.pairedOnly,
       seed,
       smoke: o.smoke,
       warmup: o.warmup ?? 100,
     },
     overhead,
+    paired,
   };
 }
 

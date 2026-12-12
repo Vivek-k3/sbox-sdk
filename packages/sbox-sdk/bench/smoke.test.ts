@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { runFailover } from "./failover.js";
 import { runOverhead } from "./overhead.js";
+import { PAIRED_OPS, runPaired } from "./paired.js";
 import { renderMarkdown } from "./report.js";
 
 describe("bench smoke", () => {
@@ -29,6 +30,30 @@ describe("bench smoke", () => {
       if (c.latencyMs === 10) {
         expect(c.ops.create.p50).toBeGreaterThanOrEqual(9);
       }
+    }
+  });
+
+  it("paired cells produce per-iteration delta stats", async () => {
+    const cells = await runPaired({
+      candidateCounts: [2],
+      concurrencies: [2],
+      iterations: 12,
+      latencyMs: 5,
+      warmup: 2,
+    });
+    expect(cells).toHaveLength(1);
+    const cell = cells[0]!;
+    expect(cell.candidates).toBe(2);
+    expect(cell.concurrency).toBe(2);
+    expect(cell.iterations).toBe(12);
+    expect(cell.strategy).toBe("priority");
+    expect(Object.keys(cell.ops).toSorted()).toEqual(
+      [...PAIRED_OPS].toSorted()
+    );
+    for (const op of PAIRED_OPS) {
+      expect(cell.ops[op].n).toBe(12);
+      expect(Number.isFinite(cell.ops[op].mean)).toBe(true);
+      expect(Number.isFinite(cell.ops[op].p50)).toBe(true);
     }
   });
 
@@ -77,6 +102,13 @@ describe("bench smoke", () => {
       iterations: 3,
       modes: ["always"],
     });
+    const paired = await runPaired({
+      candidateCounts: [2],
+      concurrencies: [2],
+      iterations: 4,
+      latencyMs: 1,
+      warmup: 1,
+    });
     const md = renderMarkdown({
       failover,
       meta: {
@@ -91,6 +123,11 @@ describe("bench smoke", () => {
         memoryGB: 1,
         node: "v0",
         osRelease: "0",
+        pairedConcurrencies: [2],
+        pairedIterations: 4,
+        pairedLatency: 1,
+        pairedWarmup: 1,
+        pairedOnly: false,
         platform: "test",
         seed: 1,
         sha: "abc1234",
@@ -98,8 +135,10 @@ describe("bench smoke", () => {
         warmup: 2,
       },
       overhead,
+      paired,
     });
     expect(md).toContain("| config |");
+    expect(md).toContain("| concurrency | candidates |");
     expect(md).toContain("| failure |");
     expect(md).toContain("SMOKE");
   });

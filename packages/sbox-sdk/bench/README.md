@@ -22,7 +22,11 @@ capped at 20 on injected-latency cells), `--latency a,b,c` (default `0,20,100`),
 sequentially), `--fo-iterations N` (failover iterations, default 200),
 `--hang-ms N` (provider-A hang, default 50), `--seed N` (cell-order
 shuffle seed; default random, printed in the report), `--out DIR`,
-`--no-write`.
+`--no-write`. Paired cells always run in a full bench; use `--no-paired` to
+skip them, or `--paired` to run only them. Paired-specific flags:
+`--paired-iterations N` (default 1000), `--paired-warmup N` (default 100),
+`--paired-latency N` (default 20), `--paired-concurrency a,b,c` (default
+`8,32,64`).
 
 ## What it measures
 
@@ -42,7 +46,21 @@ p50/p95/p99, in microseconds for the 0ms cells. Both sides go through the
 same `createSandboxClient` path (telemetry off), so the delta is what the
 router's route ordering, stats bookkeeping, and handle wrapping cost.
 
-### 2. Failover timing (`bench/failover.ts`)
+### 2. Paired concurrency overhead (`bench/paired.ts`)
+
+The unpaired injected-latency cells compare p-quantiles of two blocks run at
+different times, so a fast or slow event-loop block moves every op in that
+cell together. The paired section removes that baseline shift: each worker
+starts a direct and routed lifecycle back to back in the same event loop,
+flipping the start order every iteration, and each sample is the
+routed-minus-direct difference within one iteration. Starting both before
+awaiting either avoids a large first/second position artifact under timer
+contention. It reports mean and p50 deltas for `create`, `exec`
+and `destroy` at concurrency 8, 32 and 64, for `router()` with 2 and 5
+candidates. The router uses `priority`; both sides use the memory provider
+with the same injected latency.
+
+### 3. Failover timing (`bench/failover.ts`)
 
 Route `create` over `[failing A, healthy memory B]` for every combination of:
 
@@ -68,12 +86,11 @@ deliberately do _not_ fail over (`safe` + ambiguous error + no key).
   "how does that compare to provider latency".
 - **0ms cells run sequentially** for clean microsecond numbers. Injected-latency
   cells run iterations with `--concurrency` (default 32) so the wall time stays
-  sane; under concurrency the event loop adds contention to both sides, so
-  small/negative deltas are jitter — the delta is a fixed cost independent of
-  the injected latency. Lead with p50: it is the stable signal at 20/100ms
-  latency under concurrency, where p95/p99 deltas are dominated by
-  timer/event-loop jitter and can go negative without meaning the router
-  got faster.
+  sane. Their routed-minus-direct deltas compare separate blocks, so a few
+  hundred µs either way — including a run where all routed cells land on one
+  side of zero — is baseline sampling noise. Use the paired cells for router
+  cost under concurrency; the unpaired injected-latency cells only show that
+  router cost is invisible next to provider latency.
 - **Warmup**: 100 unmeasured lifecycle iterations per 0ms cell (20 on
   injected-latency cells; actual counts are reported per cell) to reach
   steady JIT state and seed `fastest`'s latency stats before timing.

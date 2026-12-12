@@ -96,26 +96,35 @@ export function gcIfAvailable(): void {
   (globalThis as { gc?: () => void }).gc?.();
 }
 
-/** Run `fn` `iters` times, `concurrency` at a time. */
+/**
+ * Run `fn` `iters` times, `concurrency` at a time. Besides the global
+ * iteration index, `fn` receives the worker id and that worker's own iteration
+ * count; paired measurements need the per-worker count to alternate call order
+ * even when the concurrency width is even.
+ */
 export async function runIterations(
   iters: number,
   concurrency: number,
-  fn: (i: number) => Promise<void>
+  fn: (i: number, workerId: number, workerIteration: number) => Promise<void>
 ): Promise<void> {
   if (concurrency <= 1) {
     for (let i = 0; i < iters; i++) {
-      await fn(i);
+      await fn(i, 0, i);
     }
     return;
   }
   let next = 0;
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, iters) }, async () => {
-      while (next < iters) {
-        const i = next++;
-        await fn(i);
+    Array.from(
+      { length: Math.min(concurrency, iters) },
+      async (_, workerId) => {
+        let workerIteration = 0;
+        while (next < iters) {
+          const i = next++;
+          await fn(i, workerId, workerIteration++);
+        }
       }
-    })
+    )
   );
 }
 

@@ -6,6 +6,8 @@ import type { FailoverCell } from "./failover.js";
 import type { BenchEnv, OpStats } from "./harness.js";
 import type { OverheadCell } from "./overhead.js";
 import { OPS, STRATEGIES } from "./overhead.js";
+import type { PairedCell } from "./paired.js";
+import { PAIRED_OPS } from "./paired.js";
 
 export interface BenchResults {
   meta: BenchEnv & {
@@ -16,10 +18,16 @@ export interface BenchResults {
     seed: number;
     failoverIterations: number;
     hangMs: number;
+    pairedIterations: number;
+    pairedLatency: number;
+    pairedWarmup: number;
+    pairedConcurrencies: readonly number[];
+    pairedOnly: boolean;
     smoke: boolean;
   };
   overhead: OverheadCell[];
   failover: FailoverCell[];
+  paired: PairedCell[];
 }
 
 function fmtMs(ms: number): string {
@@ -84,6 +92,40 @@ function overheadTable(cells: OverheadCell[], latencyMs: number): string[] {
   return lines;
 }
 
+function fmtPairedUs(ms: number): string {
+  if (!Number.isFinite(ms)) {
+    return "—";
+  }
+  const us = ms * 1000;
+  const fixed = Math.abs(us) < 100 ? us.toFixed(1) : us.toFixed(0);
+  return fixed.replace(/\.0$/, "").replace(/^-0$/, "0");
+}
+
+function pairedStatsCell(s: OpStats | undefined): string {
+  if (!s || s.n === 0) {
+    return "—";
+  }
+  return `${fmtPairedUs(s.mean)} / ${fmtPairedUs(s.p50)}`;
+}
+
+function pairedTable(cells: PairedCell[], latencyMs: number): string[] {
+  const rows = cells
+    .filter((c) => c.latencyMs === latencyMs)
+    .toSorted(
+      (a, b) => a.concurrency - b.concurrency || a.candidates - b.candidates
+    );
+  const lines: string[] = [
+    `| concurrency | candidates | ${PAIRED_OPS.map((o) => `${o} mean/p50 Δµs`).join(" | ")} |`,
+    `| --- | --- | ${PAIRED_OPS.map(() => "---").join(" | ")} |`,
+  ];
+  for (const c of rows) {
+    lines.push(
+      `| ${c.concurrency} | ${c.candidates} | ${PAIRED_OPS.map((o) => pairedStatsCell(c.ops[o])).join(" | ")} |`
+    );
+  }
+  return lines;
+}
+
 function failoverTable(cells: FailoverCell[]): string[] {
   const lines: string[] = [
     "| failure | failover | idempotencyKey | fails over to B | p50 create | p50 error | outcome |",
@@ -110,6 +152,7 @@ export function renderMarkdown(results: BenchResults): string {
     ...new Set(results.overhead.map((c) => `${c.latencyMs}ms→${c.warmup}`)),
   ].join(", ");
   const failoverWarmup = results.failover[0]?.warmup;
+  const pairedWarmup = results.paired[0]?.warmup;
   const lines: string[] = [
     "# sbox-sdk router benchmark results",
     "",
@@ -117,29 +160,61 @@ export function renderMarkdown(results: BenchResults): string {
     `- commit: ${meta.sha}`,
     `- runtime: ${meta.node} (${meta.platform}/${meta.arch}, kernel ${meta.osRelease})`,
     `- machine: ${meta.cpu}, ${meta.cores} cores, ${meta.memoryGB} GB`,
-    `- overhead cells: ${meta.iterations} timed iterations per cell; warmup` +
-      ` per cell: ${warmupByLatency}` +
-      ` (sequential at 0ms; concurrency ${meta.concurrency} when latency > 0)`,
+  ];
+  if (results.overhead.length > 0) {
+    lines.push(
+      `- overhead cells: ${meta.iterations} timed iterations per cell; warmup` +
+        ` per cell: ${warmupByLatency}` +
+        ` (sequential at 0ms; concurrency ${meta.concurrency} when latency > 0)`
+    );
+  }
+  if (results.paired.length > 0) {
+    lines.push(
+      `- paired cells: ${meta.pairedIterations} timed iterations per cell` +
+        `${pairedWarmup === undefined ? "" : ` after ${pairedWarmup} warmup`};` +
+        ` latency ${meta.pairedLatency}ms; concurrency ${meta.pairedConcurrencies.join("/")}`
+    );
+  }
+  lines.push(
     `- cell order: shuffled per latency, seed ${meta.seed}`,
     `- failover cells: ${meta.failoverIterations} iterations` +
       `${failoverWarmup === undefined ? "" : ` after ${failoverWarmup} warmup`};` +
       ` provider A hang ${meta.hangMs}ms`,
     meta.smoke ? "- **SMOKE RUN** — tiny iteration counts, do not cite" : "",
-    "",
-    "Overhead = routed minus direct at the same injected latency, in",
-    "microseconds. The `direct` row shows absolute per-op latency in µs.",
-    "Read the p50 column first: at 20ms/100ms injected latency under",
-    "concurrency, the p95/p99 deltas are dominated by timer/event-loop",
-    "jitter, so they can go negative or swing either way without meaning",
-    "the router got faster or slower.",
-    "",
-  ];
-  const latencies = [...new Set(results.overhead.map((c) => c.latencyMs))];
-  for (const l of latencies) {
-    lines.push(`## Overhead — injected latency ${l}ms`, "");
-    lines.push(...overheadTable(results.overhead, l), "");
+    ""
+  );
+  if (results.paired.length > 0) {
+    lines.push(
+      "Paired overhead = routed minus direct within the same iteration,",
+      "with direct and routed calls overlapping in one event loop and the",
+      "start order flipped every iteration. The router uses `priority`. Each",
+      "cell reports the mean and p50 of that per-iteration difference.",
+      ""
+    );
+    for (const l of [...new Set(results.paired.map((c) => c.latencyMs))]) {
+      lines.push(`## Paired overhead — injected latency ${l}ms`, "");
+      lines.push(...pairedTable(results.paired, l), "");
+    }
   }
-  lines.push("## Failover — time to successful create on B", "");
-  lines.push(...failoverTable(results.failover), "");
+  if (results.overhead.length > 0) {
+    lines.push(
+      "Unpaired overhead = routed minus direct at the same injected latency,",
+      "in microseconds. The `direct` row shows absolute per-op latency in µs.",
+      "Read the p50 column first: at 20ms/100ms injected latency under",
+      "concurrency, the p95/p99 deltas are dominated by timer/event-loop",
+      "jitter, so they can go negative or swing either way without meaning",
+      "the router got faster or slower.",
+      ""
+    );
+    const latencies = [...new Set(results.overhead.map((c) => c.latencyMs))];
+    for (const l of latencies) {
+      lines.push(`## Unpaired overhead — injected latency ${l}ms`, "");
+      lines.push(...overheadTable(results.overhead, l), "");
+    }
+  }
+  if (results.failover.length > 0) {
+    lines.push("## Failover — time to successful create on B", "");
+    lines.push(...failoverTable(results.failover), "");
+  }
   return lines.join("\n");
 }

@@ -73,7 +73,7 @@ export interface OverheadOptions {
 
 const ROUTE_NAMES = ["a", "b", "c", "d", "e"] as const;
 
-function makeClient(
+export function makeClient(
   latencyMs: number,
   candidates: number,
   strategy: RouteStrategy | "direct"
