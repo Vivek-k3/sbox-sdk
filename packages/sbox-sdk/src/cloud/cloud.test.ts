@@ -20,7 +20,7 @@ import type {
   SandboxProvider,
 } from "../internal/types.js";
 import { memory } from "../memory/index.js";
-import { router } from "../router/index.js";
+import { memoryStatsStore, router } from "../router/index.js";
 import { cloud, fromWireError } from "./index.js";
 import { createGatewayHandler } from "./server.js";
 import type { GatewayEvent, GatewayHandlerOptions } from "./server.js";
@@ -823,6 +823,160 @@ describe("cloud: plan", () => {
     expect(plan.order[0]).toMatchObject({ excluded: {}, route: "a" });
   });
 
+  it("redacts every reason in the plan, not just the error", async () => {
+    const gw = gateway({
+      redact: (m) =>
+        m.replaceAll("declared", "[d]").replaceAll("serves eu", "[s]"),
+      resolve: () =>
+        router({
+          candidates: [
+            { name: "a", provider: memory({ idPrefix: "a" }) },
+            {
+              name: "eu",
+              provider: memory({ idPrefix: "eu" }),
+              regions: ["eu"],
+            },
+          ],
+        }),
+    });
+    const provider = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: gw.fetch,
+    });
+    const plan = await provider.plan({ region: "us" });
+    expect(plan.order[0]).toMatchObject({
+      reason: "priority: [d] #1",
+      route: "a",
+    });
+    expect(plan.order[1]).toMatchObject({
+      excluded: { reason: "does not serve region 'us' ([s])" },
+      reason: "does not serve region 'us' ([s])",
+      route: "eu",
+    });
+    expect(JSON.stringify(plan)).not.toMatch(/declared|serves eu/);
+  });
+
+  it("fails closed on every reason when redact throws", async () => {
+    const gw = gateway({
+      redact: () => {
+        throw new Error("boom");
+      },
+      resolve: () =>
+        router({
+          candidates: [
+            { name: "a", provider: memory({ idPrefix: "a" }) },
+            {
+              name: "eu",
+              provider: memory({ idPrefix: "eu" }),
+              regions: ["eu"],
+            },
+          ],
+        }),
+    });
+    const provider = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: gw.fetch,
+    });
+    const plan = await provider.plan({ region: "us" });
+    expect(plan.order.map((e) => e.reason)).toEqual([
+      "gateway error",
+      "gateway error",
+    ]);
+    expect(plan.order[1]!.excluded?.reason).toBe("gateway error");
+  });
+
+  describe("upstream details", () => {
+    const priced = async (extra: Partial<GatewayHandlerOptions>) => {
+      const store = memoryStatsStore();
+      await store.save("a", {
+        consecutiveFailures: 3,
+        failures: 3,
+        latencyMs: 812,
+        successes: 1,
+        unhealthyUntil: Date.now() + 60_000,
+      });
+      await store.save("b", {
+        consecutiveFailures: 0,
+        failures: 0,
+        latencyMs: 120,
+        successes: 4,
+        unhealthyUntil: 0,
+      });
+      const gw = gateway({
+        resolve: () =>
+          router({
+            candidates: [
+              {
+                costPerHour: 0.5,
+                name: "a",
+                provider: memory({ idPrefix: "a" }),
+              },
+              {
+                costPerHour: 0.25,
+                name: "b",
+                provider: memory({ idPrefix: "b" }),
+              },
+              {
+                name: "eu",
+                provider: memory({ idPrefix: "eu" }),
+                regions: ["eu"],
+              },
+            ],
+            statsStore: store,
+          }),
+        ...extra,
+      });
+      const provider = await cloud({
+        apiKey: KEY,
+        baseUrl: BASE,
+        fetch: gw.fetch,
+      });
+      return provider.plan({ region: "us" });
+    };
+
+    it("includes rates, latency and health by default", async () => {
+      const plan = await priced({});
+      expect(plan.order.map((e) => e.route)).toEqual(["b", "a", "eu"]);
+      expect(plan.order[0]).toMatchObject({
+        costPerHour: 0.25,
+        latencyMs: 120,
+      });
+      expect(plan.order[1]).toMatchObject({
+        costPerHour: 0.5,
+        latencyMs: 812,
+        unhealthy: true,
+      });
+      expect(plan.order[1]!.unhealthyUntil).toBeGreaterThan(Date.now());
+    });
+
+    it("strips what planFields hides, and the reasons that quote it", async () => {
+      const plan = await priced({
+        planFields: { costPerHour: false, latencyMs: false, unhealthy: false },
+      });
+      expect(plan.order.map((e) => [e.route, e.reason])).toEqual([
+        ["b", "tried #1"],
+        ["a", "tried #2"],
+        ["eu", "does not serve region 'us' (serves eu)"],
+      ]);
+      for (const e of plan.order) {
+        expect(e).not.toHaveProperty("costPerHour");
+        expect(e).not.toHaveProperty("latencyMs");
+        expect(e).not.toHaveProperty("unhealthy");
+        expect(e).not.toHaveProperty("unhealthyUntil");
+      }
+      expect(JSON.stringify(plan)).not.toMatch(/0\.5|0\.25|812|cooling/);
+    });
+
+    it("hides fields independently", async () => {
+      const plan = await priced({ planFields: { costPerHour: false } });
+      expect(plan.order[0]).toMatchObject({ latencyMs: 120 });
+      expect(plan.order[0]).not.toHaveProperty("costPerHour");
+      expect(plan.order[1]).toMatchObject({ unhealthy: true });
+    });
+  });
+
   it("is NotSupported when the gateway's provider is not a router", async () => {
     const gw = gateway({ resolve: () => memory() });
     const provider = await cloud({
@@ -851,6 +1005,43 @@ describe("cloud: plan", () => {
     const provider = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: old });
     await expect(provider.plan()).rejects.toMatchObject({
       code: "NotSupported",
+    });
+  });
+
+  it("is NotSupported on a gateway answering /v1/plan with a bare 404", async () => {
+    const gw = gateway();
+    const old: typeof fetch = (input, init) =>
+      String(input).endsWith("/v1/plan")
+        ? Promise.resolve(new Response("<h1>Not Found</h1>", { status: 404 }))
+        : gw.fetch(input, init);
+    const provider = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: old });
+    await expect(provider.plan()).rejects.toMatchObject({
+      code: "NotSupported",
+    });
+  });
+
+  it("does not turn other NotFound errors into NotSupported", async () => {
+    const gw = gateway();
+    let failPlan = false;
+    const flaky: typeof fetch = (input, init) =>
+      failPlan && String(input).endsWith("/v1/plan")
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                error: {
+                  code: "NotFound",
+                  message: "account acct_1 not found",
+                },
+              }),
+              { status: 404 }
+            )
+          )
+        : gw.fetch(input, init);
+    const provider = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: flaky });
+    failPlan = true;
+    await expect(provider.plan()).rejects.toMatchObject({
+      code: "NotFound",
+      message: expect.stringContaining("account acct_1 not found"),
     });
   });
 });

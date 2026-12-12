@@ -25,6 +25,19 @@ import type {
 
 const CTX: CallContext = { attempt: 1, fetch };
 
+/** Run `create()` and swallow its failure (create may be sync or async). */
+const tryCreate = async (
+  rt: { create(spec: ResolvedSandboxSpec, ctx: CallContext): unknown },
+  spec: ResolvedSandboxSpec,
+  ctx: CallContext = CTX
+): Promise<void> => {
+  try {
+    await rt.create(spec, ctx);
+  } catch {
+    // expected
+  }
+};
+
 /** Park-Miller LCG: small, seedable, good enough for test generation. */
 function rng(seed: number): () => number {
   let a = seed % 2_147_483_647 || 1;
@@ -153,7 +166,16 @@ describe("router.plan(): property: plan === what create() attempts", () => {
         }
         s.setFailing(new Set(s.names.filter(() => s.r() < 0.5)));
 
+        // Capture state strictly around plan(): it must observe, never act.
+        events.length = 0;
+        const statsBefore = await store.load(s.names);
         const plan = await rt.plan(spec);
+        expect(events).toEqual([]);
+        expect(await store.load(s.names)).toEqual(statsBefore);
+        // Idempotent: nothing advanced, so the same question, same answer.
+        expect(await rt.plan(spec)).toEqual(plan);
+        expect(events).toEqual([]);
+
         const planned = plan.order
           .filter((e) => !e.excluded)
           .map((e) => e.route);
@@ -167,6 +189,18 @@ describe("router.plan(): property: plan === what create() attempts", () => {
         );
         if (plan.error) {
           expect(planned).toEqual([]);
+        }
+        if (s.strategy === "cheapest") {
+          // Within a health group, cheapest first; unpriced routes last.
+          const rate = (route: string): number =>
+            plan.order.find((e) => e.route === route)?.costPerHour ??
+            Number.POSITIVE_INFINITY;
+          for (const group of [false, true]) {
+            const costs = plan.order
+              .filter((e) => !e.excluded && !!e.unhealthy === group)
+              .map((e) => rate(e.route));
+            expect(costs).toEqual(costs.toSorted((a, b) => a - b));
+          }
         }
 
         events.length = 0;
@@ -312,29 +346,190 @@ describe("router.plan(): explanations", () => {
     ]);
   });
 
-  it("shows a retry sticking to the route that failed ambiguously", async () => {
-    const ambiguous = {
+  describe("retry stickiness", () => {
+    const ambiguous = () => ({
       ...memory({ idPrefix: "a" }),
-      create() {
+      create(): never {
         throw new SandboxError("Timeout", "slow", { provider: "a" });
       },
-    };
+    });
+    // Under the default `failover: "safe"` a spec key *allows* failing over,
+    // so a pin only forms for a key that arrives via ctx. With "never", the
+    // explicit spec key pins too.
+    const build = (
+      a: SandboxProvider = ambiguous(),
+      extra: Partial<RouterOptions> = {}
+    ) =>
+      router({
+        candidates: [
+          { name: "a", provider: a },
+          { name: "b", provider: memory({ idPrefix: "b" }) },
+        ],
+        ...extra,
+      });
+    const never = { failover: "never" } as const;
+
+    it("pins a retry to the route that failed ambiguously (explicit spec key)", async () => {
+      const rt = build(undefined, never);
+      const spec = { idempotencyKey: "k1" };
+      await expect(rt.create(spec, CTX)).rejects.toMatchObject({
+        code: "Timeout",
+      });
+      const plan = await rt.plan(spec);
+      expect(plan.order.map((e) => [e.route, e.excluded?.reason])).toEqual([
+        ["a", undefined],
+        ["b", "retry is pinned to route 'a'"],
+      ]);
+      // And create() agrees: the retry goes to "a" only, never to "b".
+      const events: RouteEvent[] = [];
+      const rt2 = router({
+        candidates: [
+          { name: "a", provider: ambiguous() },
+          { name: "b", provider: memory({ idPrefix: "b" }) },
+        ],
+        failover: "never",
+        onRoute: (e) => events.push(e),
+      });
+      await tryCreate(rt2, spec, CTX);
+      events.length = 0;
+      await tryCreate(rt2, spec, CTX);
+      expect(events.find((e) => e.type === "selected")).toEqual({
+        order: ["a"],
+        type: "selected",
+      });
+    });
+
+    it("does not pin other keys or a spec without one", async () => {
+      const rt = build(undefined, never);
+      await tryCreate(rt, { idempotencyKey: "k1" }, CTX);
+      expect(
+        (await rt.plan({ idempotencyKey: "k1" })).order[1]?.excluded
+      ).toBeDefined();
+      for (const spec of [{ idempotencyKey: "k2" }, {}]) {
+        const plan = await rt.plan(spec);
+        expect(plan.order.map((e) => e.route)).toEqual(["a", "b"]);
+        expect(plan.order.every((e) => !e.excluded)).toBe(true);
+      }
+    });
+
+    it("cannot see a key that only create()'s call context carries", async () => {
+      const rt = build();
+      // The SDK's generated key reaches create() via ctx, not the spec...
+      await tryCreate(rt, {}, { ...CTX, idempotencyKey: "generated" });
+      // ...which plan(spec) cannot see: no pin without the explicit key.
+      expect((await rt.plan({})).order.every((e) => !e.excluded)).toBe(true);
+      expect(
+        (await rt.plan({ idempotencyKey: "generated" })).order[1]?.excluded
+          ?.reason
+      ).toBe("retry is pinned to route 'a'");
+    });
+
+    it("does not pin after an error that proves no VM was made", async () => {
+      const rt = build(
+        {
+          ...memory({ idPrefix: "a" }),
+          create() {
+            throw new SandboxError("Unauthorized", "no", { provider: "a" });
+          },
+        },
+        never
+      );
+      await tryCreate(rt, { idempotencyKey: "k1" }, CTX);
+      const plan = await rt.plan({ idempotencyKey: "k1" });
+      expect(plan.order.every((e) => !e.excluded)).toBe(true);
+    });
+
+    it("unpins once the retry succeeds", async () => {
+      let up = false;
+      const mem = memory({ idPrefix: "a" });
+      const rt = build(
+        {
+          ...mem,
+          create(spec, ctx) {
+            if (!up) {
+              throw new SandboxError("Timeout", "slow", { provider: "a" });
+            }
+            return mem.create(spec, ctx);
+          },
+        },
+        never
+      );
+      const spec = { idempotencyKey: "k1" };
+      await tryCreate(rt, spec, CTX);
+      expect((await rt.plan(spec)).order[1]?.excluded).toBeDefined();
+      up = true;
+      await rt.create(spec, CTX);
+      expect((await rt.plan(spec)).order.every((e) => !e.excluded)).toBe(true);
+    });
+  });
+
+  it("cheapest orders by cost, unpriced last, and quotes the rate", async () => {
     const rt = router({
       candidates: [
-        { name: "a", provider: ambiguous },
+        { costPerHour: 0.5, name: "a", provider: memory({ idPrefix: "a" }) },
+        { costPerHour: 0.1, name: "b", provider: memory({ idPrefix: "b" }) },
+        { name: "c", provider: memory({ idPrefix: "c" }) },
+        { costPerHour: 0.3, name: "d", provider: memory({ idPrefix: "d" }) },
+      ],
+      strategy: "cheapest",
+    });
+    const plan = await rt.plan();
+    expect(plan.order.map((e) => [e.route, e.costPerHour, e.reason])).toEqual([
+      ["b", 0.1, "cheapest: 0.1/hour"],
+      ["d", 0.3, "cheapest: 0.3/hour"],
+      ["a", 0.5, "cheapest: 0.5/hour"],
+      ["c", undefined, "cheapest: unpriced, sorts last"],
+    ]);
+  });
+
+  it("changes with the costs it is given, and create() follows", async () => {
+    const mk = (a: number, b: number) =>
+      router({
+        candidates: [
+          { costPerHour: a, name: "a", provider: memory({ idPrefix: "a" }) },
+          { costPerHour: b, name: "b", provider: memory({ idPrefix: "b" }) },
+        ],
+        strategy: "cheapest",
+      });
+    const first = async (rt: ReturnType<typeof mk>) =>
+      (await rt.plan()).order[0]!.route;
+    expect(await first(mk(1, 2))).toBe("a");
+    const rt = mk(2, 1);
+    expect(await first(rt)).toBe("b");
+    expect((await rt.create({}, CTX)).id.startsWith("b:")).toBe(true);
+  });
+
+  it("leaves the stats store untouched and emits nothing", async () => {
+    const store = memoryStatsStore();
+    const saves: string[] = [];
+    const watched = {
+      load: store.load.bind(store),
+      save(route: string, stat: RouteStat) {
+        saves.push(route);
+        return store.save(route, stat);
+      },
+    };
+    const events: RouteEvent[] = [];
+    const rt = router({
+      candidates: [
+        { name: "a", provider: memory({ idPrefix: "a" }) },
         { name: "b", provider: memory({ idPrefix: "b" }) },
       ],
+      onRoute: (e) => events.push(e),
+      statsStore: watched,
     });
-    // No key on the spec: the client's generated key arrives via ctx.
-    await expect(
-      rt.create({}, { ...CTX, idempotencyKey: "k1" })
-    ).rejects.toMatchObject({ code: "Timeout" });
-    const plan = await rt.plan({ idempotencyKey: "k1" });
-    expect(plan.order.map((e) => [e.route, e.excluded?.reason])).toEqual([
-      ["a", undefined],
-      ["b", "retry is pinned to route 'a'"],
+    await rt.plan();
+    await rt.plan({ region: "us" });
+    expect(saves).toEqual([]);
+    expect(events).toEqual([]);
+    expect(await rt.stats()).toMatchObject([
+      { failures: 0, name: "a", successes: 0 },
+      { failures: 0, name: "b", successes: 0 },
     ]);
-    expect((await rt.plan()).order.map((e) => e.route)).toEqual(["a", "b"]);
+    // create() does record, so the assertion above has teeth.
+    await rt.create({}, CTX);
+    expect(saves).toEqual(["a"]);
+    expect(events.map((e) => e.type)).toContain("selected");
   });
 
   it("fastest explains measured and unmeasured routes", async () => {

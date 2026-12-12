@@ -236,9 +236,22 @@ export interface RouterProvider<
    * without creating anything. Uses the same selection code as `create()`,
    * the same stats and the same retry stickiness. It does not advance the
    * `"round-robin"` rotation; a custom strategy function is called once.
+   *
+   * Optional on the interface so existing hand-written `RouterProvider`
+   * implementations still type-check; `router()` always returns a
+   * {@link PlanningRouter}, where it is present.
+   *
+   * Retry stickiness is keyed on `spec.idempotencyKey` only. `create()` also
+   * honours the key the SDK generates and passes in its call context, and
+   * `plan(spec)` cannot see that one. To see a pinned retry, pass the same
+   * explicit `spec.idempotencyKey` you used for the failed create.
    */
-  plan(spec?: ResolvedSandboxSpec): Promise<RoutePlan>;
+  plan?(spec?: ResolvedSandboxSpec): Promise<RoutePlan>;
 }
+
+/** What `router()` returns: a {@link RouterProvider} whose `plan()` exists. */
+export type PlanningRouter<Req extends CapabilityName = never> =
+  RouterProvider<Req> & Required<Pick<RouterProvider<Req>, "plan">>;
 
 // ---------------------------------------------------------------------------
 // Id helpers
@@ -629,7 +642,7 @@ const DEFINITELY_NO_VM = new Set<SandboxError["code"]>([
 
 export function router<const Req extends CapabilityName = never>(
   opts: RouterOptions<Req>
-): RouterProvider<Req> {
+): PlanningRouter<Req> {
   const requires = (opts.requires ?? []) as readonly CapabilityName[];
   for (const r of requires) {
     if (UNROUTED.has(r)) {
@@ -994,7 +1007,7 @@ export function router<const Req extends CapabilityName = never>(
     return DEFINITELY_NO_VM.has(err.code) || !!spec.idempotencyKey;
   };
 
-  const provider: RouterProvider<Req> = {
+  const provider: PlanningRouter<Req> = {
     capabilities: capabilities as RouterCaps<Req>,
     flags,
     name: ROUTER,

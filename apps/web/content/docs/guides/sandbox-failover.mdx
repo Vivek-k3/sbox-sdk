@@ -280,6 +280,10 @@ Routes `create()` would try come first, in order; each carries its `reason`, its
 
 `plan()` runs the same selection code as `create()`, against the same stats, so it can't disagree with it. It doesn't advance the `"round-robin"` rotation. Against the hosted gateway, `(await cloud()).plan(spec)` returns the gateway's plan; gateways that predate it throw `NotSupported`.
 
+One limit: `plan(spec)` shows a pinned retry only when you pass the same explicit `spec.idempotencyKey` the failed create used. When a create has no key, the client generates one and hands it to `create()` through the call context, which `plan(spec)` can't see, so a retry pinned under a generated key won't appear in the plan. (With the default `failover: "safe"`, a pin forms only for such a generated key; with `failover: "never"`, an explicit key pins too.) A gateway that builds its router per request keeps no pins at all, so its plan never shows one.
+
+When you run a gateway, `createGatewayHandler({ planFields })` controls what customers see of upstream routes. By default the plan includes `costPerHour`, `latencyMs` and `unhealthy`/`unhealthyUntil`; set any of them to `false` to strip it (the `reason` of each route that would be tried is then reduced to its position, since the text quotes those numbers). Every reason also goes through your `redact` hook.
+
 ## Checklist for production
 
 - Every create that matters carries an idempotency key derived from the unit of work.

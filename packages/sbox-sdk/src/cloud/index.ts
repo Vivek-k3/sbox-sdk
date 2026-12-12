@@ -83,14 +83,39 @@ export interface CloudProvider<
    * Dry run: ask the gateway which routes a create with `spec` would try, in
    * order, and why. Creates nothing. Throws `NotSupported` on gateways that
    * predate `/v1/plan`.
+   *
+   * Optional on the interface so existing hand-written `CloudProvider`
+   * implementations still type-check; `cloud()` always returns a
+   * {@link PlanningCloudProvider}, where it is present.
    */
-  plan(
+  plan?(
     spec?: ResolvedSandboxSpec,
     opts?: { signal?: AbortSignal }
   ): Promise<RoutePlan>;
 }
 
+/** What `cloud()` returns: a {@link CloudProvider} whose `plan()` exists. */
+export type PlanningCloudProvider<Req extends CapabilityName = never> =
+  CloudProvider<Req> & Required<Pick<CloudProvider<Req>, "plan">>;
+
 const NAME = "cloud";
+
+/**
+ * A gateway older than `/v1/plan` answers the unknown path with
+ * `NotFound: no route <path>/v1/plan` (this SDK's handler), or with a bare 404
+ * that isn't a protocol error body (a framework's own not-found). Any other
+ * `NotFound`, e.g. one the gateway's `resolve` threw, is a real error and must
+ * reach the caller as it is.
+ */
+function isUnknownPlanEndpoint(error: unknown): boolean {
+  if (!(error instanceof SandboxError)) {
+    return false;
+  }
+  if (error.code === "NotFound") {
+    return /\bno route \S*\/v1\/plan\s*$/.test(error.message);
+  }
+  return error.code === "Provider" && error.status === 404;
+}
 
 /** The hosted sbox gateway. */
 export const DEFAULT_BASE_URL = "https://api.sbox-sdk.dev";
@@ -119,7 +144,7 @@ function execBody(cmd: string, opts: ExecOptions): ExecRequest {
 
 export async function cloud<const Req extends CapabilityName = never>(
   opts: CloudOptions<Req> = {}
-): Promise<CloudProvider<Req>> {
+): Promise<PlanningCloudProvider<Req>> {
   const apiKey = opts.apiKey ?? env("SBOX_API_KEY");
   const baseUrl = (
     opts.baseUrl ??
@@ -451,7 +476,7 @@ export async function cloud<const Req extends CapabilityName = never>(
     return handle as unknown as DriverHandle<undefined>;
   };
 
-  const provider: CloudProvider<Req> = {
+  const provider: PlanningCloudProvider<Req> = {
     capabilities: caps as RouterCaps<Req>,
     // ExecRequest carries no stdin, so the core must always pipe it in.
     flags: { ...session.flags, stdinNative: false },
@@ -479,8 +504,7 @@ export async function cloud<const Req extends CapabilityName = never>(
         });
         return await getJson<RoutePlan>(res);
       } catch (error) {
-        // Gateways older than `/v1/plan` answer "no route".
-        if (error instanceof SandboxError && error.code === "NotFound") {
+        if (isUnknownPlanEndpoint(error)) {
           throw new SandboxError(
             "NotSupported",
             "this gateway does not support plan()",

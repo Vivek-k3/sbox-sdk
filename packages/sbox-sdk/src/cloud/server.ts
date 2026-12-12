@@ -32,7 +32,11 @@ import type {
   SandboxInfo,
   SandboxProvider,
 } from "../internal/types.js";
-import type { RouterProvider } from "../router/index.js";
+import type {
+  RoutePlan,
+  RoutePlanEntry,
+  RouterProvider,
+} from "../router/index.js";
 import {
   CUSTOMER_HEADER,
   IDEMPOTENCY_HEADER,
@@ -129,6 +133,26 @@ export interface GatewayHandlerOptions {
    * message is replaced with a generic one.
    */
   redact?(message: string, req: Request): string;
+  /**
+   * Which dry-run (`POST /v1/plan`) fields reach the client. Every field
+   * defaults to `true`: this SDK has nothing to hide. A hosted gateway that
+   * routes over upstream providers it doesn't want to expose (their rates,
+   * measured latency, cooldown state) sets the ones to hide to `false`:
+   *
+   *   planFields: { costPerHour: false, latencyMs: false, unhealthy: false }
+   *
+   * `unhealthy: false` also drops `unhealthyUntil`. The text in `reason`
+   * quotes those same numbers, so when any field is hidden the `reason` of
+   * each route that would be tried is replaced with its position ("tried
+   * #2"). Reasons of excluded routes (a missing capability, a region it
+   * doesn't serve) carry none of them and are kept. Every reason and the
+   * plan's error message also go through `redact`.
+   */
+  planFields?: {
+    costPerHour?: boolean;
+    latencyMs?: boolean;
+    unhealthy?: boolean;
+  };
 }
 
 const json = (
@@ -149,21 +173,89 @@ function retryAfterHeaders(err: unknown): Record<string, string> {
     : {};
 }
 
+/** The gateway's `redact`, with its fail-closed fallback. */
+function redactText(
+  opts: GatewayHandlerOptions,
+  req: Request
+): (message: string) => string {
+  return (message) => {
+    if (!opts.redact) {
+      return message;
+    }
+    try {
+      return opts.redact(message, req);
+    } catch {
+      return "gateway error";
+    }
+  };
+}
+
 function redacted(
   opts: GatewayHandlerOptions,
   req: Request
 ): (err: unknown) => WireError {
+  const text = redactText(opts, req);
   return (err) => {
     const error = toWireError(err);
-    if (opts.redact) {
-      try {
-        error.message = opts.redact(error.message, req);
-      } catch {
-        error.message = "gateway error";
-      }
-    }
+    error.message = text(error.message);
     return error;
   };
+}
+
+/**
+ * What a plan may show a client: every free-text reason redacted, and the
+ * fields `planFields` hides removed (together with the reasons that quote them).
+ */
+function sanitizePlan(
+  plan: RoutePlan,
+  opts: GatewayHandlerOptions,
+  req: Request
+): RoutePlan {
+  const text = redactText(opts, req);
+  const show = {
+    costPerHour: opts.planFields?.costPerHour !== false,
+    latencyMs: opts.planFields?.latencyMs !== false,
+    unhealthy: opts.planFields?.unhealthy !== false,
+  };
+  const hidesAny = !(show.costPerHour && show.latencyMs && show.unhealthy);
+  let tried = 0;
+  const order = plan.order.map((e): RoutePlanEntry => {
+    const {
+      costPerHour,
+      latencyMs,
+      unhealthy,
+      unhealthyUntil,
+      excluded,
+      reason,
+      ...rest
+    } = e;
+    if (excluded) {
+      return {
+        ...rest,
+        excluded: { reason: text(excluded.reason) },
+        reason: text(reason),
+        ...(show.costPerHour && costPerHour !== undefined
+          ? { costPerHour }
+          : {}),
+      };
+    }
+    tried += 1;
+    return {
+      ...rest,
+      reason: text(hidesAny ? `tried #${tried}` : reason),
+      ...(show.costPerHour && costPerHour !== undefined ? { costPerHour } : {}),
+      ...(show.latencyMs && latencyMs !== undefined ? { latencyMs } : {}),
+      ...(show.unhealthy && unhealthy !== undefined
+        ? { unhealthy, unhealthyUntil }
+        : {}),
+    };
+  });
+  return plan.error
+    ? {
+        error: { code: plan.error.code, message: text(plan.error.message) },
+        order,
+      }
+    : { order };
 }
 
 /** RPC methods `h` actually implements (see `SandboxEnvelope.methods`). */
@@ -262,7 +354,7 @@ export function createGatewayHandler(
 
       // ---- plan (dry run of create) ---------------------------------------
       if (root === "plan" && method === "POST") {
-        const plan = (provider as Partial<Pick<RouterProvider, "plan">>).plan;
+        const plan = (provider as RouterProvider).plan;
         if (typeof plan !== "function") {
           throw new SandboxError(
             "NotSupported",
@@ -272,14 +364,7 @@ export function createGatewayHandler(
         }
         const { spec } = (await req.json()) as PlanRequest;
         const result = await plan.call(provider, spec ?? {});
-        if (!result.error) {
-          return json(result);
-        }
-        // Same redaction as every other error leaving the gateway.
-        const { code, message } = wireError(
-          new SandboxError(result.error.code, result.error.message)
-        );
-        return json({ ...result, error: { code, message } });
+        return json(sanitizePlan(result, opts, req));
       }
 
       if (root !== "sandboxes") {
