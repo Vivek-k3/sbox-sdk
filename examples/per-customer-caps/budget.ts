@@ -90,11 +90,10 @@ export const monthKey = (at: Date): string =>
  * rate limit, which is also QuotaExceeded but retryable).
  */
 export class BudgetExceededError extends SandboxError {
-  readonly reason = "budget";
-
   constructor(message: string) {
     super("QuotaExceeded", message, {
       provider: "gateway",
+      reason: "budget",
       retryable: false,
     });
     this.name = "BudgetExceededError";
