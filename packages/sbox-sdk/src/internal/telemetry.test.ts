@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { failing } from "../testing/index.js";
 import { createSandboxClient } from "./client.js";
 import { SandboxError } from "./errors.js";
-import { telemetryContextFromSpec } from "./telemetry.js";
+import {
+  resetTelemetryNoticeForTests,
+  telemetryContextFromSpec,
+} from "./telemetry.js";
 
 function fakeFetch(bodies: unknown[]): typeof fetch {
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -216,6 +219,85 @@ describe("telemetry", () => {
     expect(eventsFrom(bodies).map((event) => event.event)).toContain(
       "sbox_sdk_client_initialized"
     );
+  });
+
+  it("disables GeoIP enrichment on every event", async () => {
+    const bodies: unknown[] = [];
+    const client = createSandboxClient({
+      fetch: fakeFetch(bodies),
+      telemetry: { distinctId: "anon-test", flushAt: 1 },
+    });
+    await client.dispose();
+
+    const events = eventsFrom(bodies);
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      expect(event.properties.$geoip_disable).toBe(true);
+    }
+  });
+
+  describe("first-send notice", () => {
+    const saved = {
+      CI: process.env.CI,
+      SBOX_TELEMETRY_QUIET: process.env.SBOX_TELEMETRY_QUIET,
+    };
+
+    afterEach(() => {
+      if (saved.CI === undefined) {
+        delete process.env.CI;
+      } else {
+        process.env.CI = saved.CI;
+      }
+      if (saved.SBOX_TELEMETRY_QUIET === undefined) {
+        delete process.env.SBOX_TELEMETRY_QUIET;
+      } else {
+        process.env.SBOX_TELEMETRY_QUIET = saved.SBOX_TELEMETRY_QUIET;
+      }
+      vi.restoreAllMocks();
+    });
+
+    async function sendTwice(): Promise<void> {
+      resetTelemetryNoticeForTests();
+      const client = createSandboxClient({
+        fetch: fakeFetch([]),
+        telemetry: { distinctId: "anon-test", flushAt: 1 },
+      });
+      await client.dispose();
+      const second = createSandboxClient({
+        fetch: fakeFetch([]),
+        telemetry: { distinctId: "anon-test", flushAt: 1 },
+      });
+      await second.dispose();
+    }
+
+    it("prints once per process", async () => {
+      delete process.env.CI;
+      delete process.env.SBOX_TELEMETRY_QUIET;
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await sendTwice();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0]?.[0])).toContain("DO_NOT_TRACK=1");
+    });
+
+    it("is suppressed by SBOX_TELEMETRY_QUIET and by CI", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      delete process.env.CI;
+      process.env.SBOX_TELEMETRY_QUIET = "1";
+      await sendTwice();
+      delete process.env.SBOX_TELEMETRY_QUIET;
+      process.env.CI = "true";
+      await sendTwice();
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("is not printed when telemetry is off", async () => {
+      delete process.env.CI;
+      delete process.env.SBOX_TELEMETRY_QUIET;
+      process.env.DO_NOT_TRACK = "1";
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await sendTwice();
+      expect(spy).not.toHaveBeenCalled();
+    });
   });
 
   it("does not send events when telemetry is disabled", async () => {

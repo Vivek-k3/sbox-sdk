@@ -4,21 +4,19 @@ import { motion, useInView } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 import { DotMatrix, scramble } from "./dots";
-import {
-  ROUTE_GEO,
-  keyring,
-  lifecycle,
-  routeMark,
-  routeState,
-  transfer,
-} from "./paints";
+import { REQUEST_ACCESS, SpendBoard } from "./home";
+import { ROUTE_GEO, routeMark, routeState } from "./paints";
 import { DOT_FIELD, Readout } from "./readout";
 import type { Line } from "./readout";
 import { LIVE, LIVE_COUNT, PROVIDER_ICONS } from "./shared";
 import { Sign } from "./sign";
 import { Band, Body, Btn, Command, DOTO, Label, Title, useReduced } from "./ui";
 
-/* The SDK site: six bands, each one display and a line of copy. */
+/*
+ * The homepage, SDK first: one API for every sandbox provider, then the four
+ * pillars (portable, reliable, agent-ready, production), the providers, the
+ * agent tools and sbox cloud.
+ */
 
 const ROUTED = [
   "e2b",
@@ -79,8 +77,8 @@ export const Hero = ({ version }: { version: string }) => (
       <div className="flex flex-col justify-center border-[#1c1c20] px-6 pt-16 pb-12 lg:border-r lg:px-12 lg:py-24">
         <Title as="h1" lines={["One API.", "Every sandbox."]} />
         <Body className="mt-7 text-[17px]">
-          One TypeScript SDK for {LIVE_COUNT} sandbox providers. Write it once,
-          run it on any of them.
+          One TypeScript API for every sandbox provider. Swap providers in one
+          line; route and fail over between them.
         </Body>
         <div className="mt-9 flex flex-wrap gap-3">
           <Command cmd="npm i sbox-sdk" />
@@ -193,8 +191,8 @@ export const Swap = () => (
       <div className="border-[#1c1c20] px-6 py-14 lg:border-r lg:px-12 lg:py-20">
         <Title lines={["Change one import.", "Keep the rest."]} />
         <Body className="mt-6">
-          Every adapter passes the same conformance suite, so moving providers
-          is a two-line diff.
+          Change the import. Commands, files and lifecycle calls stay the same,
+          because every adapter passes the same conformance suite.
         </Body>
       </div>
       <pre className="flex items-center overflow-x-auto border-t border-[#1c1c20] px-6 py-10 font-mono text-[12px] leading-[1.9] sm:text-[13px] lg:border-t-0 lg:px-10 lg:py-16">
@@ -204,7 +202,7 @@ export const Swap = () => (
               className={
                 hot
                   ? "-mx-3 border-l-2 border-[#3d66f5] bg-[#3d66f5]/[0.07] px-3 text-[#ededef]"
-                  : "text-[#6b6b75]"
+                  : "text-[#8a8a94]"
               }
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed snippet
               key={i}
@@ -224,7 +222,7 @@ export const Providers = () => {
   return (
     <Band id="providers">
       <div className="grid gap-6 px-6 py-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-end lg:px-12 lg:py-16">
-        <Title lines={[`${LIVE_COUNT} providers.`, "One shape."]} />
+        <Title lines={["Every provider.", "One shape."]} />
         <Body className="lg:justify-self-end">
           Cloud VMs, local Docker and an in-memory fake for tests. Anything a
           provider can&apos;t do is a compile error, not a surprise.
@@ -235,7 +233,7 @@ export const Providers = () => {
           const Icon = PROVIDER_ICONS[p.id];
           return (
             <motion.a
-              className="group relative flex h-[104px] flex-col items-center justify-center gap-3 border-r border-b border-[#1c1c20] text-[#6b6b75] transition-colors hover:text-[#ededef]"
+              className="group relative flex h-[104px] flex-col items-center justify-center gap-3 border-r border-b border-[#1c1c20] text-[#8a8a94] transition-colors hover:text-[#ededef]"
               href={`/adapters/${p.id}`}
               initial={{ opacity: 0 }}
               key={p.id}
@@ -273,79 +271,69 @@ export const Providers = () => {
   );
 };
 
-const CELLS = [
+const PILLARS: { body: string; lines: Line[]; title: string }[] = [
   {
-    body: "Buffered or streamed. A non-zero exit comes back as a result, not a throw.",
-    label: "Commands output",
+    body: `${LIVE_COUNT} providers behind one API. Every adapter passes the same conformance suite, so you can move when you want to.`,
     lines: [
-      ["$ npm test", "cmd"],
-      ["exit 0, 42 passed", "ok"],
-      ["$ python train.py", "cmd"],
-      ["streaming stdout", "dim"],
-    ] as Line[],
-    title: "Run commands",
+      ["e2b       pass", "ok"],
+      ["daytona   pass", "ok"],
+      ["docker    pass", "ok"],
+      ["memory    pass", "ok"],
+    ],
+    title: "Portable",
   },
   {
-    body: "Read and write files with web-standard bodies, in and out of the sandbox.",
-    label: "Files moving into a sandbox",
-    paint: transfer,
-    title: "Move files",
+    body: "router() picks a provider by capability, cost or your own strategy. It fails over only when a retry is safe: no sandbox was created, or you passed an idempotency key.",
+    lines: [
+      ["e2b       down", "fault"],
+      ["retry     safe", "dim"],
+      ["daytona   ok", "ok"],
+    ],
+    title: "Reliable",
   },
   {
-    body: "Pause when idle, resume on traffic, reconnect by id after your app restarts.",
-    label: "Sandbox lifecycle states",
-    paint: lifecycle(5),
-    states: ["created", "running", "paused", "running", "destroyed"],
-    title: "Control the lifecycle",
+    body: "Typed tools for the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic and LangChain, with an approval policy. An MCP server is coming.",
+    lines: [
+      ["agent     run", "cmd"],
+      ["policy    ask", "warn"],
+      ["you       approve", "ok"],
+    ],
+    title: "Agent-ready",
+  },
+  {
+    body: "sbox cloud gives you one key. Provider keys are encrypted server-side, routing and failover run on the server, and usage and spend controls work per workspace, project, key and end-customer.",
+    lines: [
+      ["SBOX_API_KEY", "cmd"],
+      ["keys      encrypted", "ok"],
+      ["spend     tracked", "ok"],
+    ],
+    title: "Production",
   },
 ];
 
-export const Capabilities = () => (
-  <Band id="features">
-    <div className="grid md:grid-cols-3">
-      {CELLS.map((c, i) => (
+// Rules between cells: one column, then two, then four.
+const PILLAR_RULES = [
+  "",
+  "border-t md:border-t-0 md:border-l",
+  "border-t lg:border-t-0 lg:border-l",
+  "border-t md:border-l lg:border-t-0",
+];
+
+export const Pillars = () => (
+  <Band id="why">
+    <div className="grid md:grid-cols-2 lg:grid-cols-4">
+      {PILLARS.map((p, i) => (
         <div
-          className={`flex flex-col ${i ? "border-t border-[#1c1c20] md:border-t-0 md:border-l" : ""}`}
-          key={c.title}
+          className={`flex flex-col border-[#1c1c20] ${PILLAR_RULES[i]}`}
+          key={p.title}
         >
-          <div className="relative">
-            {c.lines ? (
-              <Readout
-                className="h-[200px]"
-                lines={c.lines}
-                size="text-[19px]"
-              />
-            ) : c.paint ? (
-              <DotMatrix
-                className="h-[200px]"
-                label={c.label}
-                paint={c.paint}
-                pitch={5}
-              />
-            ) : null}
-            {c.states ? (
-              <div className="absolute inset-x-0 bottom-6 font-mono text-[10.5px] text-[#5a5a63] md:max-lg:hidden">
-                {c.states.map((s, k) => (
-                  <span
-                    className="absolute -translate-x-1/2"
-                    // biome-ignore lint/suspicious/noArrayIndexKey: running repeats
-                    key={k}
-                    style={{
-                      left: `${10 + (80 * k) / (c.states.length - 1)}%`,
-                    }}
-                  >
-                    {s}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-          <div className="border-t border-[#1c1c20] px-6 py-7 lg:px-8">
+          <Readout className="h-[170px]" lines={p.lines} size="text-[17px]" />
+          <div className="flex-1 border-t border-[#1c1c20] px-6 py-7">
             <h3 className="text-[17px] font-medium tracking-[-0.01em]">
-              {c.title}
+              {p.title}
             </h3>
             <p className="mt-2 text-[14.5px] leading-[1.6] text-[#868691]">
-              {c.body}
+              {p.body}
             </p>
           </div>
         </div>
@@ -360,8 +348,9 @@ export const Agents = () => (
       <div className="border-[#1c1c20] px-6 py-14 lg:border-r lg:px-12 lg:py-20">
         <Title lines={["Hand it to", "your agent."]} />
         <Body className="mt-6">
-          Tool adapters for the AI SDK, Mastra, OpenAI Agents, Anthropic and
-          LangChain, with one approval policy across all of them.
+          Typed tool sets for the Vercel AI SDK, Mastra, OpenAI Agents,
+          Anthropic and LangChain, with one approval policy across all of them.
+          An MCP server for Claude Code, Cursor and Codex is coming.
         </Body>
         <Command className="mt-8" cmd="npx skills add vivek-k3/sbox-sdk" />
       </div>
@@ -381,35 +370,63 @@ export const Agents = () => (
 
 export const CloudTeaser = () => (
   <Band id="cloud">
-    <DotMatrix
-      className="h-[260px] sm:h-[320px]"
-      label="Many provider keys go into a vault and one key comes out"
-      paint={keyring}
-      still={5440}
-      pitch={7}
-    />
-    <div className="flex flex-col items-start gap-6 border-t border-[#1c1c20] px-6 py-12 lg:flex-row lg:items-end lg:justify-between lg:px-12">
-      <div>
-        <Title lines={["One key for all of them."]} />
-        <Body className="mt-5">
-          sbox cloud holds your provider keys and gives your code one. Routing,
-          failover and budgets come with it.
+    <div className="grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div className="flex flex-col justify-center border-[#1c1c20] px-6 py-14 lg:border-r lg:px-12 lg:py-20">
+        <Label>sbox cloud</Label>
+        <Title className="mt-4" lines={["One key.", "Every provider."]} />
+        <Body className="mt-6">
+          One key for every sandbox provider, with routing, failover and usage
+          in one place. Set spend controls per workspace, project, key and
+          end-customer. Bring your own provider keys; each provider bills you
+          directly.
         </Body>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Btn href={REQUEST_ACCESS} primary>
+            Request access
+          </Btn>
+          <Btn href="/cloud">Explore sbox cloud</Btn>
+        </div>
+        <p className="mt-5 text-[13.5px] text-[#8a8a94]">
+          Invite-only for now. Per-customer caps and signed webhooks are on Pro.
+        </p>
       </div>
-      <Btn href="/cloud">Explore sbox cloud</Btn>
+      <div className="border-t border-[#1c1c20] lg:border-t-0">
+        <SpendBoard />
+      </div>
+    </div>
+    <div className="grid grid-cols-3 border-t border-[#1c1c20]">
+      {(
+        [
+          ["Free", "plan to start"],
+          ["$29", "Pro, per workspace, per month"],
+          ["BYOK", "providers bill you directly"],
+        ] as const
+      ).map(([big, small], i) => (
+        <div
+          className={`px-6 py-7 lg:px-12 ${i ? "border-l border-[#1c1c20]" : ""}`}
+          key={small}
+        >
+          <p
+            className={`${DOTO} text-[clamp(28px,3.4vw,46px)] leading-none font-[800] text-[#ededef]`}
+          >
+            {big}
+          </p>
+          <Label className="mt-3 block">{small}</Label>
+        </div>
+      ))}
     </div>
   </Band>
 );
 
 export const Cta = () => (
   <Band>
-    <Sign msg="npm install sbox-sdk" />
+    <Sign msg="npm i sbox-sdk" />
     <div className="flex flex-wrap items-center justify-center gap-3 border-t border-[#1c1c20] px-6 py-10">
       <Command cmd="npm i sbox-sdk" />
       <Btn href="/general/overview" primary>
         Read the docs
       </Btn>
-      <Btn href="https://github.com/vivek-k3/sbox-sdk">GitHub</Btn>
+      <Btn href={REQUEST_ACCESS}>Request access for cloud</Btn>
     </div>
   </Band>
 );

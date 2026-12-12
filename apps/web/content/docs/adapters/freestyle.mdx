@@ -6,6 +6,8 @@ description: Full Linux KVM VMs from Freestyle through the freestyle SDK. Exec, 
 
 <ProviderLinks provider="freestyle" />
 
+List prices next to other providers: [sandbox pricing compared](/compare/sandbox-pricing).
+
 ## Installation
 
 `freestyle` (≥ 0.2.20) is an optional peer dependency of `sbox-sdk`, loaded lazily on first use.
@@ -69,7 +71,7 @@ await sandbox.destroy();
 
 ## Exec
 
-- `vm.exec()` is request/response, but commands stream anyway (`streaming: "emulated"`): the adapter runs each one detached in the VM and tails its output files with short `vm.exec` calls. See [streaming on providers with buffered exec](/docs/api/commands#streaming-on-providers-with-buffered-exec) for how it works, what it costs, and the `streaming` option.
+- `vm.exec()` is request/response, but commands stream anyway (`streaming: "emulated"`): the adapter runs each one detached in the VM and tails its output files with short `vm.exec` calls. See [streaming on providers with buffered exec](/api/commands#streaming-on-providers-with-buffered-exec) for how it works, what it costs, and the `streaming` option.
 - Streamed commands aren't bound by the exec request cap, and `timeoutMs` is enforced by the SDK (`TERM`, then `KILL`). `kill()` signals the command's process group.
 - `commands.spawn()` and `commands.kill(id)` work through the same mechanism (`background` and `killProcess` are emulated). `commands.list()` and live stdin aren't supported; use a PTY session for interactive programs.
 - Freestyle has no per-command `cwd`, so the core runs `cd <cwd> && …` for you (`perCommandEnvCwd: false`). Env vars are passed natively.

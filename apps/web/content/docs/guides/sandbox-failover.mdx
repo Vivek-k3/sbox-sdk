@@ -1,0 +1,278 @@
+---
+title: Sandbox failover from E2B to Daytona in TypeScript
+description: Route sandbox creation across providers, fail over safely with idempotency keys so a timeout never leaves an orphaned VM, demote failing providers, and share route health across serverless instances. Runnable offline first, then with E2B and Daytona keys.
+---
+
+Last checked: 2026-12-11 against `sbox-sdk` 0.2.5
+
+Your agent's sandbox provider will have a bad hour. A region degrades, your key gets rate-limited, or you hit your plan's concurrency limit. When that happens, every create fails, and so does your product.
+
+The fix sounds simple: if provider A fails, use provider B. This guide builds that, and spends most of its time on the one part that isn't simple.
+
+**What you'll build:** a sandbox client that tries [E2B](/adapters/e2b) first, falls back to [Daytona](/adapters/daytona), never leaves a paid-for VM behind on a timeout, and stops sending traffic to a provider that keeps failing.
+
+**Time:** about 15 minutes. Step 1 needs no accounts.
+
+## Why failover is harder than retry
+
+A create call can fail in two different ways:
+
+- **The provider said no.** Bad key, quota exceeded, invalid options. No VM exists, so trying another provider is safe.
+- **You don't know what happened.** A timeout, a dropped connection, a 502. The provider may have booted the VM and lost the response. If you now create one on provider B, you may pay for two, and nobody owns the first.
+
+So the failover rule is:
+
+> Move to the next provider only when the error **proves** nothing was created, **or** when the request carries an **idempotency key**, so a retry can't create a duplicate.
+
+In `sbox-sdk` that's `failover: "safe"`, the default. The other modes are `"always"` (fail over on any error and accept the occasional orphan) and `"never"`.
+
+## Step 0: install
+
+```bash
+mkdir sandbox-failover && cd sandbox-failover
+npm init -y && npm pkg set type=module
+npm i sbox-sdk
+npm i -D tsx typescript
+```
+
+## Step 1: see the failover rule work, offline
+
+`sbox-sdk/testing` ships two test providers: `failing()`, which always throws a retryable, ambiguous `Provider` error (like a 5xx), and `memory()`, an in-memory sandbox with a small shell. Together they let you watch the router decide.
+
+```ts title="step1-offline.ts"
+import { createSandboxClient, SandboxError } from "sbox-sdk";
+import { router } from "sbox-sdk/router";
+import { failing, memory } from "sbox-sdk/testing";
+
+const client = createSandboxClient({
+  provider: router({
+    candidates: [
+      // Always throws an ambiguous error.
+      { provider: failing({ name: "primary" }), name: "primary" },
+      { provider: memory(), name: "backup" },
+    ],
+    failover: "safe",
+    onRoute: (e) =>
+      console.log(
+        "route:",
+        e.type,
+        "route" in e ? e.route : e.order.join(" > "),
+        e.type === "failure" ? `${e.error.code} failover=${e.failover}` : ""
+      ),
+  }),
+  retry: { retries: 0 }, // keep the demo output short
+  telemetry: false,
+});
+
+// 1) No idempotency key: an ambiguous error does NOT fail over.
+try {
+  await client.create();
+} catch (e) {
+  console.log("without key:", (e as SandboxError).code);
+}
+
+// 2) With an idempotency key: the router may safely try the next route.
+const sandbox = await client.create({ idempotencyKey: "job-42" });
+const res = await sandbox.commands.run("echo hello from the backup");
+console.log("with key:", sandbox.id, res.exitCode, res.stdout.trim());
+await sandbox.destroy();
+await client.dispose();
+```
+
+```bash
+npx tsx step1-offline.ts
+```
+
+Output with `sbox-sdk` 0.2.5:
+
+```
+route: selected primary > backup
+route: attempt primary
+route: failure primary Provider failover=false
+without key: Provider
+route: selected primary > backup
+route: attempt primary
+route: failure primary Provider failover=true
+route: attempt backup
+route: success backup
+with key: backup:mem_1 0 hello from the backup
+```
+
+What happened:
+
+- **Without a key**, the ambiguous `Provider` error stops the router (`failover=false`) and you get that error back. That's the safe default doing its job. You'll run into it the first time you test failover by pulling a provider's plug.
+- **With a key**, the same error is safe to fail over on, and the sandbox lands on `backup`. The sandbox id is prefixed with its route (`backup:mem_1`), so a later `client.connect(id)` knows where it lives.
+
+If the first provider had answered `Unauthorized` or `QuotaExceeded`, the router would have failed over even without a key, because those errors prove no VM exists. Try it with `failing({ error: new SandboxError("Unauthorized", "bad key") })`.
+
+## Step 2: real providers
+
+Swap the test providers for E2B and Daytona. You need both provider SDKs (they're optional peer dependencies of `sbox-sdk`) and an API key for each.
+
+```bash
+npm i @e2b/code-interpreter @daytona/sdk
+export E2B_API_KEY=... DAYTONA_API_KEY=...
+```
+
+```ts title="sandboxes.ts"
+import {
+  AllProvidersFailedError,
+  createSandboxClient,
+  SandboxError,
+} from "sbox-sdk";
+import { daytona } from "sbox-sdk/daytona";
+import { e2b } from "sbox-sdk/e2b";
+import { routeOf, router } from "sbox-sdk/router";
+
+export const sandboxes = router({
+  candidates: [
+    { provider: e2b({ apiKey: process.env.E2B_API_KEY! }), name: "e2b" },
+    {
+      provider: daytona({ apiKey: process.env.DAYTONA_API_KEY! }),
+      name: "daytona",
+    },
+  ],
+  strategy: "priority", // try in declaration order
+  failover: "safe", // the default, spelled out
+  unhealthyAfter: 3, // demote a route after 3 consecutive failures...
+  cooldownMs: 60_000, // ...for 60 seconds
+  onRoute: (e) => {
+    if (e.type === "failure") {
+      console.warn(
+        `[sbox] ${e.route} failed: ${e.error.code} (failover=${e.failover})`
+      );
+    }
+    if (e.type === "success") {
+      console.info(`[sbox] ${e.route} ok in ${e.ms} ms`);
+    }
+  },
+});
+
+export const client = createSandboxClient({ provider: sandboxes });
+
+export async function runJob(jobId: string, code: string) {
+  let sandbox;
+  try {
+    // A stable key per job makes failover safe: a retry with the same key
+    // never creates a second VM somewhere else.
+    sandbox = await client.create({
+      idempotencyKey: `job-${jobId}`,
+      lifecycle: { maxAgeMs: 15 * 60_000 },
+    });
+  } catch (e) {
+    if (e instanceof AllProvidersFailedError) {
+      for (const a of e.attempts) {
+        console.error(a.provider, (a.error as SandboxError).code);
+      }
+    }
+    throw e;
+  }
+  console.log("running on", routeOf(sandbox)?.route);
+  try {
+    await sandbox.files.write("/tmp/job.py", code);
+    return await sandbox.commands.run(["python3", "/tmp/job.py"], {
+      timeoutMs: 120_000,
+    });
+  } finally {
+    await sandbox.destroy();
+  }
+}
+```
+
+Things worth knowing:
+
+- **Where the key comes from.** Use something that identifies _the unit of work_, such as a job id, a message id or a request id, not a random UUID per attempt. A retry has to reuse it.
+- **Sticky retries.** If a create with key `job-42` fails ambiguously on E2B and you retry with the same key, the router sends the retry **back to E2B**, so E2B can find the VM that may already exist instead of a new one being made on Daytona. That memory is per router instance. On serverless, a retry on a different instance follows the strategy again.
+- **Call sites don't change.** `sandbox.files` and `sandbox.commands` are the same on both providers.
+- **Capabilities are the intersection.** The router only promises what every candidate can do. If you need something specific, require it, and candidates that lack it are dropped when the router is built:
+
+  ```ts
+  router({ candidates: [...], requires: ["snapshot"] }); // throws at startup if no candidate can snapshot
+  ```
+
+- **`AllProvidersFailedError`** is thrown when every route was tried. `attempts[]` holds each provider's error. If the router stopped early (an ambiguous error without a key), you get that single error instead, as in Step 1.
+- **The client retries first.** By default `createSandboxClient` retries a retryable error up to twice with backoff. On providers whose creates aren't idempotent, it only retries errors that prove nothing was made. Set `retry: { retries: 0 }` if you want the router alone to decide. See [Retries & fallback](/general/retries).
+
+## Step 3: demote a failing provider, and share that across instances
+
+After `unhealthyAfter` consecutive failures (default 3), a route is demoted for `cooldownMs` (default 60 seconds). Demoted routes move to the back of the order, so you stop paying the timeout on every request. You can inspect the stats:
+
+```ts
+console.table(await sandboxes.stats()); // name, latencyMs, successes, failures, unhealthy
+```
+
+By default the stats live in process memory. On serverless hosts, each instance would learn about an outage separately. Plug in a shared store instead:
+
+```ts title="stats-store.ts"
+import type { RouteStat, RouteStatsStore } from "sbox-sdk/router";
+
+/** Anything with get/set of strings: Upstash Redis, ioredis, a DB table. */
+interface KV {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<unknown>;
+}
+
+export function kvStatsStore(kv: KV, prefix = "sbox:route:"): RouteStatsStore {
+  return {
+    async load(routes) {
+      const out: Record<string, RouteStat | undefined> = {};
+      await Promise.all(
+        routes.map(async (r) => {
+          const raw = await kv.get(prefix + r);
+          out[r] = raw ? (JSON.parse(raw) as RouteStat) : undefined;
+        })
+      );
+      return out;
+    },
+    async save(route, stat) {
+      await kv.set(prefix + route, JSON.stringify(stat));
+    },
+  };
+}
+
+// router({ candidates, statsStore: kvStatsStore(redis) })
+```
+
+Writes are read-modify-write, so concurrent updates can race. That's acceptable for a routing heuristic, not for billing.
+
+## Step 4 (optional): pick by price or speed instead of order
+
+```ts
+router({
+  strategy: "cheapest", // uses each candidate's costPerHour
+  candidates: [
+    {
+      provider: e2b({ apiKey: process.env.E2B_API_KEY! }),
+      name: "e2b",
+      costPerHour: 0.1089,
+    },
+    {
+      provider: daytona({ apiKey: process.env.DAYTONA_API_KEY! }),
+      name: "daytona",
+      costPerHour: 0.0666,
+    },
+  ],
+});
+```
+
+`"fastest"` uses smoothed create latency from the stats, and `"round-robin"` spreads load. You can also pass a function `(routes, spec) => orderedNames` for anything custom, such as region pinning or a per-tenant provider choice. The prices above are list prices for each provider's default sandbox (E2B: 2 vCPU / 512 MiB, Daytona: 1 vCPU / 1 GiB), from our [sandbox pricing comparison](/compare/sandbox-pricing).
+
+## Checklist for production
+
+- Every create that matters carries an idempotency key derived from the unit of work.
+- You log `onRoute` failures with the error code. That's how you'll see an outage first.
+- Sandboxes have a maximum lifetime (`lifecycle.maxAgeMs`) so an orphan can't live forever.
+- Route stats are shared if you run more than one instance.
+- You've tested failover on purpose: one bad key (fails over), then a hung provider with and without a key.
+
+## Limits
+
+- Routing happens at **create** time. A sandbox stays on the provider it was created on. There's no live migration, and template builds and volumes are provider-scoped.
+- `sbox-sdk` is pre-1.0 (0.x), so APIs can change between minor versions.
+- The SDK sends anonymous usage telemetry by default. Turn it off with `SBOX_TELEMETRY=0` or `telemetry: false`. See [Telemetry](/general/telemetry).
+
+## Related
+
+- [Per-customer spend caps](/guides/per-customer-spend-caps): track and cap sandbox spend for each of your customers. If you want per-customer caps and alerts without building them, that's what [Sandbox Cloud](/cloud) is for. It's invite-only and uses your own provider keys: [request access](https://platform.sbox-sdk.dev/sign-in).
+- [Sandbox pricing compared](/compare/sandbox-pricing)
+- Adapter docs: [E2B](/adapters/e2b), [Daytona](/adapters/daytona), [In-Memory](/adapters/memory)

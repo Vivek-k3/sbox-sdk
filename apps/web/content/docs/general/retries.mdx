@@ -20,6 +20,10 @@ const client = createSandboxClient({
 });
 ```
 
+When an error carries `retryAfterMs` (the server sent `Retry-After`, as [Sandbox Cloud](/cloud/budgets) does for rate limits), the default delay waits at least that long. If the server asks for more than 30 seconds, the client throws the error instead of blocking, and you can read `err.retryAfterMs` to decide what to do. A custom `delayMs` replaces this behaviour, and receives the error so it can read `retryAfterMs` itself.
+
+A budget refusal (`QuotaExceeded` with `reason: "budget"`) is never retried, whatever `shouldRetry` returns. See [Errors](/general/errors#budget-refusals-and-rate-limits).
+
 A create is retried only when it is safe to. If the provider's [`idempotency`](/general/capabilities#idempotency) flag is `none`, an ambiguous failure (a timeout or a 5xx, where the sandbox may already exist) is not retried; only errors that prove nothing was made are, such as a rate limit (`QuotaExceeded`). This applies on top of your `shouldRetry`.
 
 ## Provider fallback
@@ -42,6 +46,8 @@ const sandbox = await client.create({
 ```
 
 If every provider in the chain fails, the client throws `AllProvidersFailedError` with the per-provider `attempts[]`.
+
+For routing strategies, health-based demotion and a runnable walkthrough, see [sandbox failover from E2B to Daytona](/guides/sandbox-failover).
 
 ## Hooks
 

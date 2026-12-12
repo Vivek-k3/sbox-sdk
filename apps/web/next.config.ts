@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
       source: "/:path*",
     },
     { destination: "/general/overview", permanent: true, source: "/docs" },
+    // Content lives at the site root; old /docs/... links keep working.
+    { destination: "/:path*", permanent: true, source: "/docs/:path*" },
     { destination: "/adapters/memory", permanent: false, source: "/adapters" },
     { destination: "/api/client", permanent: false, source: "/api" },
     ...generalPages.map((page) => ({

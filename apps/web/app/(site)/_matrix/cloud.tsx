@@ -271,7 +271,7 @@ export const Routing = () => {
               </span>
               <Dots pct={down ? 100 : ph.shares[i]} tone={tone} />
               <span
-                className={`hidden text-right font-mono text-[12px] sm:block ${down ? "text-[#f87171]" : out ? "text-[#f5a524]" : ph.shares[i] ? "text-[#8da8ff]" : "text-[#4a4a52]"}`}
+                className={`hidden text-right font-mono text-[12px] sm:block ${down ? "text-[#f87171]" : out ? "text-[#f5a524]" : ph.shares[i] ? "text-[#8da8ff]" : "text-[#8a8a94]"}`}
               >
                 {down
                   ? "failing"
@@ -284,7 +284,7 @@ export const Routing = () => {
             </div>
           );
         })}
-        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#4a4a52] lg:px-10">
+        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#8a8a94] lg:px-10">
           Sample routing
         </p>
       </div>
@@ -419,7 +419,7 @@ export const Outage = () => {
             </div>
           );
         })}
-        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#4a4a52] lg:px-10">
+        <p className="border-t border-[#1c1c20] bg-[#0a0a0b] px-6 py-3 font-mono text-[11px] text-[#8a8a94] lg:px-10">
           Sample dashboard
         </p>
       </div>
