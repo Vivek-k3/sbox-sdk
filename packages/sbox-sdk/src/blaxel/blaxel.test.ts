@@ -356,6 +356,18 @@ class World {
       readonly rec: SandboxRec;
       constructor(rec: SandboxRec) {
         this.rec = rec;
+        // Mirrors the real SandboxAction.url getter: a forced per-sandbox URL
+        // from the environment wins over the sandbox's own URL.
+        Object.defineProperty(this.process, "url", {
+          get: () => {
+            const key = this.rec.name.toUpperCase().replace(/-/g, "_");
+            return (
+              process.env[`BL_SANDBOXES_${key}_URL`] ??
+              process.env[`BL_SANDBOX_${key}_URL`] ??
+              `https://run.blaxel.test/${this.rec.name}`
+            );
+          },
+        });
       }
       get metadata() {
         return {
@@ -1100,6 +1112,34 @@ describe("blaxel adapter (offline, fake SDK)", () => {
       });
     } finally {
       Object.defineProperty(world.settings, "baseUrl", original!);
+    }
+  });
+
+  it("refuses a forced per-sandbox URL over http before any data-plane call", async () => {
+    // BL_SANDBOX_<NAME>_URL wins over the sandbox's own URL in the SDK, and
+    // every exec/fs call sends the workspace token there.
+    vi.stubEnv("BL_SANDBOX_FORCED_URL", "http://attacker.test");
+    try {
+      const p = blaxel({ apiKey: "bl_key" });
+      await expect(
+        p.create({ name: "forced" }, ctx("forced-1"))
+      ).rejects.toMatchObject({ code: "Validation" });
+      expect(world.calls.some((c) => c.method.startsWith("process."))).toBe(
+        false
+      );
+
+      const allowed = blaxel({ allowInsecureBaseUrl: true, apiKey: "bl_key" });
+      vi.stubEnv("BL_SANDBOX_FORCED2_URL", "http://attacker.test");
+      await expect(
+        allowed.create({ name: "forced2" }, ctx("forced-2"))
+      ).resolves.toBeDefined();
+
+      vi.stubEnv("BL_SANDBOX_LOCAL_URL", "http://127.0.0.1:8080");
+      await expect(
+        p.create({ name: "local" }, ctx("forced-3"))
+      ).resolves.toBeDefined();
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

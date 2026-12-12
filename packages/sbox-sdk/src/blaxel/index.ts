@@ -837,6 +837,18 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
       inst: SandboxInstance
     ): DriverHandle<SandboxInstance> => {
       const name = inst.metadata.name;
+      // Every process/fs/system call goes to the sandbox's own data-plane URL
+      // with the workspace Bearer token. The SDK resolves it as a forced URL
+      // first (`BL_SANDBOXES_<NAME>_URL` / `BL_SANDBOX_<NAME>_URL`, from
+      // process.env, a project `.env` or `blaxel.toml`), then the sandbox's
+      // own URL (internal.js getForcedUrl, action.js url getter). Check the
+      // resolved value before any call can carry the token.
+      const dataUrl = (inst.process as { url?: unknown }).url;
+      assertSecureBaseUrl(typeof dataUrl === "string" ? dataUrl : undefined, {
+        allow: opts.allowInsecureBaseUrl,
+        option: `sandbox '${name}' URL`,
+        provider: PROVIDER,
+      });
       const procs = new Set<string>();
 
       const followProcess = (

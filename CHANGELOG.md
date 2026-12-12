@@ -26,6 +26,7 @@ minor versions may contain breaking changes.
 - Added CONTRIBUTING, SECURITY, a code of conduct, issue and PR templates.
 - Fixed tail-streamed `kill()` (by run id, on the handle, and after `spawn()`) being silently dropped when it arrived before the in-sandbox wrapper had recorded its pid; it now waits for the wrapper to boot, then signals it.
 - Runloop and CodeSandbox deprecation notices now say the adapters "will be removed in a future minor release" instead of naming 0.2.0.
+- Blaxel: the per-sandbox data-plane URL (including a forced `BL_SANDBOX_<NAME>_URL` / `BL_SANDBOXES_<NAME>_URL` from the environment, a project `.env` or `blaxel.toml`) is checked before any process or filesystem call can carry the workspace token.
 
 ## 0.2.4 (2026-12-05)
 
