@@ -1,0 +1,188 @@
+---
+title: Hosted MCP server
+description: Connect Claude Code, Cursor or Claude Desktop to Sandbox Cloud over MCP with an API key, and use sandbox tools through your own routing and caps.
+---
+
+<Callout type="info" title="Rolling out">
+  The hosted MCP server is not live yet. This page describes how it works when
+  it ships.
+</Callout>
+
+`https://api.sbox-sdk.dev/mcp` is a remote [MCP](https://modelcontextprotocol.io) server. Any MCP client that speaks Streamable HTTP can connect with a Sandbox Cloud API key and get sandbox tools. That includes Claude Code, Cursor and Claude Desktop (through a bridge).
+
+Every tool call goes through your workspace's gateway, the same as a call from the SDK:
+
+- Your routing and failover apply.
+- Sandboxes run on your own provider credentials, so providers bill you directly.
+- Your workspace, project, key and per-customer [budgets](/cloud/budgets) apply.
+- Calls show up on the [Sandboxes and Activity pages](/cloud/observability).
+
+## Connect
+
+Create an API key under **API keys** in the dashboard. Keep it out of files you commit. The snippets below read it from `SBOX_API_KEY` where the client allows it.
+
+The server takes API keys only. It has no OAuth sign-in yet.
+
+### Claude Code
+
+```sh
+claude mcp add --transport http sbox https://api.sbox-sdk.dev/mcp \
+  --header "Authorization: Bearer $SBOX_API_KEY"
+```
+
+To share the server with your team, put it in `.mcp.json`. Claude Code expands `${VAR}`:
+
+```json
+{
+  "mcpServers": {
+    "sbox": {
+      "type": "http",
+      "url": "https://api.sbox-sdk.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer ${SBOX_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+### Cursor
+
+Add this to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "sbox": {
+      "url": "https://api.sbox-sdk.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:SBOX_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+The **Connectors** settings in Claude Desktop only add remote servers that sign in with OAuth. Connect through the [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge instead. It sends the key as a header.
+
+Open **Settings**, then **Developer**, then **Edit Config**, and add this to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "sbox": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.17.2",
+        "https://api.sbox-sdk.dev/mcp",
+        "--header",
+        "Authorization:${SBOX_AUTH}"
+      ],
+      "env": {
+        "SBOX_AUTH": "Bearer sbox_live_your_key_here"
+      }
+    }
+  }
+}
+```
+
+The header value goes through `env` because some platforms split `args` on spaces. This file holds your key in plain text, so keep it private. Restart Claude Desktop after you save.
+
+### Other clients
+
+Point the client at `https://api.sbox-sdk.dev/mcp` with the Streamable HTTP transport. Send `Authorization: Bearer <your sbox API key>` on every request.
+
+## Tag sandboxes with a customer
+
+If your agent works for one of your own customers, send an `sbox-customer: <customer id>` header. It takes up to 128 printable ASCII characters. This works like `cloud({ customerId })` in the SDK.
+
+Sandboxes the session creates carry that id. They count against that customer's cap and show up under that customer in the dashboard. The `sbox_create` tool also takes a `customerId` argument, which wins over the header for that one sandbox. See [per-customer caps](/cloud/budgets#per-customer-caps).
+
+## Tools
+
+| Tool                  | What it does                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `sbox_create`         | Create a sandbox on your routing. Takes `template`, `env`, `ttlMs` and `customerId`. Returns a `sandboxId`. |
+| `sbox_list`           | List the sandboxes this session created.                                                                    |
+| `sbox_destroy`        | Destroy a sandbox.                                                                                          |
+| `sbox_exec`           | Run a shell command. Returns the exit code, stdout and stderr.                                              |
+| `sbox_fs_write`       | Write a UTF-8 text file.                                                                                    |
+| `sbox_fs_read`        | Read a UTF-8 text file.                                                                                     |
+| `sbox_fs_list`        | List a directory.                                                                                           |
+| `sbox_process_start`  | Start a long-running command in the background. Returns a `processId`.                                      |
+| `sbox_process_output` | Return the output a background process wrote since the last call, and whether it is still running.          |
+| `sbox_process_kill`   | Stop a background process.                                                                                  |
+| `sbox_expose_port`    | Expose a port and return its public preview URL. Only works when your routes support previews.              |
+
+## Limits
+
+| Limit                                | Value                                                                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Sandboxes per session at once        | 5                                                                                                                     |
+| Default sandbox lifetime             | 1 hour, on providers that support a lifetime                                                                          |
+| Longest lifetime `ttlMs` may ask for | 24 hours                                                                                                              |
+| Command timeout                      | 120 seconds by default, 240 seconds at most. Use `sbox_process_start` for longer work.                                |
+| Output per stream per call           | 20,000 characters. Longer output is cut, keeping the start and the end, and marked `[sbox: output truncated`.         |
+| `sbox_fs_read` file size             | 1 MiB. Binary files are refused. Read them with `sbox_exec`.                                                          |
+| Background processes                 | 10 per sandbox and 20 per session. A process stops counting once it is killed, or has exited and its output was read. |
+| Open sessions                        | 20 per API key and 50 per client IP, not counting idle ones. More get HTTP 429.                                       |
+| Session idle timeout                 | 1 hour                                                                                                                |
+| Request body                         | 4 MiB                                                                                                                 |
+| Batched JSON-RPC requests            | Refused from protocol version `2025-06-18` on. On older versions a batch runs one message at a time.                  |
+
+Your workspace's budgets and the API's per-key rate limits apply as they do on `/v1`. A refused create, whether from a spend cap or the session limit, comes back as a tool error the agent can read. It is not a failed HTTP request.
+
+## Sessions and cleanup
+
+A session is bound to the key that opened it. No other key can use it, and it can only reach sandboxes it created.
+
+Sandboxes are destroyed when the session ends:
+
+- When the client closes the session with an HTTP `DELETE` to `/mcp`.
+- After an hour without requests. The cleanup runs on the session's next request, or the next time the same key opens a session.
+
+If a client disappears and its key is never used again, its sandboxes stay up until their lifetime ends (1 hour by default). On a provider without lifetimes, turn on the orphan reaper under **Routing** in the dashboard.
+
+## Security
+
+- Provider keys never reach the agent. The gateway refuses responses that carry one. The MCP server also scrubs your workspace's provider key values and your sbox API key from all tool output, file reads included.
+- Output is scrubbed before it is cut, so a cut never shows part of a key. Scrubbing covers raw, URL-encoded, base64, JSON-escaped and, for keys of 16 bytes or more, hex forms.
+- Background processes keep their output in files under `/tmp/.sbox-mcp/` inside the sandbox.
+- `sbox_expose_port` only returns public URLs. Anyone with the URL can reach the port.
+
+### Allowed hosts and origins
+
+`/mcp` answers only on the API's own host, `api.sbox-sdk.dev`. A request for any other host gets a 403. This protects against DNS rebinding.
+
+Requests with no `Origin` header work. That covers command-line tools, editors and server-side clients. A request from a browser page carries an `Origin` header. It is refused with a 403 unless the origin is on the server's allowlist. No browser origin is allowed by default, so you cannot call `/mcp` from a web page.
+
+## Hosted and local MCP servers
+
+The SDK also has a local server, `sbox mcp`, that runs on your machine over stdio. It is rolling out too. See the [MCP server](/plugins/catalog/mcp) page.
+
+Both servers have the same 11 tool names and descriptions, and the same inputs apart from `sbox_create`, so an agent behaves the same on either. They differ in where they run and what they use.
+
+|                      | Hosted (`/mcp`)                              | Local (`sbox mcp`)                                                                         |
+| -------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Transport            | Streamable HTTP                              | stdio, started by your client                                                              |
+| Credentials          | An sbox API key                              | The provider's own credentials in your environment, or `SBOX_API_KEY` to use Sandbox Cloud |
+| Providers            | Your workspace routing and failover          | The provider you name, or Sandbox Cloud when you set only `SBOX_API_KEY`                   |
+| Budgets and activity | Your workspace budgets and dashboard records | None, unless the local server uses Sandbox Cloud                                           |
+| Longest command      | 240 seconds                                  | 600 seconds                                                                                |
+| `sbox_create` inputs | `template`, `env`, `ttlMs`, `customerId`     | Also `size`, on providers with sizes                                                       |
+| Cleanup              | On `DELETE`, or after 1 hour idle            | When the client exits or closes stdin                                                      |
+| Offline use          | No                                           | Yes, with `sbox mcp memory`                                                                |
+
+Use the hosted server when you want one config for a team, no provider keys on laptops, and budgets and records in the dashboard. Use the local server when you want a specific provider, or no network dependency.
+
+## Not supported yet
+
+- **OAuth sign-in.** The server takes API keys only. Claude's and ChatGPT's connector directories, and Claude Desktop's Connectors settings, need OAuth.
+- **Server-initiated messages.** `GET /mcp` returns 405. Every response comes back on its own POST.
+
+## API reference
+
+The OpenAPI spec for the gateway is coming. It will be served at `https://api.sbox-sdk.dev/openapi.json`. This page will link to it once it is live.
