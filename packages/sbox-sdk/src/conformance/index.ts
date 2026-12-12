@@ -141,9 +141,20 @@ async function expectGone(
   const deadline = startedAt + budgetMs;
   let left = -1;
   for (;;) {
+    // A probe is an exec of its own and can take seconds on slow providers:
+    // only a probe that STARTED inside the budget proves the process died in
+    // time. One that starts after it and sees zero is still a failure.
+    const probeStartedAt = Date.now();
     const r = await s.commands.run(countProcessesCommand(token));
     left = Number.parseInt(r.stdout.trim(), 10);
-    if (left === 0 || Date.now() >= deadline) {
+    if (left === 0) {
+      assert(
+        probeStartedAt <= deadline,
+        `process only observed gone ${Date.now() - startedAt}ms after kill (budget ${budgetMs}ms)`
+      );
+      break;
+    }
+    if (Date.now() >= deadline) {
       break;
     }
     await sleepMs(500);
