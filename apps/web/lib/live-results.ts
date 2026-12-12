@@ -4,6 +4,12 @@ import { useEffect, useState } from "react";
 
 import { liveVerification } from "@/lib/capabilities";
 import type { LiveVerification } from "@/lib/capabilities";
+import {
+  isValidRemoteRecord,
+  mergeLiveVerification,
+} from "@/lib/live-results-core";
+
+export { mergeLiveVerification };
 
 export const LIVE_VERIFY_PROVIDERS = [
   "e2b",
@@ -17,14 +23,6 @@ export const LIVE_RESULTS_BASE_URL =
 
 const LIVE_PROVIDER_SET: ReadonlySet<string> = new Set(LIVE_VERIFY_PROVIDERS);
 const inflight = new Map<string, Promise<LiveVerification | null>>();
-
-const isValidRemoteRecord = (data: unknown): data is LiveVerification => {
-  if (!data || typeof data !== "object") {
-    return false;
-  }
-  const rec = data as Record<string, unknown>;
-  return typeof rec.date === "string" && typeof rec.failed === "number";
-};
 
 const fetchProviderLiveResult = (
   provider: string
@@ -50,32 +48,6 @@ const fetchProviderLiveResult = (
   })();
   inflight.set(provider, promise);
   return promise;
-};
-
-/**
- * Combines a static `verified.json` record with the latest dated report from
- * the `live-results` branch. Preserves `lastVerified` when the remote run
- * failed and keeps the newer static record if the remote date is older.
- */
-export const mergeLiveVerification = (
-  staticRecord: LiveVerification | null,
-  remote: LiveVerification | null
-): LiveVerification | null => {
-  if (!remote) {
-    return staticRecord;
-  }
-  if (staticRecord?.date && remote.date && remote.date < staticRecord.date) {
-    return staticRecord;
-  }
-  if (
-    (remote.failed ?? 0) > 0 &&
-    !remote.lastVerified &&
-    staticRecord?.date &&
-    (staticRecord.failed ?? 0) === 0
-  ) {
-    return { ...remote, lastVerified: staticRecord.date };
-  }
-  return remote;
 };
 
 /** Fetches the latest `live-results` JSON reports for all scheduled providers. */

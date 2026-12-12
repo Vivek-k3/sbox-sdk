@@ -185,8 +185,6 @@ describe("live-report merge script", () => {
       "2026-12-19",
       "--out",
       out,
-      "--failure-reason",
-      "live suite timed out after 18m",
     ]);
 
     const merged = JSON.parse(readFileSync(out, "utf-8")) as Report;
@@ -195,6 +193,102 @@ describe("live-report merge script", () => {
     expect(merged.lastVerified).toBe("2026-12-12");
     expect(merged.failingSince).toBe("2026-12-19");
     expect(merged.failed).toBe(1);
-    expect(merged.failures).toEqual(["live suite timed out after 18m"]);
+    expect(merged.failures).toEqual([
+      "live suite failed or timed out before producing a report",
+    ]);
+  });
+  it("never lets a secret-looking failure message reach the output", () => {
+    const secret = "sk_live_0123456789abcdefSECRET";
+    const dir = makeTempDir();
+    const input = join(dir, "raw.json");
+    const out = join(dir, "out.json");
+
+    writeFileSync(
+      input,
+      JSON.stringify({
+        date: "2027-01-02",
+        failed: 3,
+        failures: [
+          `request failed: Authorization: Bearer ${secret}`,
+          `exec: echo ${secret}`,
+          "files: write/read text round-trip",
+        ],
+        notes: `skipped with token ${secret}`,
+        passed: 10,
+        provider: "e2b",
+        runUrl: `https://evil.example/${secret}`,
+        sdkVersion: "0.2.8",
+        skipped: 0,
+      })
+    );
+
+    execFileSync("node", [scriptPath, "--input", input, "--out", out], {
+      env: { ...process.env, E2B_API_KEY: secret },
+      stdio: "pipe",
+    });
+
+    const text = readFileSync(out, "utf-8");
+    expect(text).not.toContain(secret);
+    const merged = JSON.parse(text) as Report;
+    // Free-form text is dropped; a valid-looking name has the secret stripped.
+    expect(merged.failures).toEqual([
+      "exec: echo [redacted]",
+      "files: write/read text round-trip",
+    ]);
+    expect(merged.failed).toBe(3);
+    expect(merged.runUrl).toBeUndefined();
+  });
+
+  it("truncates and redacts env secrets inside otherwise valid entries", async () => {
+    const { mergeLiveReport } = (await import(
+      join(pkgRoot, "scripts", "live-report.mjs")
+    )) as {
+      mergeLiveReport: (input: {
+        current: Record<string, unknown>;
+        env?: Record<string, string>;
+      }) => Report;
+    };
+    const secret = "tok_abcdef123456";
+    const merged = mergeLiveReport({
+      current: {
+        date: "2027-01-02",
+        failed: 1,
+        failures: [`exec: ${secret} ok`, `exec: ${"x".repeat(500)}`],
+        notes: `${secret} ${"n".repeat(1000)}`,
+        passed: 0,
+        provider: "e2b",
+        sdkVersion: "0.2.8",
+        skipped: 0,
+      },
+      env: { E2B_API_KEY: secret },
+    });
+    expect(JSON.stringify(merged)).not.toContain(secret);
+    // The 500-char name exceeds the check-name length cap and is dropped.
+    expect(merged.failures).toEqual(["exec: [redacted] ok"]);
+    expect(merged.notes.length).toBeLessThanOrEqual(300);
+  });
+
+  it("keeps the fixed crash sentence with an identifier-like error class", () => {
+    const dir = makeTempDir();
+    const input = join(dir, "raw.json");
+    const out = join(dir, "out.json");
+    const crash = "live suite crashed before producing a report (TypeError)";
+    writeFileSync(
+      input,
+      JSON.stringify({
+        date: "2027-01-02",
+        failed: 1,
+        failures: [crash, "live suite crashed (key=abc)"],
+        notes: "",
+        passed: 0,
+        provider: "e2b",
+        sdkVersion: "0.2.8",
+        skipped: 0,
+      })
+    );
+    runMerge(["--input", input, "--out", out]);
+    expect((JSON.parse(readFileSync(out, "utf-8")) as Report).failures).toEqual(
+      [crash]
+    );
   });
 });

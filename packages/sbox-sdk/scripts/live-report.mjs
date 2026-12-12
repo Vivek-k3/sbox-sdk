@@ -7,6 +7,63 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+/** Fixed sentences the runner and the workflow may publish for a crashed run. */
+export const CRASH_FAILURE = "live suite crashed before producing a report";
+export const NO_REPORT_FAILURE =
+  "live suite failed or timed out before producing a report";
+
+const CHECK_GROUPS =
+  "caps|client|contract|exec|files|fork|lifecycle|metrics|network|ports|pty|snapshots|templates|verify";
+const CHECK_NAME = new RegExp(
+  `^(?:${CHECK_GROUPS}): [A-Za-z0-9 ()/,.:'$_>=-]{1,100}$`,
+  "u"
+);
+const CRASH_NAME = new RegExp(
+  `^(?:${CRASH_FAILURE}(?: \\([A-Za-z][A-Za-z0-9_.-]{0,39}\\))?|${NO_REPORT_FAILURE})$`,
+  "u"
+);
+const RUN_URL =
+  /^https:\/\/github\.com\/Vivek-k3\/sbox-sdk\/actions\/runs\/\d+$/u;
+const DATE = /^\d{4}-\d{2}-\d{2}$/u;
+const MAX_FAILURES = 50;
+const MAX_FAILURE_LEN = 120;
+const MAX_NOTES_LEN = 300;
+const MIN_SECRET_LEN = 6;
+
+/** Strip every environment value that is long enough to be a secret. */
+export const redactSecrets = (text, env = process.env) => {
+  let out = text;
+  for (const val of Object.values(env)) {
+    if (typeof val === "string" && val.length >= MIN_SECRET_LEN) {
+      out = out.split(val).join("[redacted]");
+    }
+  }
+  return out;
+};
+
+const cleanFailures = (list, env) => {
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const out = [];
+  for (const entry of list) {
+    if (typeof entry !== "string") {
+      continue;
+    }
+    if (!(CHECK_NAME.test(entry) || CRASH_NAME.test(entry))) {
+      continue;
+    }
+    const text = redactSecrets(entry.slice(0, MAX_FAILURE_LEN), env);
+    if (!out.includes(text)) {
+      out.push(text);
+    }
+    if (out.length >= MAX_FAILURES) {
+      break;
+    }
+  }
+  return out;
+};
+
 const nonEmptyDate = (val) =>
   typeof val === "string" && val.length > 0 ? val : null;
 
@@ -35,12 +92,20 @@ const resolveFailingSince = (current, previous) => {
  * entry and the static `verified.json` baseline.
  */
 export const mergeLiveReport = ({
-  current,
+  current: rawCurrent,
   previous = null,
   staticFallback = null,
+  env = process.env,
 }) => {
+  const current = {
+    ...rawCurrent,
+    date:
+      typeof rawCurrent.date === "string" && DATE.test(rawCurrent.date)
+        ? rawCurrent.date
+        : null,
+  };
   const failed = Number(current.failed ?? 0);
-  const failures = Array.isArray(current.failures) ? current.failures : [];
+  const failures = cleanFailures(current.failures, env);
   const lastVerified =
     failed === 0
       ? (current.date ?? null)
@@ -54,11 +119,17 @@ export const mergeLiveReport = ({
     failingSince,
     failures,
     lastVerified,
-    notes: typeof current.notes === "string" ? current.notes : "",
+    notes:
+      typeof current.notes === "string"
+        ? redactSecrets(current.notes.slice(0, MAX_NOTES_LEN), env)
+        : "",
     passed: Number(current.passed ?? 0),
     provider: current.provider,
-    ...(current.runUrl ? { runUrl: current.runUrl } : {}),
-    sdkVersion: current.sdkVersion ?? null,
+    ...(typeof current.runUrl === "string" && RUN_URL.test(current.runUrl)
+      ? { runUrl: current.runUrl }
+      : {}),
+    sdkVersion:
+      typeof current.sdkVersion === "string" ? current.sdkVersion : null,
     skipped: Number(current.skipped ?? 0),
   };
 };
@@ -111,10 +182,7 @@ const main = () => {
   const current = raw ?? {
     date: args.date || new Date().toISOString().slice(0, 10),
     failed: 1,
-    failures: [
-      args["failure-reason"] ||
-        "live suite failed or timed out before producing a report",
-    ],
+    failures: [args["failure-reason"] || NO_REPORT_FAILURE],
     notes: "",
     passed: 0,
     provider,

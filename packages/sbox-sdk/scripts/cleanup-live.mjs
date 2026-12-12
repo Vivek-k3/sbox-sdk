@@ -77,6 +77,7 @@ const selectedProviders = () => {
 };
 
 const { createSandboxClient } = await import(join(dist, "index.js"));
+const tagPrefix = process.env.SBOX_LIVE_TAG_PREFIX || "";
 
 let errors = 0;
 for (const name of selectedProviders()) {
@@ -104,6 +105,11 @@ for (const name of selectedProviders()) {
         continue;
       }
       const tag = info.metadata["sbox-conformance"];
+      // In CI the run tags its sandboxes `gh<run id>-<id>`; only touch those so
+      // a developer's concurrent local live run is left alone.
+      if (tagPrefix && !String(tag).startsWith(`${tagPrefix}-`)) {
+        continue;
+      }
       try {
         const sb = await client.connect(info.id);
         await sb.destroy();

@@ -54,6 +54,11 @@ export interface ConformanceOptions {
   /** Run the heavier live-only checks. */
   live?: boolean;
   /**
+   * Prefix for the `sbox-conformance` tag value (`<prefix>-<run id>`). CI sets
+   * it per workflow run so the cleanup step only touches its own sandboxes.
+   */
+  tagPrefix?: string;
+  /**
    * The provider drives a real sandbox in real time (not a fake SDK). Adds
    * wall-clock checks, e.g. that kill() stops the command itself and not
    * only the local handle. Set by the live runner.
@@ -209,7 +214,8 @@ export async function runConformance(
   const caps = provider.capabilities;
   const wd = options.workdir ?? "/tmp";
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const tag = { "sbox-conformance": runId };
+  const tagValue = options.tagPrefix ? `${options.tagPrefix}-${runId}` : runId;
+  const tag = { "sbox-conformance": tagValue };
   const baseSpec: SandboxSpec = {
     ...options.spec,
     metadata: { ...options.spec?.metadata, ...tag },
@@ -320,7 +326,7 @@ export async function runConformance(
       assert(info.provider === provider.name, "info.provider matches");
       assert(info.state === "running", `state 'running' (got '${info.state}')`);
       assert(
-        info.metadata["sbox-conformance"] === runId || !has("list"),
+        info.metadata["sbox-conformance"] === tagValue || !has("list"),
         "metadata round-trips"
       );
     });
@@ -779,7 +785,7 @@ export async function runConformance(
       let found = false;
       for await (const info of client.list({ metadata: tag })) {
         assert(
-          info.metadata["sbox-conformance"] === runId,
+          info.metadata["sbox-conformance"] === tagValue,
           `filter leaked a non-matching sandbox (${info.id})`
         );
         if (info.id === s.id) {
