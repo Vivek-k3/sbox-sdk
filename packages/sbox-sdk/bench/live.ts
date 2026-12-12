@@ -11,12 +11,22 @@
  *   failover  router([failing A (fast 503), provider B]) with an idempotencyKey,
  *             so the create fails on A and succeeds on B (time-to-success on B)
  *
- * Every sandbox is tagged `sbox-bench=<runId>`, destroyed in a `finally`, and
- * swept afterwards via `client.list()`. Only counts are reported for cleanup.
- * Sandbox ids and credentials are never written to the output.
+ * Safety properties:
+ *   - Credentials come only from environment variables. They are never
+ *     printed, and any env secret that shows up in an error message is
+ *     replaced with `[redacted]` before it is logged or written.
+ *   - Every sandbox is tagged `sbox-bench=<runId>` and destroyed in a
+ *     `finally`. After each provider (also on error or Ctrl-C) a sweep lists
+ *     the account, destroys only sandboxes whose tag equals this run id, and
+ *     re-lists. Untagged sandboxes and other runs' sandboxes are never touched.
+ *   - Only counts are reported for cleanup. Sandbox ids are never written.
+ *   - `--dry-run` prints the plan and creates nothing.
+ *   - More than MAX_ITERATIONS_WITHOUT_YES iterations is refused unless `--yes`
+ *     is passed, because every iteration creates real, billable sandboxes.
  *
  * Flags: --providers e2b,daytona,modal,vercel  --iterations N (default 8)
  *        --warmup N (default 1)  --out FILE  --run-id ID
+ *        --dry-run  --yes  --sweep-only (needs an explicit --run-id)
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -39,6 +49,23 @@ type Op = "create" | "exec" | "destroy";
 
 const TAG_KEY = "sbox-bench";
 const MAX_CONSECUTIVE_FAILURES = 3;
+/** Above this many iterations per provider, `--yes` is required. */
+const MAX_ITERATIONS_WITHOUT_YES = 10;
+/** Run ids end up in provider metadata, so keep them plain. */
+const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,62}$/;
+/** Every env var this script can read a credential from. */
+const SECRET_ENV = [
+  "DAYTONA_API_KEY",
+  "E2B_API_KEY",
+  "MODAL_TOKEN_ID",
+  "MODAL_TOKEN_SECRET",
+  "VERCEL_OIDC_TOKEN",
+  "VERCEL_TOKEN",
+] as const;
+
+let interrupted = false;
+/** A function, so loop conditions see updates made by the SIGINT handler. */
+const isInterrupted = (): boolean => interrupted;
 
 interface Factory {
   env: readonly string[];
@@ -75,7 +102,9 @@ const FACTORIES: Record<string, Factory> = {
       !!process.env.MODAL_TOKEN_ID && !!process.env.MODAL_TOKEN_SECRET,
   },
   vercel: {
-    env: ["VERCEL_OIDC_TOKEN"],
+    env: [
+      "VERCEL_OIDC_TOKEN (or VERCEL_TOKEN + VERCEL_TEAM_ID + VERCEL_PROJECT_ID)",
+    ],
     make: () =>
       vercel({
         projectId: process.env.VERCEL_PROJECT_ID,
@@ -98,15 +127,24 @@ interface Options {
   runId: string;
   /** Only list + destroy sandboxes tagged with --run-id; create nothing. */
   sweepOnly: boolean;
+  /** Print the plan and exit without touching any provider. */
+  dryRun: boolean;
+  /** Acknowledge the cost of more than MAX_ITERATIONS_WITHOUT_YES iterations. */
+  yes: boolean;
+  /** True when --run-id was passed rather than generated. */
+  runIdExplicit: boolean;
 }
 
 function parseArgs(argv: readonly string[]): Options {
   const o: Options = {
+    dryRun: false,
     iterations: 8,
     providers: Object.keys(FACTORIES),
-    runId: `${Date.now().toString(36)}`,
+    runId: `bench-${Date.now().toString(36)}`,
+    runIdExplicit: false,
     sweepOnly: false,
     warmup: 1,
+    yes: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -139,9 +177,16 @@ function parseArgs(argv: readonly string[]): Options {
         break;
       case "--run-id":
         o.runId = String(next());
+        o.runIdExplicit = true;
         break;
       case "--sweep-only":
         o.sweepOnly = true;
+        break;
+      case "--dry-run":
+        o.dryRun = true;
+        break;
+      case "--yes":
+        o.yes = true;
         break;
       default:
         throw new Error(`unknown flag: ${arg}`);
@@ -152,7 +197,60 @@ function parseArgs(argv: readonly string[]): Options {
       throw new Error(`unknown provider: ${p}`);
     }
   }
+  if (!RUN_ID_PATTERN.test(o.runId)) {
+    throw new Error(
+      `--run-id must match ${RUN_ID_PATTERN} (letters, digits, '.', '_', '-'; 3 to 63 chars)`
+    );
+  }
+  if (o.sweepOnly && !o.runIdExplicit) {
+    throw new Error(
+      "--sweep-only needs an explicit --run-id (a generated id matches nothing)"
+    );
+  }
   return o;
+}
+
+/** Sandboxes one provider will create: warmup + direct, routed, failover. */
+const sandboxesPerProvider = (o: Options): number =>
+  o.warmup + MODES.length * o.iterations;
+
+function overCostGuard(o: Options): boolean {
+  return !o.sweepOnly && !o.yes && o.iterations > MAX_ITERATIONS_WITHOUT_YES;
+}
+
+function printPlan(o: Options): void {
+  const lines = [
+    "[bench:live] dry run: no provider will be contacted and nothing will be created",
+    `  run id:        ${o.runId} (sandbox tag ${TAG_KEY}=${o.runId})`,
+    `  mode:          ${o.sweepOnly ? "sweep only (list, then destroy sandboxes with this tag)" : "benchmark"}`,
+    `  iterations:    ${o.iterations} per provider, warmup ${o.warmup}`,
+    `  output file:   ${o.out ?? "(none, summary printed only)"}`,
+  ];
+  let total = 0;
+  for (const name of o.providers) {
+    const f = FACTORIES[name]!;
+    if (f.ready()) {
+      const n = o.sweepOnly ? 0 : sandboxesPerProvider(o);
+      total += n;
+      lines.push(
+        `  ${name.padEnd(8)} ready (credentials present), would create ${n} sandboxes`
+      );
+    } else {
+      lines.push(
+        `  ${name.padEnd(8)} would be skipped, missing env: ${f.env.join(", ")}`
+      );
+    }
+  }
+  lines.push(
+    `  total:         ${total} sandboxes (real and billable; each is destroyed right after use, with a 10 minute max-age backstop)`,
+    `  cost guard:    ${
+      overCostGuard(o)
+        ? `a real run would be REFUSED: ${o.iterations} > ${MAX_ITERATIONS_WITHOUT_YES} iterations needs --yes`
+        : `a real run would be accepted (limit without --yes is ${MAX_ITERATIONS_WITHOUT_YES} iterations)`
+    }`,
+    "  cleanup:       after each provider, sweep destroys only sandboxes tagged with this run id"
+  );
+  console.log(lines.join("\n"));
 }
 
 interface Failure {
@@ -198,9 +296,22 @@ const emptySamples = (): Record<Op, number[]> => ({
   exec: [],
 });
 
+/** Replace any credential value from the environment with a placeholder. */
+function redact(text: string): string {
+  let out = text;
+  for (const name of SECRET_ENV) {
+    const value = process.env[name];
+    if (value && value.length >= 6) {
+      out = out.replaceAll(value, "[redacted]");
+    }
+  }
+  return out;
+}
+
 function errInfo(e: unknown): { code: string; message: string } {
   const code = e instanceof SandboxError ? e.code : "Unknown";
-  const message = (e instanceof Error ? e.message : String(e))
+  // Redact before truncating so a cut-off credential cannot slip through.
+  const message = redact(e instanceof Error ? e.message : String(e))
     .replaceAll(/\s+/g, " ")
     .slice(0, 200);
   return { code, message };
@@ -360,6 +471,15 @@ async function benchProvider(
           ? spec({ idempotencyKey: `bench-${opts.runId}-${iteration}` })
           : spec()
       );
+    } catch (e) {
+      if (record) {
+        result.failures.push({ iteration, mode, stage, ...errInfo(e) });
+      }
+      return false;
+    }
+    // From here on a sandbox exists. Everything below, including the
+    // bookkeeping, sits inside the try so the finally always destroys it.
+    try {
       const createMs = nowMs() - t;
       result.sandboxesCreated++;
       if (record) {
@@ -371,13 +491,6 @@ async function benchProvider(
           result.failoverServedByB.ok++;
         }
       }
-    } catch (e) {
-      if (record) {
-        result.failures.push({ iteration, mode, stage, ...errInfo(e) });
-      }
-      return false;
-    }
-    try {
       stage = "exec";
       const te = nowMs();
       const r = await sb.commands.run("echo bench");
@@ -416,64 +529,104 @@ async function benchProvider(
     return true;
   };
 
-  // Unmeasured warmup: connection setup, auth, first-create caches (image
-  // pulls on Modal/Daytona, etc.). Direct path only, so no mode is favoured.
-  for (let i = 0; i < opts.warmup; i++) {
-    console.log(`[bench:live] ${name}: warmup ${i + 1}/${opts.warmup}`);
-    await lifecycle("direct", -1 - i, false);
-  }
+  try {
+    // Unmeasured warmup: connection setup, auth, first-create caches (image
+    // pulls on Modal/Daytona, etc.). Direct path only, so no mode is favoured.
+    for (let i = 0; i < opts.warmup && !isInterrupted(); i++) {
+      console.log(`[bench:live] ${name}: warmup ${i + 1}/${opts.warmup}`);
+      await lifecycle("direct", -1 - i, false);
+    }
 
-  let consecutive = 0;
-  for (let i = 0; i < opts.iterations; i++) {
-    // Rotate the starting mode so no mode is always first in an iteration.
-    const order = [...MODES.slice(i % 3), ...MODES.slice(0, i % 3)];
-    for (const mode of order) {
-      console.log(
-        `[bench:live] ${name}: iter ${i + 1}/${opts.iterations} ${mode}`
-      );
-      const ok = await lifecycle(mode, i, true);
-      consecutive = ok ? 0 : consecutive + 1;
+    let consecutive = 0;
+    for (let i = 0; i < opts.iterations && !isInterrupted(); i++) {
+      // Rotate the starting mode so no mode is always first in an iteration.
+      const order = [...MODES.slice(i % 3), ...MODES.slice(0, i % 3)];
+      for (const mode of order) {
+        if (interrupted) {
+          break;
+        }
+        console.log(
+          `[bench:live] ${name}: iter ${i + 1}/${opts.iterations} ${mode}`
+        );
+        const ok = await lifecycle(mode, i, true);
+        consecutive = ok ? 0 : consecutive + 1;
+        if (consecutive >= MAX_CONSECUTIVE_FAILURES) {
+          break;
+        }
+      }
       if (consecutive >= MAX_CONSECUTIVE_FAILURES) {
+        console.log(
+          `[bench:live] ${name}: aborting after repeated create failures`
+        );
         break;
       }
     }
-    if (consecutive >= MAX_CONSECUTIVE_FAILURES) {
-      console.log(
-        `[bench:live] ${name}: aborting after repeated create failures`
-      );
-      break;
+    if (interrupted) {
+      result.skipped = "interrupted, partial results";
     }
-  }
 
-  for (const mode of MODES) {
-    result.summary[mode] = {
-      create: summarize(result.samples[mode].create),
-      destroy: summarize(result.samples[mode].destroy),
-      exec: summarize(result.samples[mode].exec),
+    for (const mode of MODES) {
+      result.summary[mode] = {
+        create: summarize(result.samples[mode].create),
+        destroy: summarize(result.samples[mode].destroy),
+        exec: summarize(result.samples[mode].exec),
+      };
+    }
+    const d = result.samples.direct;
+    const r = result.samples.routed;
+    result.deltaP50Ms.routedMinusDirect = {
+      create: median(r.create) - median(d.create),
+      destroy: median(r.destroy) - median(d.destroy),
+      exec: median(r.exec) - median(d.exec),
     };
+    result.deltaP50Ms.failoverMinusDirect = {
+      create: median(result.samples.failover.create) - median(d.create),
+    };
+  } finally {
+    // Runs on success, on a thrown error and after Ctrl-C. Destroys only
+    // sandboxes carrying this run's tag.
+    result.cleanup = await sweep(direct, opts.runId);
+    await direct.dispose();
+    result.wallMs = nowMs() - t0;
   }
-  const d = result.samples.direct;
-  const r = result.samples.routed;
-  result.deltaP50Ms.routedMinusDirect = {
-    create: median(r.create) - median(d.create),
-    destroy: median(r.destroy) - median(d.destroy),
-    exec: median(r.exec) - median(d.exec),
-  };
-  result.deltaP50Ms.failoverMinusDirect = {
-    create: median(result.samples.failover.create) - median(d.create),
-  };
-
-  result.cleanup = await sweep(direct, opts.runId);
-  await direct.dispose();
-  result.wallMs = nowMs() - t0;
   return result;
 }
 
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.dryRun) {
+    printPlan(opts);
+    return;
+  }
+  if (overCostGuard(opts)) {
+    throw new Error(
+      `refusing to run ${opts.iterations} iterations per provider (limit without --yes is ${MAX_ITERATIONS_WITHOUT_YES}). Each iteration creates 3 real, billable sandboxes. Re-run with --yes to confirm, or use --dry-run to see the plan.`
+    );
+  }
+  // First Ctrl-C stops after the current lifecycle, then the sweep runs.
+  // A second one exits immediately; the max-age backstop and a later
+  // `--sweep-only --run-id <id>` clean up whatever is left.
+  process.on("SIGINT", () => {
+    if (interrupted) {
+      console.log(
+        `[bench:live] second interrupt, exiting. Run with --sweep-only --run-id ${opts.runId} to clean up.`
+      );
+      process.exit(130);
+    }
+    interrupted = true;
+    console.log(
+      "[bench:live] interrupt received, finishing the current sandbox and cleaning up (Ctrl-C again to force quit)"
+    );
+  });
   const env = benchEnv();
   const providers: ProviderResult[] = [];
+  console.log(
+    `[bench:live] run id ${opts.runId}, tag ${TAG_KEY}=${opts.runId}, ${opts.iterations} iterations, warmup ${opts.warmup}`
+  );
   for (const p of opts.providers) {
+    if (interrupted) {
+      break;
+    }
     console.log(`[bench:live] === ${p}`);
     try {
       providers.push(await benchProvider(p, opts));
@@ -520,4 +673,7 @@ async function main(): Promise<void> {
   );
 }
 
-await main();
+await main().catch((e: unknown) => {
+  console.error(`[bench:live] fatal: ${errInfo(e).message}`);
+  process.exitCode = 1;
+});
