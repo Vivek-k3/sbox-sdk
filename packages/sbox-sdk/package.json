@@ -21,6 +21,7 @@
     "fly-sprites",
     "freestyle",
     "instabox",
+    "isorun",
     "luxor",
     "maritime",
     "microvm",
@@ -202,6 +203,10 @@
     "./agent37": {
       "types": "./dist/agent37/index.d.ts",
       "import": "./dist/agent37/index.js"
+    },
+    "./isorun": {
+      "types": "./dist/isorun/index.d.ts",
+      "import": "./dist/isorun/index.js"
     },
     "./docker": {
       "types": "./dist/docker/index.d.ts",

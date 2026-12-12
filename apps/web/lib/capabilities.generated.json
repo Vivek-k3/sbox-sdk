@@ -1054,6 +1054,58 @@
     },
     "name": "agent37"
   },
+  "isorun": {
+    "caps": {
+      "background": "unsupported",
+      "codeInterpreter": "unsupported",
+      "egressControl": "unsupported",
+      "exposePort": "native",
+      "filesUpload": "native",
+      "filesWatch": "unsupported",
+      "fork": "native",
+      "gpu": "unsupported",
+      "killProcess": "unsupported",
+      "list": "native",
+      "metrics": "unsupported",
+      "pause": "native",
+      "privatePreview": "native",
+      "proxiedFetch": "native",
+      "pty": "unsupported",
+      "region": "unsupported",
+      "secretsVault": "unsupported",
+      "setTimeout": "native",
+      "snapshot": "native",
+      "ssh": "unsupported",
+      "statefulKernel": "unsupported",
+      "stdin": "unsupported",
+      "stop": "unsupported",
+      "streaming": "unsupported",
+      "templateBuild": "unsupported",
+      "volumes": "unsupported"
+    },
+    "deprecated": false,
+    "flags": {
+      "idempotency": "none",
+      "limits": {
+        "idleTimeoutStepMs": 1000,
+        "minIdleTimeoutMs": 1000
+      },
+      "previewBrowserAuth": false,
+      "previewModel": "tunnel",
+      "sizes": null,
+      "specSupport": {
+        "diskMB": "exact",
+        "gpu": "rejected",
+        "idleTimeoutMs": "approximate",
+        "maxAgeMs": "rejected",
+        "memoryMB": "exact",
+        "shmMB": "rejected",
+        "vcpus": "exact"
+      },
+      "templateSources": []
+    },
+    "name": "isorun"
+  },
   "maritime": {
     "caps": {
       "background": "native",

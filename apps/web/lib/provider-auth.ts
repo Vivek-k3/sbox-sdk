@@ -454,6 +454,26 @@ export const PROVIDER_AUTH: Record<string, ProviderAuth> = {
       },
     ],
   },
+  isorun: {
+    notes:
+      "The adapter sends the key as `Authorization: Bearer` to the runner of the key's region (`isorun_live_us_...` -> run-us.isorun.ai). Port URLs need the same header, so `Preview.auth` carries your API key.",
+    summary: "An Isorun API key.",
+    vars: [
+      {
+        description:
+          "API key, `isorun_live_<region>_...` (app.isorun.ai). Read from ISORUN_API_KEY when omitted.",
+        env: "ISORUN_API_KEY",
+        option: "apiKey",
+        required: true,
+      },
+      {
+        description: "Runner URL. Derived from the key's region when omitted.",
+        env: "ISORUN_API_URL",
+        option: "apiUrl",
+        required: false,
+      },
+    ],
+  },
   luxor: {
     notes:
       "Requires Node 22+. The SDK reads LUXOR_API_KEY or LUXOR_AUTH_TOKEN and legacy TENKI equivalents when options are omitted. verify() calls identity without creating a session.",
