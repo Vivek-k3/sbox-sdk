@@ -555,7 +555,7 @@ async function main(argv: string[]): Promise<number> {
       return await runLogin(flags);
     }
     case "logout": {
-      const flags = parseAuthFlags(rest);
+      const flags = parseAuthFlags(rest, "logout");
       if (flags.help) {
         write("Usage: sbox logout");
         return 0;
@@ -563,7 +563,7 @@ async function main(argv: string[]): Promise<number> {
       return await runLogout(flags);
     }
     case "whoami": {
-      const flags = parseAuthFlags(rest);
+      const flags = parseAuthFlags(rest, "whoami");
       if (flags.help) {
         write("Usage: sbox whoami");
         return 0;

@@ -239,7 +239,8 @@ The package ships a `sbox` bin. Provider credentials come from the environment
 (`E2B_API_KEY`, `DAYTONA_API_KEY`, …); `caps` and `doctor` run fully offline.
 `cloud()` and the CLI use `SBOX_API_KEY` first, then the key saved by
 `sbox login`; an explicit `apiKey` passed to `cloud()` wins over both. The saved
-key lives at `~/.config/sbox/credentials` (`%APPDATA%\sbox` on Windows):
+key lives at `~/.config/sbox/credentials` (mode `0600`) or `%APPDATA%\sbox` on
+Windows, where the file relies on the `%APPDATA%` ACL rather than mode bits:
 
 ```bash
 npx sbox login                           # browser sign-in; saves a cloud key

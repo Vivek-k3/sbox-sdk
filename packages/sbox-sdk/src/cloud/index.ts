@@ -98,7 +98,9 @@ function env(key: string): string | undefined {
 
 /**
  * Read the file saved by `sbox login`, but only on Node. The import stays
- * dynamic and guarded so edge and browser builds never load `node:fs`.
+ * dynamic and guarded so edge and browser builds never load `node:fs`. A file
+ * that exists but cannot be used (EACCES, corrupt) is reported as such rather
+ * than as a missing key.
  */
 async function storedApiKey(): Promise<string | undefined> {
   const proc = (globalThis as { process?: { versions?: { node?: string } } })
@@ -106,10 +108,18 @@ async function storedApiKey(): Promise<string | undefined> {
   if (!proc?.versions?.node) {
     return undefined;
   }
+  let credentials: typeof import("../internal/credentials.js");
   try {
-    const { readStoredApiKey } = await import("../internal/credentials.js");
-    return await readStoredApiKey();
+    credentials = await import("../internal/credentials.js");
   } catch {
+    return undefined;
+  }
+  try {
+    return await credentials.readStoredApiKey();
+  } catch (error) {
+    if (error instanceof credentials.CredentialsError) {
+      throw new SandboxError("Unauthorized", error.message, { provider: NAME });
+    }
     return undefined;
   }
 }

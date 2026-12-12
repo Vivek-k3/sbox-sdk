@@ -25,12 +25,30 @@ you want the key to belong to. The key is written to
 `~/.config/sbox/credentials` (`%APPDATA%\sbox\credentials` on Windows) with mode
 `0600`; the directory is `0700`. Nothing prints the key.
 
+On macOS and Linux the directory must be a real directory (not a symlink) owned
+by you. If group or other permission bits are set, `sbox login` removes them,
+and refuses to save the key if it cannot. Windows has no mode bits: the file
+relies on the access control list that `%APPDATA%` already has, which limits it
+to your account, SYSTEM and administrators. `sbox login` does not change that
+ACL, so keep `%APPDATA%` unshared.
+
+The browser only opens an `https` link on the platform's own host. Anything
+else is not launched; open the printed URL yourself.
+
 Use `--no-browser` to skip opening a browser, and `--platform-url` or
-`SBOX_PLATFORM_URL` for a staging platform:
+`SBOX_PLATFORM_URL` for a staging platform. The platform URL must be `https`
+(`http` is accepted only for `localhost`), and `sbox login` prints the host
+whenever it is not the default:
 
 ```bash
 npx sbox login --no-browser --platform-url https://platform.staging.example
 ```
+
+Each request times out after 15 seconds. A dropped, timed out or `5xx` poll is
+retried up to three times in a row. If the answer to a poll is lost and the
+next one says the request is no longer valid, a key may already have been
+created: check the API keys page and revoke it. If the key cannot be saved,
+`sbox login` prints its `key_id` so you can revoke it.
 
 ## Check the key
 
@@ -39,7 +57,9 @@ npx sbox whoami
 ```
 
 This makes no network call. It prints whether a key is in use and its last four
-characters, never the key.
+characters, never the key. If the saved file exists but cannot be read (for
+example, wrong permissions) or is corrupt, it says so instead of reporting no
+key. `whoami` and `logout` take no flags other than `--help`.
 
 ## Sign out
 
