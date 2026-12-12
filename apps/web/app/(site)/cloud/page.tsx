@@ -18,7 +18,7 @@ import { DotStrip, Foot, Nav, Page } from "../_matrix/ui";
 /* sbox cloud, set on the same dot-matrix panel as the SDK site. */
 
 const description =
-  "Sandbox Cloud (sbox cloud) gives your code one API key for every sandbox provider. Bring your own keys; it routes, fails over and meters every sandbox.";
+  "Sandbox Cloud (sbox cloud) is OpenRouter for sandboxes: one API key for every sandbox provider. Bring your own keys; it routes, fails over and meters every sandbox.";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/cloud" },
