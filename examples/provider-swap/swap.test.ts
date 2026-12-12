@@ -81,7 +81,9 @@ describe("provider-swap example", () => {
         );
         expect(stdout).toMatch(/^providers: memory$/mu);
         expect(stdout).toContain("one provider found");
-        expect(elapsedMs).toBeLessThan(6000);
+        // 5 s probe bound plus process startup (about 1.5 s on a CI runner).
+        // A hang runs into the 15 s kill instead.
+        expect(elapsedMs).toBeLessThan(8000);
       } finally {
         for (const socket of sockets) {
           socket.destroy();
