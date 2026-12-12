@@ -239,13 +239,13 @@ The package ships a `sbox` bin. Credentials come from the environment
 (`E2B_API_KEY`, `DAYTONA_API_KEY`, …); `caps` and `doctor` run fully offline:
 
 ```bash
-npx sbox caps daytona                        # print a provider's capability matrix
-npx sbox doctor e2b                          # check node + the provider SDK
-npx sbox verify e2b                          # check credentials without creating anything
-npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native runtime required
-npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
-npx sbox list e2b                            # list live sandboxes
-npx sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
+npx sbox-sdk caps daytona                        # print a provider's capability matrix
+npx sbox-sdk doctor e2b                          # check node + the provider SDK
+npx sbox-sdk verify e2b                          # check credentials without creating anything
+npx sbox-sdk exec microsandbox -- uname -a       # local libkrun microVM; native runtime required
+npx sbox-sdk exec docker -- uname -a             # run one command in a fresh sandbox
+npx sbox-sdk list e2b                            # list live sandboxes
+npx sbox-sdk templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
 ```
 
 ## License

@@ -15,6 +15,7 @@ import type {
 } from "@luxorai/sandbox";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   NotSupportedError,
   SandboxError,
@@ -46,6 +47,11 @@ export interface LuxorOptions extends ClientOptions {
   image?: string;
   /** Explicit workspace scope for service credentials. */
   workspaceId?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
 }
 export const LUXOR_CAPS = {
   background: "native",
@@ -628,6 +634,11 @@ function templateRef(t: Template): TemplateRef | undefined {
 export function luxor(
   options: LuxorOptions = {}
 ): SandboxProvider<LuxorCaps, LuxorRaw> {
+  assertSecureBaseUrl(options.baseUrl, {
+    allow: options.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: PROVIDER,
+  });
   let clientPromise: Promise<LuxorSandbox> | undefined;
   const client = () =>
     (clientPromise ??= load().then(

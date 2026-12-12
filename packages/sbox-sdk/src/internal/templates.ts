@@ -8,6 +8,7 @@
  * Everything is web-standard except reading a context *directory*, which
  * lazy-imports `node:fs` only when a string path is given.
  */
+import { DockerIgnore, isProtectedPath } from "./dockerignore.js";
 import { SandboxError } from "./errors.js";
 import type {
   FileBody,
@@ -31,13 +32,27 @@ async function bodyToBytes(body: FileBody): Promise<Uint8Array> {
 /** Directories never sent as build context. */
 const IGNORED_DIRS = new Set([".git", "node_modules", ".DS_Store"]);
 
+/** Why a path was left out of the build context. */
+export type ContextExcludeReason = "protected" | "dockerignore" | "ignored-dir";
+
+export interface LoadContextOptions {
+  /**
+   * Called once per excluded path (directories once, as `rel/`). Lets callers
+   * report what stayed out of the upload.
+   */
+  onExcluded?: (relPath: string, reason: ContextExcludeReason) => void;
+}
+
 /**
  * Normalize a context into a sorted `relativePath -> bytes` map. A string is a
- * local directory (Node/Bun/Deno with node compat); `.dockerignore` lines that
- * are plain names or `dir/` prefixes are honored.
+ * local directory (Node/Bun/Deno with node compat). `.dockerignore` glob
+ * semantics are honored (`*`, `**`, `!`), and secret-shaped paths
+ * (`PROTECTED_PATTERNS`: `.env*`, `*.pem`, `*.key`, `id_*`, `.git`) are always
+ * excluded.
  */
 export async function loadTemplateContext(
-  context: TemplateContext | undefined
+  context: TemplateContext | undefined,
+  opts: LoadContextOptions = {}
 ): Promise<Map<string, Uint8Array>> {
   const out = new Map<string, Uint8Array>();
   if (context === undefined) {
@@ -52,33 +67,38 @@ export async function loadTemplateContext(
   const fs = await import("node:fs/promises");
   const path = await import("node:path");
   const root = path.resolve(context);
-  let ignore: string[] = [];
+  let ignore = DockerIgnore.parse("");
   try {
-    ignore = (await fs.readFile(path.join(root, ".dockerignore"), "utf-8"))
-      .split("\n")
-      .map((l) => l.trim().replace(/^\.\//, "").replace(/\/$/, ""))
-      .filter((l) => l && !l.startsWith("#") && !l.includes("*"));
+    ignore = DockerIgnore.parse(
+      await fs.readFile(path.join(root, ".dockerignore"), "utf-8")
+    );
   } catch {
     // no .dockerignore
   }
-  const isIgnored = (rel: string): boolean =>
-    ignore.some((p) => rel === p || rel.startsWith(`${p}/`));
   const walk = async (dir: string): Promise<void> => {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const e of entries) {
-      if (IGNORED_DIRS.has(e.name)) {
-        continue;
-      }
       const abs = path.join(dir, e.name);
       const rel = path.relative(root, abs).split(path.sep).join("/");
-      if (isIgnored(rel)) {
-        continue;
-      }
-      if (e.isDirectory()) {
-        await walk(abs);
+      if (IGNORED_DIRS.has(e.name)) {
+        opts.onExcluded?.(e.isDirectory() ? `${rel}/` : rel, "ignored-dir");
+      } else if (e.isDirectory()) {
+        if (isProtectedPath(rel)) {
+          opts.onExcluded?.(`${rel}/`, "protected");
+        } else if (ignore.ignores(rel)) {
+          opts.onExcluded?.(`${rel}/`, "dockerignore");
+        } else {
+          await walk(abs);
+        }
       } else if (e.isFile()) {
-        out.set(rel, new Uint8Array(await fs.readFile(abs)));
+        if (isProtectedPath(rel)) {
+          opts.onExcluded?.(rel, "protected");
+        } else if (ignore.ignores(rel)) {
+          opts.onExcluded?.(rel, "dockerignore");
+        } else {
+          out.set(rel, new Uint8Array(await fs.readFile(abs)));
+        }
       }
     }
   };

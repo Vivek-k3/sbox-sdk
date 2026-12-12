@@ -26,8 +26,9 @@
  *   self-describing and needs no build call.
  */
 import {
-  AsyncQueue,
   assertEnvKeys,
+  assertSecureBaseUrl,
+  AsyncQueue,
   base64ToBytes,
   bytesToBase64,
   defineProvider,
@@ -95,6 +96,11 @@ export interface StyneOptions {
   apiKey?: string;
   /** Sandbox API base. Default `https://api.styne.ai`. */
   apiUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /**
    * Template when `spec.template` is unset. Default: Styne's own (`default`,
    * alias `base`, 4 vCPU / 8 GiB), or the size `spec.resources` asks for.
@@ -630,6 +636,11 @@ export interface StyneRaw {
 
 const factory = defineProvider<StyneCaps, StyneRaw, StyneOptions | undefined>(
   (opts = {}) => {
+    assertSecureBaseUrl(opts.apiUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "apiUrl",
+      provider: P,
+    });
     const imageWaitMs = opts.imageWaitMs ?? 10 * 60_000;
     const region = (): string | undefined => opts.region ?? envVar(ENV_REGION);
 

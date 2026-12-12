@@ -11,7 +11,12 @@
  *
  * Requires the optional peer dependency `@beamcloud/beam-js` (>= 1.1).
  */
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  defineProvider,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CapabilityFlags,
   CapabilityMap,
@@ -56,6 +61,11 @@ export interface BeamOptions {
   workspaceId?: string;
   /** Gateway URL override (self-hosted beta9). */
   gatewayUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /**
    * Beam app name sandboxes are grouped under when a spec has no `name`.
    * Reusing one app name lets Beam reuse its prepared runtime. Default `"sbox"`.
@@ -547,6 +557,11 @@ export type BeamRaw = BeamInstance;
 
 export const beam = defineProvider<BeamCaps, BeamRaw, BeamOptions>(
   (opts = {}) => {
+    assertSecureBaseUrl(opts.gatewayUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "gatewayUrl",
+      provider: PROVIDER,
+    });
     const configure = async (): Promise<Mod> => {
       const mod = await loadBeam();
       const token = opts.token ?? envVar("BEAM_TOKEN");

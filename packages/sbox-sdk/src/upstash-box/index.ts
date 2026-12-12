@@ -30,6 +30,7 @@ import type {
 } from "@upstash/box";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   base64ToBytes,
   bytesToBase64,
@@ -70,6 +71,11 @@ export interface UpstashBoxOptions {
   apiKey: string;
   /** API base URL. Defaults to `https://us-east-1.box.upstash.com`. */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default runtime image for new boxes. `spec.template` overrides it. */
   runtime?: Runtime;
   /** Default size when `spec.resources` is not given. Box default: `small`. */
@@ -993,6 +999,11 @@ export function upstashBox(
   opts: UpstashBoxOptions
 ): SandboxProvider<AnyCaps, AnyBox> {
   {
+    assertSecureBaseUrl(opts.baseUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseUrl",
+      provider: PROVIDER,
+    });
     const conn: BoxConnectionOptions & { timeout?: number } = {
       apiKey: opts.apiKey,
       ...(opts.baseUrl ? { baseUrl: opts.baseUrl } : {}),

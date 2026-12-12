@@ -12,6 +12,7 @@ import type {
 } from "@basetenlabs/sandbox";
 
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   defaultFlags,
   defineProvider,
@@ -45,6 +46,11 @@ export interface BasetenOptions {
   region?: string;
   /** Explicit management API URL override. */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default 1 hour. */
   previewTokenTtlMs?: number;
   /** SDK transport/retry options. A CallContext fetch still takes priority. */
@@ -397,6 +403,11 @@ function imageRef(raw: ImageInfo, cacheKey?: string): TemplateRef {
 
 export const baseten = defineProvider<BasetenCaps, BasetenRaw, BasetenOptions>(
   (opts) => {
+    assertSecureBaseUrl(opts.baseUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "baseUrl",
+      provider: PROVIDER,
+    });
     let mod: Promise<Mod> | undefined;
     const clients = new WeakMap<typeof fetch, Promise<SandboxClient>>();
     const client = (ctx: CallContext): Promise<SandboxClient> => {

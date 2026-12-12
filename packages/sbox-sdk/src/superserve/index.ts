@@ -25,15 +25,16 @@ import type {
  * `commands.run()` has one).
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   defaultTemplateName,
+  joinPath,
   loadTemplateContext,
   NotSupportedError,
   parseDockerfile,
-  SandboxError,
-  joinPath,
   parseEnvArgs,
   resolveCopy,
+  SandboxError,
   shellForm,
   splitFlags,
   splitShellWords as tokenize,
@@ -79,6 +80,11 @@ export interface SuperserveOptions {
    * (`ss_live_use_…` → us-east, `ss_live_usw_…` → us-west).
    */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /**
    * Lifetime, in seconds, of the token minted for a private preview port
    * (1–604800). Default 86400 (one day).
@@ -651,6 +657,11 @@ async function toFileInput(
 export function superserve(
   opts: SuperserveOptions = {}
 ): SandboxProvider<SuperserveCaps, SsSandbox> {
+  assertSecureBaseUrl(opts.baseUrl, {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: NAME,
+  });
   const conn: ConnectionOptions = {
     ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
     ...(opts.baseUrl ? { baseUrl: opts.baseUrl } : {}),

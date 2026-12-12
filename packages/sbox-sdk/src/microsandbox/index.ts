@@ -14,7 +14,11 @@ import type {
   Volume,
 } from "microsandbox";
 
-import { SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  envValue,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityMap,
@@ -51,6 +55,11 @@ export interface MicrosandboxCloudOptions {
   /** Select a stored remote profile instead of explicit URL/key options. */
   profile?: string;
   requestTimeoutMs?: number;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
 }
 
 export const MICROSANDBOX_CAPS = {
@@ -1103,6 +1112,14 @@ export function microsandbox(
 export function microsandboxCloud(
   options: MicrosandboxCloudOptions = {}
 ): SandboxProvider<MicrosandboxCloudCaps, NativeSandbox> {
+  // With a stored profile the transport comes from the profile, not options.
+  if (!options.profile) {
+    assertSecureBaseUrl(options.apiUrl ?? envValue("MSB_API_URL"), {
+      allow: options.allowInsecureBaseUrl,
+      option: "apiUrl",
+      provider: "microsandbox-cloud",
+    });
+  }
   return provider(MICROSANDBOX_CLOUD_CAPS, true, options, (mod) => {
     if (options.profile) {
       if (

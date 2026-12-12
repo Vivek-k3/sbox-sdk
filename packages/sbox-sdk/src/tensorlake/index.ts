@@ -14,6 +14,7 @@
  * peer and call its `createSandboxImage` / `importSandboxImage`.
  */
 import {
+  assertSecureBaseUrl,
   AsyncQueue,
   defaultTemplateName,
   defineProvider,
@@ -96,6 +97,11 @@ export interface TensorlakeOptions {
   projectId?: string;
   /** Cloud Volumes origin. Default `https://git.tensorlake.ai`. */
   volumesUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   /** Default image for sandboxes created without a `template`. */
   defaultImage?: string;
   /** How long `create()`/`resume()` wait for `running`. Default 300 000 ms. */
@@ -841,6 +847,16 @@ export const tensorlake = defineProvider(
     }
     const apiUrl = (opts.apiUrl ?? DEFAULT_API).replace(/\/$/, "");
     const volumesUrl = (opts.volumesUrl ?? DEFAULT_VOLUMES).replace(/\/$/, "");
+    assertSecureBaseUrl(apiUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "apiUrl",
+      provider: PROVIDER,
+    });
+    assertSecureBaseUrl(volumesUrl, {
+      allow: opts.allowInsecureBaseUrl,
+      option: "volumesUrl",
+      provider: PROVIDER,
+    });
     const readyTimeoutMs = opts.readyTimeoutMs ?? 300_000;
     const http = new Http(opts.apiKey, opts.fetch);
     const sb = (id: string, suffix = ""): string =>

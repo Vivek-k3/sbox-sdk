@@ -11,7 +11,12 @@ import type {
   Disk,
 } from "@boxd-sh/sdk";
 
-import { AsyncQueue, SandboxError } from "../adapter/index.js";
+import {
+  assertSecureBaseUrl,
+  AsyncQueue,
+  envValue,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityMap,
@@ -39,6 +44,11 @@ export interface BoxdOptions {
   token?: string;
   /** Self-hosted cluster; SDK fallback: BOXD_BASE_URL. */
   baseUrl?: string;
+  /**
+   * Escape hatch: allow a cleartext `http://` base URL outside loopback.
+   * Code-only (there is deliberately no env var for it); prefer `https://`.
+   */
+  allowInsecureBaseUrl?: boolean;
   region?: string;
   org?: string;
   image?: string;
@@ -435,6 +445,11 @@ async function pause(ms: number, signal?: AbortSignal): Promise<void> {
 export function boxd(
   opts: BoxdOptions = {}
 ): SandboxProvider<BoxdCaps, BoxdRaw> {
+  assertSecureBaseUrl(opts.baseUrl ?? envValue("BOXD_BASE_URL"), {
+    allow: opts.allowInsecureBaseUrl,
+    option: "baseUrl",
+    provider: "boxd",
+  });
   if (opts.timeoutMs !== undefined) {
     seconds(opts.timeoutMs);
   }
