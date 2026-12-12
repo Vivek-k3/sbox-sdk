@@ -8,9 +8,11 @@
 #   <delay>  seconds to wait between launch and kill (default 0.5)
 #   <load>   number of CPU burners to run while the scenario plays (default 0)
 #
-# Prints three markers for the caller to assert on, then the out/err files:
-#   RC:<n|none>   recorded exit status
+# Prints markers for the caller to assert on, then the out/err files:
+#   RC:<n|gone>   recorded exit status ("gone" = wrapper died without one)
 #   SIG:<name|>   signal the kill script recorded
+#   ESC:<0|1>     the kill script escalated to SIGKILL after its grace period
+#   W:<ticks>     100 ms grace ticks the kill script waited (from the script)
 #   OUT<< ... >>OUT   everything the command wrote to stdout
 set -u
 
@@ -61,6 +63,11 @@ else
   echo "RC:gone"
 fi
 echo "SIG:$(cat "$d/sig" 2>/dev/null)"
+if [ -f "$d/esc" ]; then
+  echo "ESC:1"
+else
+  echo "ESC:0"
+fi
 echo "OUT<<"
 cat "$d/out" 2>/dev/null
 echo ">>OUT"

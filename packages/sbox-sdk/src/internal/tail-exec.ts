@@ -100,6 +100,7 @@ const OUT_RE = /^O:([A-Za-z0-9+/=]*)$/m;
 const ERR_RE = /^E:([A-Za-z0-9+/=]*)$/m;
 const PID_RE = /^P:(.*)$/m;
 const KILLED_RE = /^K:([A-Z0-9+-]*)$/m;
+const ESCALATED_RE = /^X:(.*)$/m;
 const STATE_RE = /^R:(.*)$/m;
 const RC_RE = /^-?\d+$/;
 const NUM_RE = /^\d+$/;
@@ -118,18 +119,6 @@ const SIGNAL_NUMBERS: Record<string, number> = {
   USR1: 10,
   USR2: 12,
 };
-
-/**
- * Signals the detached tree can never deliver: the wrapper is launched as an
- * async (`&`) command, which marks SIGINT and SIGQUIT ignored for every
- * descendant, and `nohup` does the same for SIGHUP — a disposition ignored
- * on entry can never be reset, in any shell. A kill() asking for one is
- * still recorded in `sig` under its real name, but the signal actually sent
- * is SIGKILL: the run really ends, and the reported outcome (exit status
- * 128+n, `signal: SIG…`) is synthesized from the marker by the wrapper's
- * checkpoints or the gone path.
- */
-const IGNORED_IN_TREE = new Set(["HUP", "INT", "QUIT"]);
 
 /**
  * Signals that stop (suspend) the target instead of ending it. A kill()
@@ -351,9 +340,10 @@ export function buildTailLaunch(
 /**
  * One poll: the bytes written since the given offsets (at most `cap` per
  * channel, base64), the wrapper pid, the last signal sent by a kill script (so
- * a kill from another handle is still reported as one), and the state: a
- * numeric exit status, `boot` (pid not written yet), `run`, or `gone` (wrapper
- * died without `rc`). `rc` is read BEFORE the output so a late exit can never
+ * a kill from another handle is still reported as one), whether a kill had to
+ * escalate to SIGKILL (`esc`, reported as `X:`), and the state: a numeric
+ * exit status, `boot` (pid not written yet), `run`, or `gone` (wrapper died
+ * without `rc`). `rc` is read BEFORE the output so a late exit can never
  * hide output.
  */
 export function buildTailPoll(
@@ -373,6 +363,7 @@ export function buildTailPoll(
     'p=$(cat "$d/pid" 2>/dev/null) || p=',
     `printf 'P:%s\\n' "$p"`,
     `printf 'K:%s\\n' "$(cat "$d/sig" 2>/dev/null)"`,
+    `printf 'X:%s\\n' "$(cat "$d/esc" 2>/dev/null)"`,
     `if [ -n "$r" ]; then printf 'R:%s\\n' "$r"`,
     'elif [ -z "$p" ] || [ "$p" = 0 ]; then echo R:boot',
     'elif kill -0 "$p" 2>/dev/null; then echo R:run',
@@ -395,22 +386,38 @@ export function buildTailPoll(
  * recorded its pid yet (the launcher pre-writes `0`) prints `TAIL_BOOT`, and
  * the caller retries (see `sendKill`). Unknown or finished runs are a silent
  * no-op. Stop signals (SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU) are rejected: a
- * stop delivered at the checkpoint would suspend the run forever. Signals
- * the detached tree ignores on entry (`IGNORED_IN_TREE`: HUP from `nohup`,
- * INT/QUIT from the `&` launch) are sent as SIGKILL — they can never be
- * delivered, but the run must still end; the marker keeps the requested name
- * so the outcome is still reported as `128+n`, `signal: SIG<requested>`.
+ * stop delivered at the checkpoint would suspend the run forever.
+ *
+ * Request-then-escalate: the requested signal is sent to the group FIRST —
+ * a program that installs its own handler (e.g. node `process.on("SIGINT")`)
+ * receives the real signal and its real exit status lands in `rc`. Then the
+ * script polls `rc` for KILL_GRACE_MS and, when the run is still alive,
+ * escalates to SIGKILL, recording that in `esc`. Escalation is what makes
+ * SIGINT/SIGQUIT/SIGHUP work at all here: the detached tree is rooted in
+ * `&` and `nohup`, which mark those signals SIG_IGN for every descendant,
+ * and an ignored-on-entry disposition can never be reset in any shell — a
+ * plain `sleep` ignores INT forever. The wrapper then dies without `rc`,
+ * and the gone path reports the run as `128+<the recorded signal>`,
+ * `signal: SIG<requested>`, `escalated: true`. `W:<ticks>` reports how
+ * many 100 ms grace ticks the script waited (for tests and debugging).
  */
 export function buildTailKill(dir: string, signal: string): string {
   const s = normalizeSignal(signal);
   assertTerminatingSignal(s);
-  const deliver = IGNORED_IN_TREE.has(s) ? "KILL" : s;
+  const graceTicks = Math.ceil(KILL_GRACE_MS / 100);
   return [
     `d=${shellQuote(dir)}; p=$(cat "$d/pid" 2>/dev/null)`,
     `[ -f "$d/rc" ] || printf %s ${s} > "$d/sig" 2>/dev/null`,
     `case "$p" in 0) echo ${TAIL_BOOT}; exit 0;; ""|*[!0-9]*) exit 0;; esac`,
-    `k(){ for c in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$c"; done; kill -s ${deliver} "$1" 2>/dev/null; }`,
-    `kill -s ${deliver} -- "-$p" 2>/dev/null || k "$p"`,
+    `k(){ for c in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$c" "$2"; done; kill -s "$2" "$1" 2>/dev/null; }`,
+    `kill -s ${s} -- "-$p" 2>/dev/null || k "$p" ${s}`,
+    "i=0",
+    `while [ "$i" -lt ${graceTicks} ] && [ ! -f "$d/rc" ] && kill -0 "$p" 2>/dev/null; do i=$((i + 1)); sleep 0.1; done`,
+    `printf 'W:%s\\n' "$i"`,
+    'if [ ! -f "$d/rc" ] && kill -0 "$p" 2>/dev/null; then',
+    '  printf 1 > "$d/esc.tmp" 2>/dev/null && mv "$d/esc.tmp" "$d/esc" 2>/dev/null',
+    `  kill -KILL -- "-$p" 2>/dev/null || k "$p" KILL`,
+    "fi",
     "true",
   ].join("\n");
 }
@@ -482,6 +489,8 @@ interface PollReading {
   pid: string;
   /** Last signal any kill script sent this run ("" when none). */
   killed: string;
+  /** A kill script escalated to SIGKILL after the grace period. */
+  escalated: boolean;
   state: string;
 }
 
@@ -627,6 +636,7 @@ class TailRun implements DriverProcess {
   #startPolling!: () => void;
   readonly #pollingRequested: Promise<void>;
   #killSignal: string | undefined;
+  #escalated = false;
   #launched = false;
   #timedOut = false;
   #settled = false;
@@ -871,6 +881,7 @@ class TailRun implements DriverProcess {
     }
     return {
       err: base64ToBytes(errM[1] ?? ""),
+      escalated: (ESCALATED_RE.exec(stdout)?.[1] ?? "").trim() !== "",
       killed: KILLED_RE.exec(stdout)?.[1] ?? "",
       out: base64ToBytes(outM[1] ?? ""),
       pid: (PID_RE.exec(stdout)?.[1] ?? "").trim(),
@@ -927,6 +938,9 @@ class TailRun implements DriverProcess {
 
       if (reading.killed && !this.#killSignal) {
         this.#killSignal = reading.killed;
+      }
+      if (reading.escalated) {
+        this.#escalated = true;
       }
       const got = this.#emit(reading);
       const clipped =
@@ -1027,6 +1041,7 @@ class TailRun implements DriverProcess {
       exitCode,
       type: "exit",
       ...(this.#killSignal ? { signal: `SIG${this.#killSignal}` } : {}),
+      ...(this.#escalated ? { escalated: true } : {}),
     });
     this.#queue.close();
     await this.#sidecar(buildTailCleanup(this.#dir));

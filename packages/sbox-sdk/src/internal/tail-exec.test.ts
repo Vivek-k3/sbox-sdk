@@ -457,11 +457,15 @@ describe("tail streaming over a real /bin/sh", () => {
   }, 30_000);
 
   it("SIGINT on a running command exits 130 and reports the signal", async () => {
+    // sleep ignores INT forever (SIG_IGN throughout the detached tree), so
+    // the kill script delivers INT, waits out its grace period, and
+    // escalates to SIGKILL — reported as 130/SIGINT/escalated.
     const { source } = realTail("sleep 30");
     setTimeout(() => void source.kill("SIGINT"), 800);
     const t0 = Date.now();
     const events = await drain(source);
     expect(events.at(-1)).toMatchObject({
+      escalated: true,
       exitCode: 130,
       signal: "SIGINT",
       type: "exit",
@@ -475,10 +479,33 @@ describe("tail streaming over a real /bin/sh", () => {
     const t0 = Date.now();
     const events = await drain(source);
     expect(events.at(-1)).toMatchObject({
+      escalated: true,
       exitCode: 131,
       signal: "SIGQUIT",
       type: "exit",
     });
+    expect(Date.now() - t0).toBeLessThan(10_000);
+  }, 30_000);
+
+  it("SIGINT runs a command's own handler and reports its real exit", async () => {
+    // node sigaction()s over the inherited SIG_IGN, so the real SIGINT
+    // lands, the handler runs, and the run reports exit 7 — no escalation.
+    const { source } = realTail(
+      `node -e 'process.on("SIGINT", () => { console.log("INT_HANDLED"); process.exit(7) }); setInterval(() => {}, 1e9)'`
+    );
+    setTimeout(() => void source.kill("SIGINT"), 800);
+    const t0 = Date.now();
+    const events = await drain(source);
+    const exit = events.at(-1);
+    expect(exit).toMatchObject({
+      exitCode: 7,
+      signal: "SIGINT",
+      type: "exit",
+    });
+    expect((exit as { escalated?: boolean }).escalated).toBeUndefined();
+    expect(
+      events.some((e) => e.type === "stdout" && e.data.includes("INT_HANDLED"))
+    ).toBe(true);
     expect(Date.now() - t0).toBeLessThan(10_000);
   }, 30_000);
 
@@ -656,6 +683,10 @@ const REAL_GUESTS: { guest: "host" | string; name: string }[] = [
 interface HarnessResult {
   rc: string;
   sig: string;
+  /** "1" when the kill script escalated to SIGKILL after its grace period. */
+  esc: string;
+  /** Grace ticks (x100 ms) the kill script waited. "" when it never waited. */
+  w: string;
   out: string;
   raw: string;
 }
@@ -681,10 +712,12 @@ function runSync(cmd: string, args: string[], timeoutMs = 120_000) {
 
 function parseHarness(stdout: string): HarnessResult {
   return {
+    esc: /^ESC:(.*)$/m.exec(stdout)?.[1]?.trim() ?? "",
     out: stdout.split("OUT<<\n")[1]?.split(">>OUT")[0] ?? "",
     raw: stdout,
     rc: /^RC:(.*)$/m.exec(stdout)?.[1]?.trim() ?? "none",
     sig: /^SIG:(.*)$/m.exec(stdout)?.[1]?.trim() ?? "",
+    w: /^W:(\d+)$/m.exec(stdout)?.[1] ?? "",
   };
 }
 
@@ -696,6 +729,33 @@ const SIGNUM: Record<string, number> = {
   TERM: 15,
   USR1: 10,
   USR2: 12,
+};
+
+/**
+ * A long-running program that installs a SIGINT handler, per guest. INT is
+ * SIG_IGN throughout the detached tree and cannot be reset by a shell trap,
+ * but a program that sigaction()s it gets the real signal. `rc` is the exit
+ * status the handler leaves behind; `marker` proves the handler ran.
+ */
+const INT_HANDLERS: Record<
+  string,
+  { cmd: string; rc: string; marker: string }
+> = {
+  host: {
+    cmd: `node -e 'process.on("SIGINT", () => { console.log("INT_HANDLED"); process.exit(7) }); setInterval(() => {}, 1e9)'`,
+    marker: "INT_HANDLED",
+    rc: "7",
+  },
+  "alpine:3": {
+    cmd: "ping 127.0.0.1",
+    marker: "ping statistics",
+    rc: "0",
+  },
+  "debian:bookworm-slim": {
+    cmd: `perl -e '$SIG{INT} = sub { print "INT_HANDLED\\n"; exit 7 }; while (1) { sleep 1 }'`,
+    marker: "INT_HANDLED",
+    rc: "7",
+  },
 };
 
 /**
@@ -785,27 +845,56 @@ describe("tail kill semantics on real shells (harness)", () => {
   for (const { name, guest } of REAL_GUESTS) {
     describe(name, () => {
       it.each([
-        { expectRc: "130", signal: "SIGINT" },
-        { expectRc: "131", signal: "SIGQUIT" },
-        { expectRc: "143", signal: "SIGTERM" },
+        { escalated: true, expectRc: "130", signal: "SIGINT" },
+        { escalated: true, expectRc: "131", signal: "SIGQUIT" },
+        { escalated: false, expectRc: "143", signal: "SIGTERM" },
       ])(
         "$signal on a running command exits $expectRc",
-        async ({ signal, expectRc }) => {
+        async ({ signal, expectRc, escalated }) => {
           const r = await harness(guest, {
             cmd: "sleep 30",
             delay: "0.6",
             signal,
           });
-          // INT/QUIT/HUP are SIG_IGN throughout the detached tree (the `&`
-          // launch, and nohup), so the kill script sends KILL and the wrapper
-          // dies without rc — the gone path then reports the run as
-          // 128+<marker>, `signal: SIG<requested>`. Deliverable signals
-          // (TERM) record the real status in the rc file.
+          // `sleep` installs no handler: TERM kills it outright (real 143 in
+          // rc). INT/QUIT are SIG_IGN throughout the detached tree (the `&`
+          // launch and nohup) and can never be delivered, so the kill script
+          // waits out its grace period and escalates to SIGKILL — the wrapper
+          // dies without rc and the gone path reports 128+<marker>.
           expect(effectiveRc(r)).toBe(expectRc);
           expect(r.sig).toBe(signal.slice(3));
+          expect(r.esc).toBe(escalated ? "1" : "0");
+          // Escalation happens only after the grace window (~2 s = 20 ticks);
+          // a deliverable signal ends the run within a few ticks.
+          if (escalated) {
+            expect(Number(r.w)).toBeGreaterThanOrEqual(15);
+            expect(Number(r.w)).toBeLessThanOrEqual(25);
+          } else {
+            expect(Number(r.w)).toBeLessThan(10);
+          }
         },
         90_000
       );
+
+      it("SIGINT runs a program's own handler and reports its real exit", async () => {
+        const handler = INT_HANDLERS[guest];
+        if (!handler) {
+          return;
+        }
+        const r = await harness(guest, {
+          cmd: handler.cmd,
+          delay: "0.6",
+          signal: "SIGINT",
+        });
+        // The program sigaction()s over the inherited SIG_IGN, so the real
+        // SIGINT lands: its handler runs, the run records that exit status,
+        // and no escalation is needed (few grace ticks, no esc marker).
+        expect(r.rc).toBe(handler.rc);
+        expect(r.sig).toBe("INT");
+        expect(r.esc).toBe("0");
+        expect(Number(r.w)).toBeLessThan(15);
+        expect(r.out).toContain(handler.marker);
+      }, 90_000);
 
       it("a kill before spawn never runs the command (143)", async () => {
         const r = await harness(guest, {

@@ -287,7 +287,17 @@ export interface ExecResult {
 export type OutputEvent =
   | { type: "stdout"; data: string }
   | { type: "stderr"; data: string }
-  | { type: "exit"; exitCode: number; signal?: string };
+  | {
+      type: "exit";
+      exitCode: number;
+      signal?: string;
+      /**
+       * Tail-emulated providers only: the requested signal was delivered but
+       * the run stayed alive, so it was escalated to SIGKILL after a grace
+       * period. The `signal` and `exitCode` still report the request.
+       */
+      escalated?: boolean;
+    };
 
 /**
  * Returned by `commands.run()`: BOTH a `Promise<ExecResult>` (await => buffered)
