@@ -18,7 +18,7 @@ res.stdout;
 res.stderr;
 
 // Streamed (same handle):
-for await (const ev of sandbox.commands.run(["python", "train.py"])) {
+for await (const ev of sandbox.commands.run(["python3", "-c", "print('hi')"])) {
   if (ev.type === "stdout") process.stdout.write(ev.data);
   if (ev.type === "exit") console.log(ev.exitCode);
 }

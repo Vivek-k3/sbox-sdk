@@ -31,8 +31,8 @@ Bring your own provider keys; each provider bills you directly.
 
 ## Install
 
-Node 20.10 or later. sbox-sdk is ESM, so a new project needs `"type": "module"`
-(`npm init` creates a CommonJS one by default):
+Node 20.10 or later. sbox-sdk is ESM, so in a new project add `"type": "module"`, or save your
+files as `.mjs` (`npm init` creates a CommonJS package by default):
 
 ```bash
 mkdir my-sandbox && cd my-sandbox
@@ -86,7 +86,7 @@ npx sbox verify e2b    # optional: checks the key without creating a sandbox
 
 Save as `e2b.mjs` and run `node e2b.mjs`:
 
-```ts
+```js
 import { createSandboxClient } from "sbox-sdk";
 import { e2b } from "sbox-sdk/e2b";
 

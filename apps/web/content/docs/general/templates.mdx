@@ -6,8 +6,9 @@ description: Build a reusable base image from a Dockerfile, an image or a snapsh
 A template is the build-time base a sandbox boots from. You can name an existing provider template by id, or have sbox **build one for you** from a Dockerfile, an image, or a snapshot.
 
 ```ts
-// 1. An existing provider template / image / snapshot alias (provider-specific string)
-await client.create({ template: "python-3.12" });
+// 1. An existing provider template / image / snapshot alias (a provider-specific
+//    string: "base" is an E2B template id, check your adapter page for yours)
+await client.create({ template: "base" });
 
 // 2. Build once, reuse everywhere
 const ref = await client.templates!.build(

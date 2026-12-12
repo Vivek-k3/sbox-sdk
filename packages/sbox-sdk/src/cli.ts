@@ -333,12 +333,12 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
   let ok = true;
   write("sbox doctor\n");
 
-  const major = Number(process.versions.node.split(".")[0]);
-  const nodeOk = major >= 20;
+  const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
+  const nodeOk = major > 20 || (major === 20 && minor >= 10);
   ok &&= nodeOk;
   write(
     `  ${nodeOk ? "✔" : "✖"} node ${process.versions.node}${
-      nodeOk ? "" : " (requires >= 20)"
+      nodeOk ? "" : " (requires >= 20.10)"
     }`
   );
 
