@@ -33,7 +33,7 @@ For **Cloudflare Sandbox** (inside a Worker):
 sbox-sdk @cloudflare/sandbox
 ```
 
-`sbox-sdk` keeps its install fast by declaring these SDKs as optional peers in `peerDependenciesMeta` only, so npm doesn't fetch the registry metadata of every provider SDK. pnpm still treats them as optional peers and links the one you installed. The side effect is that npm and pnpm don't warn about most out-of-range SDK versions: each [adapter page](/adapters) lists the version it targets. Only `@cloudflare/sandbox` (0.12), `@basetenlabs/sandbox` (0.5) and `ai` (5 or 6) keep an enforced range, so a plain install of those picks a supported version.
+`sbox-sdk` keeps its install fast by declaring these SDKs as optional peers in `peerDependenciesMeta` only, so npm doesn't fetch the registry metadata of every provider SDK. pnpm still treats them as optional peers and links the one you installed. The side effect is that npm and pnpm don't warn about most out-of-range SDK versions. Run `npx sbox doctor <provider>` after installation to check the installed SDK version offline. Only `@cloudflare/sandbox` (0.12), `@basetenlabs/sandbox` (0.5) and `ai` (5 or 6) keep an enforced range, so a plain install of those picks a supported version.
 
 The [in-memory provider](/adapters/memory) needs no peer dependency at all — it's built in and is the zero-config default, ideal for tests.
 

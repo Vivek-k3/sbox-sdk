@@ -7,7 +7,9 @@
  * all provider SDKs. `caps` and `doctor` are fully offline; `exec` and `list`
  * talk to the real provider using credentials from the environment.
  */
-import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { CapabilityLevel } from "./internal/capabilities.js";
 import type { SandboxProvider } from "./internal/types.js";
@@ -329,6 +331,92 @@ async function cmdCaps(id: string | undefined): Promise<number> {
   return 0;
 }
 
+// Bounds mirror the provider ranges previously enforced by optional npm peers.
+const SDK_VERSIONS: Record<string, [minimum: string, before?: string]> = {
+  "@aws-sdk/client-lambda-microvms": ["3.1100.0"],
+  "@basetenlabs/sandbox": ["0.5.0", "0.6.0"],
+  "@beamcloud/beam-js": ["1.1.0"],
+  "@blaxel/core": ["0.3.0"],
+  "@boatdev/sdk": ["1.14.1", "2.0.0"],
+  "@boxd-sh/sdk": ["0.3.7", "0.4.0"],
+  "@buddy-works/sandbox-sdk": ["0.3.0", "0.4.0"],
+  "@cloudflare/sandbox": ["0.12.14", "0.13.0"],
+  "@codesandbox/sdk": ["2.4.0", "3.0.0"],
+  "@daytona/sdk": ["2.0.0"],
+  "@e2b/code-interpreter": ["2.9.0"],
+  "@fly/sprites": ["0.2.5"],
+  "@insforge/instabox-sdk": ["0.11.0", "0.12.0"],
+  "@luxorai/sandbox": ["1.7.0", "2.0.0"],
+  "@northflank/js-client": ["0.13.0"],
+  "@rivet-dev/agentos-core": ["0.4.9", "0.5.0"],
+  "@runloop/api-client": ["1.24.0"],
+  "@superserve/sdk": ["0.13.0"],
+  "@upstash/box": ["0.8.0"],
+  "@vercel/sandbox": ["4.0.0"],
+  disk: ["1.15.1"],
+  freestyle: ["0.2.20"],
+  "maritime-sdk": ["0.13.0", "0.14.0"],
+  microsandbox: ["0.8.3", "0.9.0"],
+  modal: ["0.11.0"],
+  morphcloud: ["0.0.20"],
+  railway: ["3.4.0"],
+  tensorlake: ["0.5.0"],
+  "together-sandbox": ["4.0.0"],
+};
+
+function checkProviderSdk(pkg: string): boolean {
+  const bounds = SDK_VERSIONS[pkg];
+  if (!bounds) {
+    throw new Error(`Missing SDK version bounds for ${pkg}`);
+  }
+  const [minimum, before] = bounds;
+  const range = `>=${minimum}${before ? ` <${before}` : ""}`;
+  const install = `npm install "${pkg}@${range}"`;
+  let entry: string;
+  try {
+    entry = fileURLToPath(import.meta.resolve(pkg));
+    if (!existsSync(entry)) {
+      throw new Error("missing entry");
+    }
+  } catch {
+    write(
+      `  ✖ provider SDK '${pkg}' is missing or unresolvable — run: ${install}`
+    );
+    return false;
+  }
+  // Some SDKs hide package.json through exports or nest their entry in dist/.
+  for (let dir = dirname(entry); dirname(dir) !== dir; dir = dirname(dir)) {
+    const manifest = join(dir, "package.json");
+    if (!existsSync(manifest)) {
+      continue;
+    }
+    const { name, version } = JSON.parse(readFileSync(manifest, "utf-8"));
+    if (name !== pkg) {
+      continue;
+    }
+    if (typeof version !== "string") {
+      break;
+    }
+    const stable =
+      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.test(
+        version
+      );
+    const release = version.split("+")[0] ?? "";
+    const compare = (bound: string) =>
+      release.localeCompare(bound, "en", { numeric: true });
+    const supported =
+      stable && compare(minimum) >= 0 && (!before || compare(before) < 0);
+    write(
+      `  ${supported ? "✔" : "✖"} provider SDK '${pkg}' ${version} (supported: ${range})${supported ? "" : ` — run: ${install}`}`
+    );
+    return supported;
+  }
+  write(
+    `  ✖ cannot determine installed version of '${pkg}' (supported: ${range})`
+  );
+  return false;
+}
+
 async function cmdDoctor(id: string | undefined): Promise<number> {
   let ok = true;
   write("sbox doctor\n");
@@ -348,19 +436,8 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
       return unknownProvider(id);
     }
     if (meta.pkg) {
-      const req = createRequire(import.meta.url);
-      let installed = true;
-      try {
-        req.resolve(meta.pkg);
-      } catch {
-        installed = false;
-      }
-      ok &&= installed;
-      write(
-        installed
-          ? `  ✔ provider SDK '${meta.pkg}' is installed`
-          : `  ✖ provider SDK '${meta.pkg}' is missing — run: npm install ${meta.pkg}`
-      );
+      const sdkOk = checkProviderSdk(meta.pkg);
+      ok &&= sdkOk;
     } else {
       write(`  ✔ ${id} needs no extra SDK (uses the platform REST API)`);
     }
