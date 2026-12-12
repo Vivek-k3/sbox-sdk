@@ -35,7 +35,8 @@ ACL, so keep `%APPDATA%` unshared.
 The browser only opens an `https` link on the platform's own host. Anything
 else is not launched; open the printed URL yourself.
 
-Use `--no-browser` to skip opening a browser, and `--platform-url` or
+Use `--no-browser` (or set `SBOX_NO_BROWSER=1`, handy in CI and agents) to
+skip opening a browser, and `--platform-url` or
 `SBOX_PLATFORM_URL` for a staging platform. The platform URL must be `https`
 (`http` is accepted only for `localhost`), and `sbox login` prints the host
 whenever it is not the default:

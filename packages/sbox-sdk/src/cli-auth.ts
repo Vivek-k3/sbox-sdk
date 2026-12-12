@@ -449,7 +449,11 @@ export async function runLogin(opts: LoginOptions = {}): Promise<number> {
   io.out(`To sign in, open ${printable(verificationUri)}`);
   io.out(`and enter the code ${printable(userCode, 40)}`);
   const complete = text(code?.verification_uri_complete);
-  if (complete && !opts.noBrowser) {
+  // SBOX_NO_BROWSER=1 turns off the default launcher (for CI, agents and the
+  // test suite). An explicit openUrl still runs, so tests can observe it.
+  const browserOff =
+    !opts.openUrl && /^(1|true)$/i.test(process.env.SBOX_NO_BROWSER ?? "");
+  if (complete && !opts.noBrowser && !browserOff) {
     const href = safeBrowserUrl(complete, base);
     if (href) {
       try {
