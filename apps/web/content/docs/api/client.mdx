@@ -30,7 +30,7 @@ const client = createSandboxClient({
 | `plugins`         | `SandboxPlugin[]`             | `[]`               | Augment every sandbox (e.g. the `ai(...)` plugin)        |
 | `telemetry`       | `boolean \| TelemetryOptions` | enabled            | Anonymous usage data. Pass `false` to opt out            |
 
-See [Retries & fallback](/retries) for `retry`, `fallback`, and `hooks` in depth.
+See [Retries & fallback](/general/retries) for `retry`, `fallback`, and `hooks` in depth.
 
 See [Anonymous usage data](/general/telemetry) for what is collected and how to opt out.
 
@@ -49,7 +49,7 @@ The object returned by `createSandboxClient`.
 
 ## `SandboxSpec`
 
-The shape passed to `create()`. `template` is mapped per-adapter — see [Templates](/templates).
+The shape passed to `create()`. `template` is mapped per-adapter — see [Templates](/general/templates).
 
 <AutoTypeTable
   path="../../packages/sbox-sdk/src/internal/types.ts"

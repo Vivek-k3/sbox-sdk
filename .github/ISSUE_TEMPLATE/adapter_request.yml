@@ -2,6 +2,10 @@ name: Adapter request
 description: Ask for a new sandbox provider adapter.
 labels: [adapter]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Before writing an adapter, read [CONTRIBUTING.md](https://github.com/Vivek-k3/sbox-sdk/blob/main/CONTRIBUTING.md) and the linked adapter authoring guide.
   - type: input
     id: provider
     attributes:

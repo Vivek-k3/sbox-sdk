@@ -7,6 +7,8 @@ advisories:
 
 <https://github.com/Vivek-k3/sbox-sdk/security/advisories/new>
 
+If you cannot use GitHub security advisories, email <security@sbox-sdk.dev>.
+
 Do not open a public issue or pull request for a security problem. Include what
 you found, how to reproduce it, the affected `sbox-sdk` version and provider
 adapter, and the impact you expect.

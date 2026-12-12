@@ -1,5 +1,7 @@
 # Baseten adapter evidence
 
+> Internal maintainer validation notes, not user documentation.
+
 Checked against published `@basetenlabs/sandbox@0.5.0` and its generated
 `@basetenlabs/client@0.5.0` declarations and implementation, plus the current
 [overview](https://docs.baseten.co/sandboxes/overview.md),
