@@ -44,7 +44,7 @@ const message = await claude.beta.messages.toolRunner({
 
 Each tool is a _runnable tool_ — it is both a tool definition and an executor — so the same `sandbox.tools` array also works with a manual `messages.create` loop:
 
-```ts
+```ts nocheck
 const res = await claude.beta.messages.create({
   model,
   max_tokens,
@@ -75,7 +75,7 @@ const tools = toAnthropicTools(sandbox, {
 
 Claude has no native human-in-the-loop, so this adapter enforces the [policy](/ai/approval) inside each tool's `run`: a `deny` decision short-circuits, and `ask` awaits `policy.onApprovalRequest` when configured. Both return a message Claude reads.
 
-```ts
+```ts nocheck
 plugins: [
   ai({
     framework: anthropic(),

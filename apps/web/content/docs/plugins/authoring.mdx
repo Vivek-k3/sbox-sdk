@@ -31,7 +31,7 @@ export function seedFiles(files: Record<string, string>): SandboxPlugin {
 }
 ```
 
-```ts
+```ts nocheck
 const client = createSandboxClient({
   provider: e2b(),
   plugins: [
@@ -75,6 +75,8 @@ sandbox.meta.project; // typed as string
 `onDestroy` runs before the sandbox is torn down — flush logs, close connections, stop anything `onCreate` started:
 
 ```ts
+import type { SandboxPlugin } from "sbox-sdk";
+
 function auditLog(sink: (line: string) => void): SandboxPlugin {
   return {
     name: "audit-log",

@@ -94,7 +94,7 @@ Every port is reachable at `https://<port>-<sandboxId>.<domain>`. Visibility is 
 - `e2b({ allowPublicTraffic: false })` creates private sandboxes. Every request must carry the sandbox's traffic token in the `e2b-traffic-access-token` header, and `ports.expose()` returns `auth: { type: "header", headers: { "e2b-traffic-access-token": "…" } }`.
 - With public traffic, `expose()` returns `auth: { type: "public" }`, and `expose(port, { visibility: "private" })` throws `Validation` instead of handing back a public URL.
 
-```ts
+```ts nocheck
 const client = createSandboxClient({
   provider: e2b({ allowPublicTraffic: false }),
 });

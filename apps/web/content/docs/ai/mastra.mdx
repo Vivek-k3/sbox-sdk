@@ -31,6 +31,7 @@ const client = createSandboxClient({
 const sandbox = await client.create({ template: "node" });
 
 const agent = new Agent({
+  id: "coder",
   name: "coder",
   instructions: "You write and run code in a sandbox.",
   model: openai("gpt-4o"),
@@ -56,7 +57,7 @@ const tools = toMastraTools(sandbox, { only: ["sbox_exec", "sbox_fs_read"] });
 
 Mastra has native suspend/resume, but for v1 this adapter enforces the [policy](/ai/approval) inside `execute` via `policy.onApprovalRequest`, consistent with the other adapters — `deny` short-circuits, `ask` awaits your callback:
 
-```ts
+```ts nocheck
 plugins: [
   ai({
     framework: mastra(),

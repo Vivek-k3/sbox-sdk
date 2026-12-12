@@ -60,7 +60,7 @@ const tools = toLangChainTools(sandbox, {
 
 This adapter enforces the [policy](/ai/approval) inside the tool function via `policy.onApprovalRequest` — `deny` short-circuits, `ask` awaits your callback:
 
-```ts
+```ts nocheck
 plugins: [
   ai({
     framework: langchain(),

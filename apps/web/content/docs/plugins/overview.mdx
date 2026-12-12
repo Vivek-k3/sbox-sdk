@@ -25,7 +25,7 @@ The first plugin most people reach for is an **[AI-provider plugin](/ai/provider
 
 A plugin is a small object. Every hook is optional — implement only what you need:
 
-```ts
+```ts nocheck
 import type { SandboxPlugin } from "sbox-sdk";
 
 interface SandboxPlugin<Ext extends object = object> {

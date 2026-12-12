@@ -31,6 +31,18 @@ export default defineConfig({
       },
     },
     {
+      // Repo tooling (node scripts run by CI), not shipped code.
+      files: ["scripts/**"],
+      rules: {
+        "func-style": "off",
+        "require-unicode-regexp": "off",
+        "sort-keys": "off",
+        "unicorn/no-array-for-each": "off",
+        "unicorn/prefer-import-meta-properties": "off",
+        "unicorn/text-encoding-identifier-case": "off",
+      },
+    },
+    {
       files: ["packages/sbox-sdk/**/*.ts"],
       rules: {
         "class-methods-use-this": "off",

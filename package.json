@@ -10,6 +10,7 @@
     "prepare": "husky",
     "check": "ultracite check",
     "fix": "ultracite fix",
+    "docs:check": "node scripts/check-doc-snippets.mjs",
     "bump-deps": "npx npm-check-updates --deep -u && pnpm install"
   },
   "devDependencies": {
