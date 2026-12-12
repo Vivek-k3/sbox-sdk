@@ -235,7 +235,9 @@ export interface RouterProvider<
    * Dry run: the order `create(spec)` would try routes in right now, and why,
    * without creating anything. Uses the same selection code as `create()`,
    * the same stats and the same retry stickiness. It does not advance the
-   * `"round-robin"` rotation; a custom strategy function is called once.
+   * `"round-robin"` rotation; a custom strategy function is called once. A
+   * {@link SandboxError} thrown by a custom strategy is not rethrown: it is
+   * returned as `plan.error`, the same error `create()` would throw.
    *
    * Optional on the interface so existing hand-written `RouterProvider`
    * implementations still type-check; `router()` always returns a
@@ -815,12 +817,18 @@ export function router<const Req extends CapabilityName = never>(
         ...ordered.map((r, i): RoutePlanEntry => {
           const s = st?.(r);
           const cooling = s !== undefined && s.unhealthyUntil > now;
+          // "Tried after healthy routes" is only true if one is in the order
+          // (a pinned snapshot or retry route has none to go first).
+          const healthyFirst = ordered.some((o) => {
+            const so = st?.(o);
+            return o !== r && !(so !== undefined && so.unhealthyUntil > now);
+          });
           return {
             costPerHour: r.costPerHour,
             latencyMs: s?.latencyMs,
             provider: r.provider.name,
             reason: cooling
-              ? `${why(r, i)}; cooling down after ${s.consecutiveFailures} consecutive failures, so tried after healthy routes`
+              ? `${why(r, i)}; cooling down after ${s.consecutiveFailures} consecutive failures${healthyFirst ? ", so tried after healthy routes" : ""}`
               : why(r, i),
             route: r.name,
             ...(cooling

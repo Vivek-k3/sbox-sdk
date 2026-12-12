@@ -302,6 +302,29 @@ describe("router.plan(): explanations", () => {
     expect(plan.order[1]!.excluded).toBeUndefined();
   });
 
+  it("does not claim healthy routes go first when the route is pinned", async () => {
+    const store = memoryStatsStore();
+    await store.save("b", {
+      consecutiveFailures: 3,
+      failures: 3,
+      successes: 0,
+      unhealthyUntil: Date.now() + 60_000,
+    });
+    const rt = router({
+      candidates: [
+        { name: "a", provider: memory({ idPrefix: "a" }) },
+        { name: "b", provider: memory({ idPrefix: "b" }) },
+      ],
+      statsStore: store,
+    });
+    const plan = await rt.plan({ fromSnapshot: "b:snap1" });
+    expect(plan.order[0]).toMatchObject({ route: "b", unhealthy: true });
+    expect(plan.order[0]!.reason).toContain(
+      "cooling down after 3 consecutive failures"
+    );
+    expect(plan.order[0]!.reason).not.toContain("healthy routes");
+  });
+
   it("does not advance round-robin; create() does", async () => {
     const rt = router({
       candidates: [
