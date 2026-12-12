@@ -172,227 +172,238 @@ function realTail(command: string, opts: ExecOptions = {}) {
   return { log, source: streamer.exec(command, opts, ctx) };
 }
 
-describe("tail streaming over a real /bin/sh", () => {
-  it("streams output incrementally rather than all at once", async () => {
-    const { source } = realTail("echo one; sleep 0.6; echo two");
-    const stamps: { at: number; ev: OutputEvent }[] = [];
-    const t0 = Date.now();
-    for await (const ev of source) {
-      stamps.push({ at: Date.now() - t0, ev });
-    }
-    const one = stamps.find(
-      (s) => s.ev.type === "stdout" && s.ev.data.includes("one")
-    );
-    const two = stamps.find(
-      (s) => s.ev.type === "stdout" && s.ev.data.includes("two")
-    );
-    const exit = stamps.find((s) => s.ev.type === "exit");
-    expect(one && two && exit).toBeTruthy();
-    expect(one!.at).toBeLessThan(two!.at);
-    expect(exit!.at - one!.at).toBeGreaterThan(300);
-  }, 20_000);
-
-  it("keeps stdout and stderr apart and reports the exit code", async () => {
-    const result = await createExecHandle(
-      realTail("echo out; echo err >&2; exit 7").source
-    );
-    expect(result.stdout.trim()).toBe("out");
-    expect(result.stderr.trim()).toBe("err");
-    expect(result.exitCode).toBe(7);
-  }, 20_000);
-
-  it("reports zero and non-zero exits as data, never throwing", async () => {
-    expect((await createExecHandle(realTail("true").source)).exitCode).toBe(0);
-    expect((await createExecHandle(realTail("false").source)).exitCode).toBe(1);
-  }, 20_000);
-
-  it("reports shell syntax errors as command results", async () => {
-    const result = await createExecHandle(
-      realTail("echo 'unterminated").source
-    );
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).not.toBe("");
-  }, 20_000);
-
-  it("survives quoting torture in the user command", async () => {
-    const cmd = `echo "it's \\$HOME \\\`x\\\` fine" # trailing\necho second`;
-    const result = await createExecHandle(realTail(cmd).source);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("it's $HOME `x` fine");
-    expect(result.stdout).toContain("second");
-  }, 20_000);
-
-  it("bakes cwd/env into the command and sends neither to the transport", async () => {
-    const { log, source } = realTail("pwd; echo $SBOX_X", {
-      cwd: scratch,
-      env: { SBOX_X: "hello" },
-    });
-    const result = await createExecHandle(source);
-    expect(result.stdout).toContain(scratch.split("/").at(-1));
-    expect(result.stdout).toContain("hello");
-    expect(log.length).toBeGreaterThan(1);
-    for (const entry of log) {
-      expect(entry.opts.cwd).toBeUndefined();
-      expect(entry.opts.env).toBeUndefined();
-    }
-  }, 20_000);
-
-  it("drains output larger than maxChunkBytes across polls", async () => {
-    const n = 50_000;
-    const { streamer } = realStreamer({
-      streaming: {
-        maxChunkBytes: 4096,
-        maxPollMs: 60,
-        minPollMs: 20,
-        tmpDir: scratch,
-      },
-    });
-    const result = await createExecHandle(
-      streamer.exec(`yes a | head -c ${n}`, {}, ctx)
-    );
-    expect(result.stdout.length).toBe(n);
-    expect(result.exitCode).toBe(0);
-  }, 30_000);
-
-  it("decodes multibyte UTF-8 split across poll boundaries", async () => {
-    // maxChunkBytes: 3 guarantees a 3-byte "€" straddles a poll boundary.
-    const { streamer } = realStreamer({
-      streaming: { maxChunkBytes: 2, minPollMs: 5, tmpDir: scratch },
-    });
-    const result = await createExecHandle(
-      streamer.exec("printf '€€€€'", {}, ctx)
-    );
-    expect(result.stdout).toBe("€€€€");
-  }, 30_000);
-
-  it("passes NUL bytes through", async () => {
-    const result = await createExecHandle(realTail(`printf 'a\\000b'`).source);
-    expect(result.stdout).toBe(`a${String.fromCodePoint(0)}b`);
-  }, 20_000);
-
-  it("kill() terminates the command and reports the signal", async () => {
-    const { log, source } = realTail("sleep 30");
-    setTimeout(() => void source.kill("SIGTERM"), 600);
-    const t0 = Date.now();
-    const events = await drain(source);
-    const exit = events.find((e) => e.type === "exit");
-    expect(exit).toMatchObject({ signal: "SIGTERM", type: "exit" });
-    expect((exit as { exitCode: number }).exitCode).toBe(143);
-    expect(Date.now() - t0).toBeLessThan(10_000);
-    expect(log.some((e) => classify(e.cmd) === "kill")).toBe(true);
-  }, 30_000);
-
-  it("enforces timeoutMs itself: kills the command and rejects with Timeout", async () => {
-    const t0 = Date.now();
-    const err = await createExecHandle(
-      realTail("sleep 30", { timeoutMs: 300 }).source
-    ).catch((error: unknown) => error);
-    expect(err).toBeInstanceOf(SandboxError);
-    expect((err as SandboxError).code).toBe("Timeout");
-    expect((err as SandboxError).timedOut).toBe(true);
-    expect(Date.now() - t0).toBeLessThan(10_000);
-  }, 30_000);
-
-  it("removes its run directory when the command finishes", async () => {
-    const { source } = realTail("echo done");
-    await createExecHandle(source);
-    const id = await source.pid;
-    // Cleanup runs after the exit event is delivered.
-    for (let i = 0; i < 50 && existsSync(join(scratch, id)); i++) {
-      await sleep(20);
-    }
-    expect(existsSync(join(scratch, id))).toBe(false);
-  }, 20_000);
-
-  it("resolves pid to the run id, which kill() by id accepts", async () => {
-    const { streamer } = realStreamer();
-    const source = streamer.exec("sleep 30", {}, ctx);
-    const id = await source.pid;
-    expect(streamer.owns(id)).toBe(true);
-    await streamer.kill(id, "KILL", ctx);
-    const events = await drain(source);
-    // A kill through the streamer (another handle) is still reported as one.
-    expect(events.at(-1)).toMatchObject({ signal: "SIGKILL", type: "exit" });
-  }, 30_000);
-
-  it("kill() sent while the wrapper is still booting is not lost", async () => {
-    // `pid` resolves as soon as the launch exec returns, i.e. when the detached
-    // wrapper has been started but may not have recorded its pid yet. Delay the
-    // wrapper by 400 ms so every kill below lands inside that window.
-    const log: LogEntry[] = [];
-    const slowBoot = realSh(log);
-    const transport: TailTransport = (cmd, opts, c) =>
-      slowBoot(
-        classify(cmd) === "launch"
-          ? cmd.replaceAll(
-              "trap : TERM INT HUP",
-              "sleep 0.4; trap : TERM INT HUP"
-            )
-          : cmd,
-        opts,
-        c
+// Inherently POSIX: these run the streamer's sh scripts through a local
+// /bin/sh with a POSIX scratch dir (the real target is a remote Linux VM).
+describe.skipIf(process.platform === "win32")(
+  "tail streaming over a real /bin/sh",
+  () => {
+    it("streams output incrementally rather than all at once", async () => {
+      const { source } = realTail("echo one; sleep 0.6; echo two");
+      const stamps: { at: number; ev: OutputEvent }[] = [];
+      const t0 = Date.now();
+      for await (const ev of source) {
+        stamps.push({ at: Date.now() - t0, ev });
+      }
+      const one = stamps.find(
+        (s) => s.ev.type === "stdout" && s.ev.data.includes("one")
       );
-    const streamer = createTailStreamer({
-      provider: "test",
-      streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
-      transport,
-    });
+      const two = stamps.find(
+        (s) => s.ev.type === "stdout" && s.ev.data.includes("two")
+      );
+      const exit = stamps.find((s) => s.ev.type === "exit");
+      expect(one && two && exit).toBeTruthy();
+      expect(one!.at).toBeLessThan(two!.at);
+      expect(exit!.at - one!.at).toBeGreaterThan(300);
+    }, 20_000);
 
-    // By id, through the streamer.
-    const byId = streamer.exec("sleep 20", {}, ctx);
-    const id = await byId.pid;
-    await streamer.kill(id, "KILL", ctx);
-    const t0 = Date.now();
-    const events = await drain(byId);
-    expect(events.at(-1)).toMatchObject({ signal: "SIGKILL", type: "exit" });
-    expect(Date.now() - t0).toBeLessThan(10_000);
+    it("keeps stdout and stderr apart and reports the exit code", async () => {
+      const result = await createExecHandle(
+        realTail("echo out; echo err >&2; exit 7").source
+      );
+      expect(result.stdout.trim()).toBe("out");
+      expect(result.stderr.trim()).toBe("err");
+      expect(result.exitCode).toBe(7);
+    }, 20_000);
 
-    // On the handle itself.
-    const direct = streamer.exec("sleep 20", {}, ctx);
-    await direct.pid;
-    await direct.kill("KILL");
-    const t1 = Date.now();
-    const directEvents = await drain(direct);
-    expect(directEvents.at(-1)).toMatchObject({
-      signal: "SIGKILL",
-      type: "exit",
-    });
-    expect(Date.now() - t1).toBeLessThan(10_000);
-  }, 30_000);
+    it("reports zero and non-zero exits as data, never throwing", async () => {
+      expect((await createExecHandle(realTail("true").source)).exitCode).toBe(
+        0
+      );
+      expect((await createExecHandle(realTail("false").source)).exitCode).toBe(
+        1
+      );
+    }, 20_000);
 
-  it("spawns a background process that is polled only once consumed", async () => {
-    const { log, streamer } = realStreamer();
-    const proc = await streamer.spawn("echo bg; echo warn >&2", {}, ctx);
-    expect(streamer.owns(proc.id)).toBe(true);
-    await sleep(150);
-    expect(log.some((e) => classify(e.cmd) === "poll")).toBe(false);
-    const result = await createExecHandle(proc);
-    expect(result.stdout.trim()).toBe("bg");
-    expect(result.stderr.trim()).toBe("warn");
-    expect(result.exitCode).toBe(0);
-  }, 20_000);
+    it("reports shell syntax errors as command results", async () => {
+      const result = await createExecHandle(
+        realTail("echo 'unterminated").source
+      );
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).not.toBe("");
+    }, 20_000);
 
-  it("kills a spawned process by id", async () => {
-    const { streamer } = realStreamer();
-    const proc = await streamer.spawn("sleep 30", {}, ctx);
-    await streamer.kill(proc.id, "SIGTERM", ctx);
-    const result = await createExecHandle(proc);
-    expect(result.exitCode).not.toBe(0);
-  }, 20_000);
+    it("survives quoting torture in the user command", async () => {
+      const cmd = `echo "it's \\$HOME \\\`x\\\` fine" # trailing\necho second`;
+      const result = await createExecHandle(realTail(cmd).source);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("it's $HOME `x` fine");
+      expect(result.stdout).toContain("second");
+    }, 20_000);
 
-  it("uses the plain transport for stream: false and attached stdin", async () => {
-    const { log, streamer } = realStreamer();
-    const a = await createExecHandle(
-      streamer.exec("echo plain", { stream: false }, ctx)
-    );
-    expect(a.stdout.trim()).toBe("plain");
-    const b = await createExecHandle(
-      streamer.exec("echo y", { stdin: "x" }, ctx)
-    );
-    expect(b.exitCode).toBe(0);
-    expect(log.map((e) => classify(e.cmd))).toEqual(["user", "user"]);
-  }, 20_000);
-});
+    it("bakes cwd/env into the command and sends neither to the transport", async () => {
+      const { log, source } = realTail("pwd; echo $SBOX_X", {
+        cwd: scratch,
+        env: { SBOX_X: "hello" },
+      });
+      const result = await createExecHandle(source);
+      expect(result.stdout).toContain(scratch.split("/").at(-1));
+      expect(result.stdout).toContain("hello");
+      expect(log.length).toBeGreaterThan(1);
+      for (const entry of log) {
+        expect(entry.opts.cwd).toBeUndefined();
+        expect(entry.opts.env).toBeUndefined();
+      }
+    }, 20_000);
+
+    it("drains output larger than maxChunkBytes across polls", async () => {
+      const n = 50_000;
+      const { streamer } = realStreamer({
+        streaming: {
+          maxChunkBytes: 4096,
+          maxPollMs: 60,
+          minPollMs: 20,
+          tmpDir: scratch,
+        },
+      });
+      const result = await createExecHandle(
+        streamer.exec(`yes a | head -c ${n}`, {}, ctx)
+      );
+      expect(result.stdout.length).toBe(n);
+      expect(result.exitCode).toBe(0);
+    }, 30_000);
+
+    it("decodes multibyte UTF-8 split across poll boundaries", async () => {
+      // maxChunkBytes: 3 guarantees a 3-byte "€" straddles a poll boundary.
+      const { streamer } = realStreamer({
+        streaming: { maxChunkBytes: 2, minPollMs: 5, tmpDir: scratch },
+      });
+      const result = await createExecHandle(
+        streamer.exec("printf '€€€€'", {}, ctx)
+      );
+      expect(result.stdout).toBe("€€€€");
+    }, 30_000);
+
+    it("passes NUL bytes through", async () => {
+      const result = await createExecHandle(
+        realTail(`printf 'a\\000b'`).source
+      );
+      expect(result.stdout).toBe(`a${String.fromCodePoint(0)}b`);
+    }, 20_000);
+
+    it("kill() terminates the command and reports the signal", async () => {
+      const { log, source } = realTail("sleep 30");
+      setTimeout(() => void source.kill("SIGTERM"), 600);
+      const t0 = Date.now();
+      const events = await drain(source);
+      const exit = events.find((e) => e.type === "exit");
+      expect(exit).toMatchObject({ signal: "SIGTERM", type: "exit" });
+      expect((exit as { exitCode: number }).exitCode).toBe(143);
+      expect(Date.now() - t0).toBeLessThan(10_000);
+      expect(log.some((e) => classify(e.cmd) === "kill")).toBe(true);
+    }, 30_000);
+
+    it("enforces timeoutMs itself: kills the command and rejects with Timeout", async () => {
+      const t0 = Date.now();
+      const err = await createExecHandle(
+        realTail("sleep 30", { timeoutMs: 300 }).source
+      ).catch((error: unknown) => error);
+      expect(err).toBeInstanceOf(SandboxError);
+      expect((err as SandboxError).code).toBe("Timeout");
+      expect((err as SandboxError).timedOut).toBe(true);
+      expect(Date.now() - t0).toBeLessThan(10_000);
+    }, 30_000);
+
+    it("removes its run directory when the command finishes", async () => {
+      const { source } = realTail("echo done");
+      await createExecHandle(source);
+      const id = await source.pid;
+      // Cleanup runs after the exit event is delivered.
+      for (let i = 0; i < 50 && existsSync(join(scratch, id)); i++) {
+        await sleep(20);
+      }
+      expect(existsSync(join(scratch, id))).toBe(false);
+    }, 20_000);
+
+    it("resolves pid to the run id, which kill() by id accepts", async () => {
+      const { streamer } = realStreamer();
+      const source = streamer.exec("sleep 30", {}, ctx);
+      const id = await source.pid;
+      expect(streamer.owns(id)).toBe(true);
+      await streamer.kill(id, "KILL", ctx);
+      const events = await drain(source);
+      // A kill through the streamer (another handle) is still reported as one.
+      expect(events.at(-1)).toMatchObject({ signal: "SIGKILL", type: "exit" });
+    }, 30_000);
+
+    it("kill() sent while the wrapper is still booting is not lost", async () => {
+      // `pid` resolves as soon as the launch exec returns, i.e. when the detached
+      // wrapper has been started but may not have recorded its pid yet. Delay the
+      // wrapper by 400 ms so every kill below lands inside that window.
+      const log: LogEntry[] = [];
+      const slowBoot = realSh(log);
+      const transport: TailTransport = (cmd, opts, c) =>
+        slowBoot(
+          classify(cmd) === "launch"
+            ? cmd.replaceAll(
+                "trap : TERM INT HUP",
+                "sleep 0.4; trap : TERM INT HUP"
+              )
+            : cmd,
+          opts,
+          c
+        );
+      const streamer = createTailStreamer({
+        provider: "test",
+        streaming: { maxPollMs: 60, minPollMs: 20, tmpDir: scratch },
+        transport,
+      });
+
+      // By id, through the streamer.
+      const byId = streamer.exec("sleep 20", {}, ctx);
+      const id = await byId.pid;
+      await streamer.kill(id, "KILL", ctx);
+      const t0 = Date.now();
+      const events = await drain(byId);
+      expect(events.at(-1)).toMatchObject({ signal: "SIGKILL", type: "exit" });
+      expect(Date.now() - t0).toBeLessThan(10_000);
+
+      // On the handle itself.
+      const direct = streamer.exec("sleep 20", {}, ctx);
+      await direct.pid;
+      await direct.kill("KILL");
+      const t1 = Date.now();
+      const directEvents = await drain(direct);
+      expect(directEvents.at(-1)).toMatchObject({
+        signal: "SIGKILL",
+        type: "exit",
+      });
+      expect(Date.now() - t1).toBeLessThan(10_000);
+    }, 30_000);
+
+    it("spawns a background process that is polled only once consumed", async () => {
+      const { log, streamer } = realStreamer();
+      const proc = await streamer.spawn("echo bg; echo warn >&2", {}, ctx);
+      expect(streamer.owns(proc.id)).toBe(true);
+      await sleep(150);
+      expect(log.some((e) => classify(e.cmd) === "poll")).toBe(false);
+      const result = await createExecHandle(proc);
+      expect(result.stdout.trim()).toBe("bg");
+      expect(result.stderr.trim()).toBe("warn");
+      expect(result.exitCode).toBe(0);
+    }, 20_000);
+
+    it("kills a spawned process by id", async () => {
+      const { streamer } = realStreamer();
+      const proc = await streamer.spawn("sleep 30", {}, ctx);
+      await streamer.kill(proc.id, "SIGTERM", ctx);
+      const result = await createExecHandle(proc);
+      expect(result.exitCode).not.toBe(0);
+    }, 20_000);
+
+    it("uses the plain transport for stream: false and attached stdin", async () => {
+      const { log, streamer } = realStreamer();
+      const a = await createExecHandle(
+        streamer.exec("echo plain", { stream: false }, ctx)
+      );
+      expect(a.stdout.trim()).toBe("plain");
+      const b = await createExecHandle(
+        streamer.exec("echo y", { stdin: "x" }, ctx)
+      );
+      expect(b.exitCode).toBe(0);
+      expect(log.map((e) => classify(e.cmd))).toEqual(["user", "user"]);
+    }, 20_000);
+  }
+);
 
 // ---------------------------------------------------------------------------
 // Fixture 2: a scripted transport

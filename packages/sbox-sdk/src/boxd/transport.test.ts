@@ -302,7 +302,16 @@ describe.runIf(sdkSupported)("boxd real SDK transport", () => {
       );
       const cli = vite.resolve("esbuild/bin/esbuild");
       const bundle = join(dir, "adapter.mjs");
-      await promisify(execFile)(process.env.ESBUILD_BINARY_PATH ?? cli, [
+      // On Windows `bin/esbuild` is a Node shim (no .exe), which execFile cannot
+      // spawn directly; run it through node. Elsewhere it may be the native
+      // binary (esbuild swaps it in on install), so keep spawning it directly.
+      const esbuildBin = process.env.ESBUILD_BINARY_PATH;
+      const [exe, exeArgs] =
+        esbuildBin || process.platform !== "win32"
+          ? [esbuildBin ?? cli, []]
+          : [process.execPath, [cli]];
+      await promisify(execFile)(exe, [
+        ...exeArgs,
         fileURLToPath(new URL("index.ts", import.meta.url)),
         "--bundle",
         "--format=esm",

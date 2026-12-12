@@ -6,6 +6,7 @@
  * The shared conformance suite then runs end-to-end through the adapter.
  */
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 import type {
   CreateSandboxFromImageParams,
@@ -850,7 +851,7 @@ class FakeImage {
   static fromDockerfile(path: string): FakeImage {
     const img = new FakeImage();
     img.lines = readFileSync(path, "utf-8").split("\n").filter(Boolean);
-    img.contextDir = path.slice(0, path.lastIndexOf("/"));
+    img.contextDir = dirname(path);
     return img;
   }
   static base(image: string): FakeImage {

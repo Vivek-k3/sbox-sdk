@@ -965,31 +965,45 @@ describe("Buddy boundary mapping", () => {
   });
 });
 
-it("runs the exact framing program on local Node: split streams, Unicode, stdin, cwd/env and real exits", async () => {
-  const request = await commandRequest(
-    "printf '%s' \"$X\"; cat; printf '你好' >&2; exit 7",
-    { env: { X: "a'b $HOME" }, cwd: "/tmp", stdin: new Uint8Array([0, 1, 255]) }
-  );
-  const input = commandInput(request);
-  const result = await runLocal(input);
-  expect(result.exitCode).toBe(7);
-  expect(Buffer.concat(result.stdout).subarray(0, 9).toString()).toBe(
-    "a'b $HOME"
-  );
-  expect(Buffer.concat(result.stdout).subarray(9)).toEqual(
-    Buffer.from([0, 1, 255])
-  );
-  expect(Buffer.concat(result.stderr).toString()).toBe("你好");
-});
-it("enforces timeouts inside the VM program and kills child process groups", async () => {
-  const result = await runLocal({
-    command: "sleep 30",
-    stdin: "",
-    timeoutMs: 40,
-  });
-  expect(result.frames.some((frame) => frame.type === "timeout")).toBe(true);
-  expect(result.exitCode).toBe(137);
-}, 3000);
+// Inherently POSIX: the framing program runs the user command with
+// /bin/bash and cwd /tmp, as it does inside the (Linux) VM.
+it.skipIf(process.platform === "win32")(
+  "runs the exact framing program on local Node: split streams, Unicode, stdin, cwd/env and real exits",
+  async () => {
+    const request = await commandRequest(
+      "printf '%s' \"$X\"; cat; printf '你好' >&2; exit 7",
+      {
+        env: { X: "a'b $HOME" },
+        cwd: "/tmp",
+        stdin: new Uint8Array([0, 1, 255]),
+      }
+    );
+    const input = commandInput(request);
+    const result = await runLocal(input);
+    expect(result.exitCode).toBe(7);
+    expect(Buffer.concat(result.stdout).subarray(0, 9).toString()).toBe(
+      "a'b $HOME"
+    );
+    expect(Buffer.concat(result.stdout).subarray(9)).toEqual(
+      Buffer.from([0, 1, 255])
+    );
+    expect(Buffer.concat(result.stderr).toString()).toBe("你好");
+  }
+);
+// Inherently POSIX: process-group kill and `sleep` inside the Linux VM program.
+it.skipIf(process.platform === "win32")(
+  "enforces timeouts inside the VM program and kills child process groups",
+  async () => {
+    const result = await runLocal({
+      command: "sleep 30",
+      stdin: "",
+      timeoutMs: 40,
+    });
+    expect(result.frames.some((frame) => frame.type === "timeout")).toBe(true);
+    expect(result.exitCode).toBe(137);
+  },
+  3000
+);
 async function runLocal(input: CommandInput) {
   const child = spawn(process.execPath, [
     "-e",
