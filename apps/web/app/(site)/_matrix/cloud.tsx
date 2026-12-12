@@ -30,6 +30,9 @@ export const CloudHero = () => (
           </Btn>
           <Btn href="#how">How it works</Btn>
         </div>
+        <p className="mt-4 text-[13px] text-[#868691]">
+          Invite-only for now — join the waitlist.
+        </p>
       </div>
       <div className="relative h-[320px] border-t border-[#1c1c20] sm:h-[420px] lg:h-auto lg:min-h-[540px] lg:border-t-0">
         <DotMatrix
@@ -48,7 +51,7 @@ export const CloudHero = () => (
 
 const STEPS: { title: string; body: string; lines: Line[] }[] = [
   {
-    body: "Add the providers you already pay for. Each key is tested before it's saved.",
+    body: "Add the providers you already pay for. Each key is checked right after it's saved, and the dashboard shows the result.",
     lines: [
       ["+ e2b      passing", "ok"],
       ["+ modal    passing", "ok"],
@@ -304,7 +307,7 @@ const HEALTH_TONE: Record<Health, string> = {
 const HEALTH_TEXT: Record<Health, string> = {
   limited: "rate limited: other keys first, 30 s",
   ok: "",
-  outage: "outage detected: every account reroutes",
+  outage: "outage detected: new creates reroute",
 };
 
 // Phones get the short form so the provider name keeps its room.
@@ -336,11 +339,12 @@ export const Outage = () => {
       <div className="grid gap-6 px-6 py-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-end lg:px-12 lg:py-16">
         <Title lines={["One outage,", "everyone reroutes."]} />
         <Body className="lg:justify-self-end">
-          Provider health is shared by every sbox instance. When several
-          accounts see a provider fail, or your key gets rate limited, new
-          sandboxes go to your other providers first within seconds. It applies
-          when a sandbox is created: one that is running stays where it is. Your
-          dashboard shows each provider&apos;s own status page too, linked.
+          Provider health is shared by every sbox instance when Redis (Upstash)
+          is configured. When several accounts see a provider fail, or your key
+          gets rate limited, new sandboxes go to your other providers first
+          within seconds. It applies when a sandbox is created: one that is
+          running stays where it is. Your dashboard shows each provider&apos;s
+          own status page too, linked.
         </Body>
       </div>
       <div className="border-t border-[#1c1c20]" ref={ref} style={DOT_FIELD}>
@@ -505,7 +509,7 @@ const SPEC = [
   ["provider keys", "AES-256-GCM under AWS KMS, write-only"],
   ["routing", "Priority, cheapest, fastest, round robin"],
   ["failover", "Safe, always or never"],
-  ["outage protection", "Health shared by every instance"],
+  ["outage protection", "Shared when Redis (Upstash) is configured"],
   ["provider status", "Shown and linked in the dashboard"],
   ["budgets", "Workspace, project, key or customer"],
   ["alerts", "Email and signed webhook at 80% and 100%"],

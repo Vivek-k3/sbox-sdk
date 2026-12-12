@@ -3,7 +3,7 @@ title: snapshots
 description: Checkpoint and restore sandbox state, fork a sandbox, and manage snapshot refs. Gated on the snapshot capability.
 ---
 
-`sandbox.snapshots` is **capability-gated** on `snapshot` — native on E2B and the in-memory provider; unsupported on Vercel and Cloudflare. Guard before use:
+`sandbox.snapshots` is **capability-gated** on `snapshot` — <CapabilitySupport capability="snapshot" providers={["e2b", "vercel", "cloudflare", "memory"]} />. Guard before use:
 
 ```ts
 if (sandbox.snapshots) {
