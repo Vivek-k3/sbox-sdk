@@ -18,8 +18,9 @@
  * one MCP session can hold several sandboxes. Sandboxes the session creates are
  * destroyed when the server closes, unless `keepAlive` is set.
  *
- * Peer dependencies: `@modelcontextprotocol/sdk` and `zod` (both optional for
- * plain SDK users).
+ * `@modelcontextprotocol/sdk` and `zod` are regular dependencies of
+ * `sbox-sdk`, so `npx -p sbox-sdk sbox mcp` works with nothing else
+ * installed.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -32,7 +33,7 @@ import {
   TOOL_META,
   createSandboxTools,
 } from "../agent-tools/registry.js";
-import type { ToolAnnotations, ToolName } from "../agent-tools/types.js";
+import type { Risk, ToolAnnotations, ToolName } from "../agent-tools/types.js";
 import { SIZE_PRESETS } from "../internal/capabilities.js";
 import type { SizePreset } from "../internal/capabilities.js";
 import { createSandboxClient } from "../internal/client.js";
@@ -42,6 +43,7 @@ import type {
   SandboxClient,
   SandboxProvider,
   SandboxSpec,
+  TelemetryOptions,
 } from "../internal/types.js";
 
 // ---------------------------------------------------------------------------
@@ -84,6 +86,18 @@ export interface McpAllow {
    * reaches sandboxes it made in this session.
    */
   existingSandboxes?: boolean;
+  /**
+   * Let `destructive` tools (`sbox_destroy`, `sbox_process_kill`) act on
+   * sandboxes this session did not create. Off by default: destructive calls
+   * are allowed only against sandboxes created in this session — destroying
+   * anything else is denied with a tool error.
+   */
+  destructive?: boolean;
+  /**
+   * Let `privileged` tools (`sbox_expose_port`, which publishes a URL anyone
+   * can open) run at all. Off by default: they are denied with a tool error.
+   */
+  privileged?: boolean;
 }
 
 /** Size, time and count limits. Defaults in brackets. */
@@ -119,6 +133,14 @@ interface BaseOptions {
    * shorter than 8 characters are ignored.
    */
   redact?: readonly string[];
+  /**
+   * Anonymous usage telemetry for the client this server builds (provider
+   * option only). `false` disables it; the `DO_NOT_TRACK`, `SBOX_TELEMETRY`,
+   * `SBOX_TELEMETRY_DISABLED` and `SBOX_DISABLE_TELEMETRY` env opt-outs are
+   * honoured either way. Ignored when `client` is passed — use that client's
+   * own setting.
+   */
+  telemetry?: boolean | TelemetryOptions;
   /** Server name reported to MCP clients. Default `"sbox"`. */
   name?: string;
 }
@@ -157,6 +179,30 @@ export interface SboxMcpServer {
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Risk class per MCP tool — the same vocabulary the agent-tools registry
+ * (`sbox-sdk/agent-tools`) uses, plus `"privileged"`, which only exists in
+ * PR #95's wider `Risk` union (egress loosening, `expose_port`, long TTLs).
+ * Once #95 merges, the registry-backed rows here can be derived from each
+ * tool's `spec.risk`/`riskFor` and this map shrinks to the MCP-only tools
+ * (`sbox_create`, `sbox_list`, `sbox_destroy`, `sbox_process_*`).
+ */
+type McpToolRisk = Risk | "privileged";
+
+const MCP_TOOL_RISK: Record<McpToolName, McpToolRisk> = {
+  sbox_create: "mutating",
+  sbox_destroy: "destructive",
+  sbox_exec: "mutating",
+  sbox_expose_port: "privileged",
+  sbox_fs_list: "safe",
+  sbox_fs_read: "safe",
+  sbox_fs_write: "mutating",
+  sbox_list: "safe",
+  sbox_process_kill: "destructive",
+  sbox_process_output: "safe",
+  sbox_process_start: "mutating",
+};
 
 const DEFAULTS: Required<McpLimits> = {
   commandTimeoutMs: 120_000,
@@ -296,7 +342,11 @@ const sandboxIdField = z
 export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
   const ownsClient = opts.client === undefined;
   const client: SandboxClient =
-    opts.client ?? createSandboxClient({ provider: opts.provider });
+    opts.client ??
+    createSandboxClient({
+      provider: opts.provider,
+      telemetry: opts.telemetry,
+    });
   const limits = { ...DEFAULTS, ...opts.limits };
   const allow = opts.allow ?? {};
   const keepAlive = opts.keepAlive === true;
@@ -317,7 +367,13 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
         keepAlive
           ? "Sandboxes you create keep running after this session ends"
           : "Sandboxes you create are destroyed when this session ends"
-      }; call sbox_destroy when you are done with one.`,
+      }; call sbox_destroy when you are done with one.${
+        allow.privileged ? "" : " Server policy: sbox_expose_port is disabled."
+      }${
+        allow.destructive
+          ? ""
+          : " Destructive tools only act on sandboxes this session created."
+      }`,
     }
   );
 
@@ -367,6 +423,10 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
           text: "sbox: the server is shutting down",
         });
       }
+      const denied = policyDeny(name, args);
+      if (denied) {
+        return reply({ isError: true, text: denied });
+      }
       try {
         return reply(await run(args as z.infer<z.ZodObject<S>>, extra.signal));
       } catch (error) {
@@ -405,6 +465,35 @@ export function createMcpServer(opts: CreateMcpServerOptions): SboxMcpServer {
     const entry: Held = { owned: false, processes: new Map(), sandbox };
     held.set(id, entry);
     return entry;
+  };
+
+  /**
+   * Server-side policy gate. MCP tool annotations are only hints — clients
+   * are not required to gate on them — so the risky classes are enforced
+   * here: `privileged` tools are off unless `allow.privileged`, and
+   * `destructive` tools only reach sandboxes this session created unless
+   * `allow.destructive`. `mutating` and `safe` calls always pass.
+   *
+   * Minimal local version of the agent-tools `enforcePolicy` (`SandboxPolicy`
+   * needs a `ToolSpec`, which the MCP-only tools don't have). After PR #95
+   * merges — its `Risk` gains `"privileged"` and `enforcePolicy` fails closed
+   * — this can delegate to `decide`/`enforcePolicy` for the registry-backed
+   * tools and keep only the ownership check.
+   */
+  const policyDeny = (name: McpToolName, args: unknown): string | null => {
+    const risk = MCP_TOOL_RISK[name];
+    if (risk === "privileged" && !allow.privileged) {
+      return `Denied by server policy: ${name} publishes a URL anyone can open, and privileged tools are off. To enable it, restart the server with --allow-privileged or SBOX_MCP_ALLOW_PRIVILEGED=1.`;
+    }
+    if (risk === "destructive" && !allow.destructive) {
+      const sandboxId = (args as { sandboxId?: unknown }).sandboxId;
+      const owned =
+        typeof sandboxId === "string" && held.get(sandboxId)?.owned === true;
+      if (!owned) {
+        return `Denied by server policy: ${name} is destructive and may only act on sandboxes created by this MCP session. To let it act on any sandbox the server can reach, restart with --allow-destructive or SBOX_MCP_ALLOW_DESTRUCTIVE=1.`;
+      }
+    }
+    return null;
   };
 
   /** Run one registry tool against a sandbox — the same code every framework adapter runs. */

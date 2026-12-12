@@ -4,14 +4,21 @@
  */
 
 export interface McpArgs {
+  allowDestructive: boolean;
   allowExisting: boolean;
+  allowPrivileged: boolean;
   keepAlive: boolean;
   /** First non-flag argument, wherever it appeared on the command line. */
   provider?: string;
   tools?: string;
 }
 
-const BOOL_FLAGS = new Set(["--allow-existing", "--keep-alive"]);
+const BOOL_FLAGS = new Set([
+  "--allow-destructive",
+  "--allow-existing",
+  "--allow-privileged",
+  "--keep-alive",
+]);
 const VALUE_FLAGS = new Set(["--tools"]);
 
 /**
@@ -21,7 +28,12 @@ const VALUE_FLAGS = new Set(["--tools"]);
  * pick `e2b`).
  */
 export function parseMcpArgs(rest: readonly string[]): McpArgs {
-  const out: McpArgs = { allowExisting: false, keepAlive: false };
+  const out: McpArgs = {
+    allowDestructive: false,
+    allowExisting: false,
+    allowPrivileged: false,
+    keepAlive: false,
+  };
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i] as string;
     const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
@@ -32,6 +44,10 @@ export function parseMcpArgs(rest: readonly string[]): McpArgs {
       }
       if (flag === "--allow-existing") {
         out.allowExisting = true;
+      } else if (flag === "--allow-privileged") {
+        out.allowPrivileged = true;
+      } else if (flag === "--allow-destructive") {
+        out.allowDestructive = true;
       } else {
         out.keepAlive = true;
       }

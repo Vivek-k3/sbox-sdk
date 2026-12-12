@@ -188,7 +188,9 @@ describe("tool schemas", () => {
 
 describe("session", () => {
   it("create -> exec -> files -> process -> port -> destroy", async () => {
-    const { client, mcp } = await connect();
+    const { client, mcp } = await connect({
+      allow: { privileged: true },
+    });
     const id = await create(client);
     expect(mcp.sandboxIds()).toEqual([id]);
 
@@ -316,7 +318,10 @@ describe("session", () => {
         }),
       }) as typeof handle;
     };
-    const { client: privateClient } = await connect({ provider });
+    const { client: privateClient } = await connect({
+      allow: { privileged: true },
+      provider,
+    });
     const pid = await create(privateClient);
     const res = await call(privateClient, "sbox_expose_port", {
       port: 8080,
@@ -337,6 +342,81 @@ describe("session", () => {
     });
     expect(res.text).not.toContain(secret);
     expect(res.text).toContain("[redacted]");
+  });
+});
+
+describe("policy", () => {
+  it("denies sbox_expose_port by default and says how to opt in", async () => {
+    const { client } = await connect();
+    const id = await create(client);
+    const res = await call(client, "sbox_expose_port", {
+      port: 3000,
+      sandboxId: id,
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("Denied by server policy");
+    expect(res.text).toContain("--allow-privileged");
+    expect(res.text).toContain("SBOX_MCP_ALLOW_PRIVILEGED");
+  });
+
+  it("runs sbox_expose_port with allow.privileged", async () => {
+    const { client } = await connect({ allow: { privileged: true } });
+    const id = await create(client);
+    const res = await call(client, "sbox_expose_port", {
+      port: 3000,
+      sandboxId: id,
+    });
+    expect(res.isError).toBe(false);
+    expect(res.text).toMatch(/Port 3000 is public at https:\/\//);
+  });
+
+  it("allows sbox_destroy on sandboxes this session created", async () => {
+    const { client } = await connect();
+    const id = await create(client);
+    const res = await call(client, "sbox_destroy", { sandboxId: id });
+    expect(res.isError).toBe(false);
+    expect(res.text).toContain(`Destroyed sandbox ${id}`);
+  });
+
+  it("denies sbox_destroy on sandboxes it did not create, even with existingSandboxes", async () => {
+    const provider = memory();
+    const other = await createSandboxClient({ provider }).create();
+    const { client } = await connect({
+      allow: { existingSandboxes: true },
+      provider,
+    });
+    // Mutating calls on the foreign sandbox pass...
+    const exec = await call(client, "sbox_exec", {
+      command: "echo hi",
+      sandboxId: other.id,
+    });
+    expect(exec.isError).toBe(false);
+    // ...but destroying it is denied by default.
+    const res = await call(client, "sbox_destroy", {
+      sandboxId: other.id,
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("Denied by server policy");
+    expect(res.text).toContain("--allow-destructive");
+    expect(res.text).toContain("SBOX_MCP_ALLOW_DESTRUCTIVE");
+    // The foreign sandbox is still alive.
+    expect((await other.getInfo()).state).toBe("running");
+    await other.destroy();
+  });
+
+  it("lets allow.destructive destroy sandboxes it did not create", async () => {
+    const provider = memory();
+    const other = await createSandboxClient({ provider }).create();
+    const { client } = await connect({
+      allow: { destructive: true, existingSandboxes: true },
+      provider,
+    });
+    const res = await call(client, "sbox_destroy", {
+      sandboxId: other.id,
+    });
+    expect(res.isError).toBe(false);
+    const observer = createSandboxClient({ provider });
+    await expect(observer.connect(other.id)).rejects.toThrow(/no sandbox/);
   });
 });
 

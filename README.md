@@ -206,18 +206,21 @@ dev server in the background, open a public preview URL. The session's sandboxes
 are destroyed when the client disconnects.
 
 ```bash
+# no account needed — the memory provider is a fake shell + filesystem
+claude mcp add --transport stdio sbox -- \
+  npx -y -p sbox-sdk sbox mcp memory
+
 # your own provider account: name it and pass its credentials
 claude mcp add --transport stdio --env E2B_API_KEY=e2b_... sbox -- \
-  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p @e2b/code-interpreter sbox mcp e2b
+  npx -y -p sbox-sdk -p @e2b/code-interpreter sbox mcp e2b
 
 # or sbox cloud: no provider argument, just SBOX_API_KEY (optional SBOX_CUSTOMER_ID)
-claude mcp add --transport stdio --env SBOX_API_KEY=sk_... sbox -- \
-  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk sbox mcp
+claude mcp add --transport stdio --env SBOX_API_KEY=sbox_... sbox -- \
+  npx -y -p sbox-sdk sbox mcp
 ```
 
 Embed it in your own server with `createMcpServer({ provider })` from
-`sbox-sdk/mcp` (`@modelcontextprotocol/sdk` is an optional peer dependency).
-Cursor and Codex config, the tool list and the safety limits:
+`sbox-sdk/mcp`. Cursor and Codex config, the tool list and the safety limits:
 [www.sbox-sdk.dev/plugins/catalog/mcp](https://www.sbox-sdk.dev/plugins/catalog/mcp).
 
 ## Routing and Sandbox Cloud
@@ -268,7 +271,7 @@ npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native run
 npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
 npx sbox list e2b                            # list live sandboxes
 npx sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
-npx sbox mcp e2b                             # MCP server over stdio (needs @modelcontextprotocol/sdk)
+npx sbox mcp e2b                             # MCP server over stdio
 ```
 
 ## Monorepo layout

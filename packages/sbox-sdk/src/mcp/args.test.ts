@@ -20,6 +20,18 @@ describe("parseMcpArgs", () => {
       allowExisting: true,
       keepAlive: true,
     });
+    expect(
+      parseMcpArgs(["--allow-privileged", "--allow-destructive"])
+    ).toMatchObject({
+      allowDestructive: true,
+      allowPrivileged: true,
+    });
+    expect(parseMcpArgs([])).toMatchObject({
+      allowDestructive: false,
+      allowExisting: false,
+      allowPrivileged: false,
+      keepAlive: false,
+    });
   });
 
   it("errors on a second positional and on unknown flags", () => {

@@ -268,6 +268,10 @@
     "test:live": "vitest run -c vitest.live.config.ts",
     "gen:capabilities": "node scripts/gen-capabilities.mjs"
   },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "zod": "^3.25.0 || ^4.0.0"
+  },
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.69.0",
     "@aws-sdk/client-lambda": "^3.1075.0",
@@ -334,7 +338,6 @@
     "@langchain/core": ">=0.3.0",
     "@luxorai/sandbox": "^1.7.0",
     "@mastra/core": "^1.0.0",
-    "@modelcontextprotocol/sdk": "^1.25.0",
     "@northflank/js-client": ">=0.13.0",
     "@openai/agents": "^0.3.3 || >=0.12.0",
     "@rivet-dev/agentos-core": "^0.4.9",
@@ -351,8 +354,7 @@
     "morphcloud": ">=0.0.20",
     "railway": ">=3.4.0",
     "tensorlake": ">=0.5.0",
-    "together-sandbox": ">=4.0.0",
-    "zod": "^3.25.0 || ^4.0.0"
+    "together-sandbox": ">=4.0.0"
   },
   "peerDependenciesMeta": {
     "@anthropic-ai/sdk": {
@@ -436,9 +438,6 @@
     "together-sandbox": {
       "optional": true
     },
-    "zod": {
-      "optional": true
-    },
     "maritime-sdk": {
       "optional": true
     },
@@ -458,9 +457,6 @@
       "optional": true
     },
     "@boatdev/sdk": {
-      "optional": true
-    },
-    "@modelcontextprotocol/sdk": {
       "optional": true
     }
   },

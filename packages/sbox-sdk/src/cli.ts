@@ -278,6 +278,7 @@ function printHelp(): void {
       "  sbox templates build <provider> <dir> [--name <alias>] [--force]",
       "                                  build <dir>/Dockerfile as a reusable template",
       "  sbox mcp [<provider>] [--keep-alive] [--allow-existing] [--tools a,b]",
+      "           [--allow-privileged] [--allow-destructive]",
       "                                  serve sandbox tools to MCP clients over stdio",
       "                                  (no provider + SBOX_API_KEY set: sbox cloud)",
       "",
@@ -556,7 +557,7 @@ async function cmdMcp(rest: string[]): Promise<number> {
     stdio = await import("@modelcontextprotocol/sdk/server/stdio.js");
   } catch (error) {
     writeErr(
-      `sbox mcp: could not load the MCP SDK (${error instanceof Error ? error.message : String(error)}). Install it: npm install @modelcontextprotocol/sdk`
+      `sbox mcp: could not load the MCP SDK (${error instanceof Error ? error.message : String(error)}). It is a hard dependency of sbox-sdk — reinstall it: npm install sbox-sdk`
     );
     return 1;
   }
@@ -609,8 +610,11 @@ async function cmdMcp(rest: string[]): Promise<number> {
 
   const mcp = mcpModule.createMcpServer({
     allow: {
+      destructive:
+        args.allowDestructive || truthy(env.SBOX_MCP_ALLOW_DESTRUCTIVE),
       existingSandboxes:
         args.allowExisting || truthy(env.SBOX_MCP_ALLOW_EXISTING),
+      privileged: args.allowPrivileged || truthy(env.SBOX_MCP_ALLOW_PRIVILEGED),
     },
     keepAlive: args.keepAlive || truthy(env.SBOX_MCP_KEEP_ALIVE),
     provider,
