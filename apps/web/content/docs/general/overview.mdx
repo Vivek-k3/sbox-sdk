@@ -3,9 +3,11 @@ title: Overview
 description: sbox SDK is a unified TypeScript API for agent sandbox providers — one namespaced surface, capability gating, a single error taxonomy, and a typed escape hatch.
 ---
 
+Want to run something first? Go to [your first sandbox](/general/installation#your-first-sandbox-in-two-minutes): `npm install sbox-sdk` to a running sandbox in about two minutes, with or without a provider account.
+
 ## What is sbox SDK?
 
-A single TypeScript API for running code in ephemeral **sandboxes** that works the same way across [E2B](/adapters/e2b), [Vercel Sandbox](/adapters/vercel), [Cloudflare Sandbox](/adapters/cloudflare), [Daytona](/adapters/daytona), [Modal](/adapters/modal), [Fly Machines](/adapters/fly), [AWS Lambda MicroVMs](/adapters/aws-lambda), [Northflank](/adapters/northflank), [Runloop](/adapters/runloop), [CodeSandbox](/adapters/codesandbox), [Morph](/adapters/morph), [Blaxel](/adapters/blaxel), [Beam](/adapters/beam), and [Railway](/adapters/railway) — plus an in-memory provider for tests and local dev.
+A single TypeScript API for running code in ephemeral **sandboxes** that works the same way across [Docker](/adapters/docker), [Rivet agentOS](/adapters/agentos), [Archil](/adapters/archil), [Microsandbox](/adapters/microsandbox), [Microsandbox Cloud](/adapters/microsandbox-cloud), [E2B](/adapters/e2b), [Daytona](/adapters/daytona), [Vercel Sandbox](/adapters/vercel), [Modal](/adapters/modal), [Tensorlake](/adapters/tensorlake), [Superserve](/adapters/superserve), [Fly Sprites](/adapters/sprites), [Freestyle](/adapters/freestyle), [Together Sandbox](/adapters/together), [boxd](/adapters/boxd), [Upstash Box](/adapters/upstash-box), [Styne](/adapters/styne), [Agent37](/adapters/agent37), [Maritime](/adapters/maritime), [Luxor Agent Cloud](/adapters/luxor), [Buddy Sandboxes](/adapters/buddy), [Baseten](/adapters/baseten), [Boat](/adapters/boat), [Instabox](/adapters/instabox), [Blaxel](/adapters/blaxel), [Beam Cloud](/adapters/beam), [Railway](/adapters/railway), [Northflank](/adapters/northflank), [Fly Machines](/adapters/fly), [AWS Lambda MicroVMs](/adapters/aws-lambda), [Morph](/adapters/morph), [Cloudflare Sandbox](/adapters/cloudflare), [CodeSandbox](/adapters/codesandbox), and [Runloop](/adapters/runloop), plus an [in-memory provider](/adapters/memory) for tests and local dev.
 
 You hold a `Sandbox` and call into a handful of namespaces that cover the surface you actually use:
 
@@ -33,7 +35,8 @@ sbox SDK collapses that into one client and one error type:
 
 ## Next steps
 
-- [Installation](/installation) — install the SDK and your adapter's peer dependency.
-- [Usage](/usage) — construct a client and run the core namespaces.
+- [Your first sandbox](/general/installation#your-first-sandbox-in-two-minutes): `npm install` to a running sandbox, no account needed.
+- [Installation](/general/installation): install the SDK and your adapter's peer dependency.
+- [Usage](/general/usage): construct a client and run the core namespaces.
 - [API reference](/api/client) — the full client, sandbox, and namespace surface.
 - [Adapters](/adapters/memory) — per-provider setup, options, and capability tables.

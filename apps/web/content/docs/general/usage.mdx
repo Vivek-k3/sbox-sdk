@@ -15,7 +15,7 @@ const client = createSandboxClient({
   provider: e2b({ apiKey: process.env.E2B_API_KEY! }),
 });
 
-const sandbox = await client.create({ template: "python-3.12", ttlMs: 60_000 });
+const sandbox = await client.create({ template: "base", ttlMs: 60_000 });
 ```
 
 ```ts
@@ -36,7 +36,7 @@ const res = await sandbox.commands.run("npm test", { cwd: "/app" });
 console.log(res.exitCode, res.durationMs, res.stdout, res.stderr);
 
 // Streamed — the SAME handle, iterated live:
-for await (const ev of sandbox.commands.run(["python", "train.py"])) {
+for await (const ev of sandbox.commands.run(["python3", "-c", "print('hi')"])) {
   if (ev.type === "stdout") process.stdout.write(ev.data);
   if (ev.type === "exit") console.log("done", ev.exitCode);
 }

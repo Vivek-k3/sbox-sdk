@@ -8,7 +8,7 @@
  * import { e2b } from "sbox-sdk/e2b";
  *
  * const client = createSandboxClient({ provider: e2b({ apiKey }) });
- * const sandbox = await client.create({ template: "python-3.12" });
+ * const sandbox = await client.create({ template: "base" });
  * const { stdout } = await sandbox.commands.run("echo hi");
  * ```
  */

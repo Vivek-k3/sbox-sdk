@@ -131,7 +131,7 @@ const CODE: [string, boolean][] = [
   ["const sandbox = await client.create();", false],
   ["", false],
   ['const res = await sandbox.commands.run("npm test");', false],
-  ['await sandbox.files.write("/tmp/out.json", data);', false],
+  ['await sandbox.files.write("/tmp/out.json", "{}");', false],
   ["await sandbox.destroy();", false],
 ];
 

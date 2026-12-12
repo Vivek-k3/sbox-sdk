@@ -9,7 +9,88 @@ description: Install sbox-sdk and the optional peer dependency for the adapter y
 sbox-sdk
 ```
 
-The package ships its own TypeScript types and is published as ESM (`"type": "module"`), targeting modern runtimes — Node 20+, Bun, Deno, and edge/Workers. The core does no `node:` imports, so it runs unchanged across runtimes.
+The package ships its own TypeScript types and is published as ESM, targeting modern runtimes: Node 20.10+, Bun, Deno, and edge/Workers. The core does no `node:` imports, so it runs unchanged across runtimes.
+
+## Your first sandbox in two minutes
+
+Start from an empty folder. Two things trip people up on a fresh project: `npm init` creates a CommonJS package, and sbox-sdk is ESM. In a new project add `"type": "module"` (`npm pkg set type=module`), or save your files as `.mjs`. Node 20.10 or later is required.
+
+```bash
+mkdir my-sandbox && cd my-sandbox
+npm init -y && npm pkg set type=module
+npm install sbox-sdk
+```
+
+### 1. No account: the in-memory provider
+
+Save this as `first.mjs`. It needs no key and no network:
+
+```js
+import { createSandboxClient } from "sbox-sdk";
+
+const client = createSandboxClient(); // in-memory provider by default
+const sandbox = await client.create();
+
+const res = await sandbox.commands.run("echo hello");
+console.log(res.exitCode, res.stdout); // 0 "hello\n"
+
+await sandbox.destroy();
+await client.dispose();
+```
+
+```bash
+node first.mjs
+```
+
+The in-memory provider runs a tiny built-in shell, so it's for tests and local dev. For real compute, use a provider.
+
+### 2. A real provider (E2B)
+
+Install the provider's SDK next to sbox-sdk, and export your key. Get an E2B key from the [E2B dashboard](https://e2b.dev/dashboard?tab=keys).
+
+```bash
+npm install @e2b/code-interpreter
+export E2B_API_KEY=e2b_...
+npx sbox verify e2b   # optional: checks the key without creating a sandbox
+```
+
+Save this as `e2b.mjs`:
+
+```js
+import { createSandboxClient } from "sbox-sdk";
+import { e2b } from "sbox-sdk/e2b";
+
+const client = createSandboxClient({ provider: e2b() }); // reads E2B_API_KEY
+const sandbox = await client.create();
+try {
+  const res = await sandbox.commands.run("echo hello from e2b");
+  console.log(res.exitCode, res.stdout);
+} finally {
+  await sandbox.destroy(); // always clean up, sandboxes bill while they run
+  await client.dispose();
+}
+```
+
+```bash
+node e2b.mjs
+```
+
+Swap `e2b` for any other [adapter](/adapters/memory) and nothing else changes. Each adapter page lists the environment variables it reads.
+
+### TypeScript
+
+```bash
+npm install -D tsx typescript @types/node
+npx tsx e2b.ts   # same code as e2b.mjs, saved as e2b.ts
+```
+
+`tsx` needs `"type": "module"` in `package.json` (set above) to allow top-level `await` in a `.ts` file. Without it you'll get a `TransformError` about top-level await not being available. A `.mts` file works either way.
+
+### Something wrong?
+
+`require("sbox-sdk")` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED` because the package is ESM-only. Use `import`, or `await import("sbox-sdk")` from CommonJS code.
+
+`npx sbox doctor e2b` checks your Node version and that the provider SDK is installed, offline. `npx sbox verify e2b` checks the credentials. The first run prints a one-line anonymous usage notice to stderr; set `DO_NOT_TRACK=1` to opt out, or `SBOX_TELEMETRY_QUIET=1` to keep telemetry but hide the notice (see [telemetry](/general/telemetry)).
 
 ## Adapter peer dependencies
 
