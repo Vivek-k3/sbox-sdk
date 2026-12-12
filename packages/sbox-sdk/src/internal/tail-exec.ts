@@ -119,6 +119,26 @@ const SIGNAL_NUMBERS: Record<string, number> = {
   USR2: 12,
 };
 
+/**
+ * Signals the detached tree can never deliver: the wrapper is launched as an
+ * async (`&`) command, which marks SIGINT and SIGQUIT ignored for every
+ * descendant, and `nohup` does the same for SIGHUP — a disposition ignored
+ * on entry can never be reset, in any shell. A kill() asking for one is
+ * still recorded in `sig` under its real name, but the signal actually sent
+ * is SIGKILL: the run really ends, and the reported outcome (exit status
+ * 128+n, `signal: SIG…`) is synthesized from the marker by the wrapper's
+ * checkpoints or the gone path.
+ */
+const IGNORED_IN_TREE = new Set(["HUP", "INT", "QUIT"]);
+
+/**
+ * Signals that stop (suspend) the target instead of ending it. A kill()
+ * asking for one is rejected: the wrapper's post-spawn checkpoint self-signals
+ * its own pid, where a stop signal would suspend the checkpoint itself and
+ * hang the run forever — and nothing would send the SIGCONT that wakes it.
+ */
+const STOP_SIGNALS = new Set(["STOP", "TSTP", "TTIN", "TTOU"]);
+
 /** `SIGTERM`/`term`/undefined -> `TERM`. Rejects anything that is not a name. */
 export function normalizeSignal(signal: string | undefined): string {
   if (!signal) {
@@ -133,6 +153,17 @@ export function normalizeSignal(signal: string | undefined): string {
     );
   }
   return bare;
+}
+
+/** Reject signals that would suspend the run rather than terminate it. */
+export function assertTerminatingSignal(signal: string): void {
+  if (STOP_SIGNALS.has(signal)) {
+    throw new SandboxError(
+      "Validation",
+      `SIG${signal} is a stop signal and cannot be sent through kill(); ` +
+        "the command would suspend forever"
+    );
+  }
 }
 
 function signalNumber(signal: string): number {
@@ -253,19 +284,34 @@ export function buildTailProbeCheck(pid: string): string {
  *
  * Kill safety: a kill script records the requested signal in `sig` BEFORE it
  * signals the group, and a signal sent to the group only reaches processes
- * already in it. The wrapper therefore checks `sig` twice — before spawning
- * the command (kill while booting: never run the command at all) and right
- * after spawning it (kill that signalled before the child joined the group).
- * Since the marker write precedes the signal and the post-fork check follows
- * the fork, a request is either seen in `sig` or signalled to a group that
- * already contains the child — a kill can never be dropped.
+ * already in it. The `sig` marker is therefore checked twice — once by the
+ * wrapper before spawning the command (kill while booting: never run the
+ * command at all) and once inside the spawned child right before it execs
+ * (kill that signalled while the group held only the wrapper). Since the
+ * marker write precedes the signal and the checkpoint follows the spawn, a
+ * request is either seen in `sig` or signalled to a group that already
+ * contains the child — a kill can never be dropped.
  *
- * `wait` returns early whenever a trapped signal arrives, so it runs in a
- * loop until the child is truly reaped (127 = no such child; `kill -0` fails
- * once it is reaped).
+ * The command must run as a FOREGROUND child, not `&`: a non-interactive
+ * shell starts async jobs with SIGINT/SIGQUIT forced to SIG_IGN, and the
+ * child would exit 0 instead of dying. Foreground keeps real dispositions
+ * for every signal the tree can deliver, so `$?` reports the true 128+n.
+ * On a checkpoint hit the child first self-signals the recorded name — a
+ * deliverable signal then kills it and `$?` is the real status — and for
+ * one the tree cannot deliver (INT/QUIT/HUP are ignored throughout: `&`
+ * and `nohup` mark them SIG_IGN at the root) it kills the wrapper instead;
+ * the marker then lets the gone path report the run as 128+n with the
+ * requested signal. The child exits either way: a marker hit never runs
+ * the command.
  */
 export function buildTailInner(dir: string, userCmd: string): string {
   const qd = shellQuote(dir);
+  const checkpoint = [
+    `d=${qd}`,
+    's=$(cat "$d/sig" 2>/dev/null)',
+    '[ -n "$s" ] && { kill -s "$s" $$ 2>/dev/null; kill -KILL "$PPID" 2>/dev/null; exit; }',
+    `exec sh -c ${shellQuote(userCmd)}`,
+  ].join("; ");
   return [
     `d=${qd}`,
     "trap : TERM INT HUP",
@@ -275,15 +321,8 @@ export function buildTailInner(dir: string, userCmd: string): string {
     '  case "$s" in HUP) n=1;; INT) n=2;; QUIT) n=3;; KILL) n=9;; USR1) n=10;; USR2) n=12;; *) n=15;; esac',
     '  printf %s $((128 + n)) > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"; exit 0',
     "fi",
-    `sh -c ${shellQuote(userCmd)} </dev/null >>"$d/out" 2>>"$d/err" &`,
-    "c=$!",
-    's=$(cat "$d/sig" 2>/dev/null)',
-    'if [ -n "$s" ]; then',
-    '  k(){ for g in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$g"; done; kill -s "$s" "$1" 2>/dev/null; }',
-    '  kill -s "$s" -- "-$$" 2>/dev/null || k "$c"',
-    "fi",
-    'while :; do wait "$c" 2>/dev/null; r=$?; [ "$r" -eq 127 ] && break; kill -0 "$c" 2>/dev/null || break; done',
-    'printf %s "$r" > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"',
+    `sh -c ${shellQuote(checkpoint)} </dev/null >>"$d/out" 2>>"$d/err"`,
+    'printf %s $? > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"',
   ].join("\n");
 }
 
@@ -347,24 +386,31 @@ export function buildTailPoll(
  * without a group, walk the process tree children-first. The requested
  * signal is recorded in `sig` FIRST, before anyone is signalled: a wrapper
  * still in its boot window (pid `0`, or a group signal that could only have
- * reached the wrapper itself) then honors the request at its own checkpoint
+ * reached the wrapper itself) then honors the request at its own checkpoints
  * in `buildTailInner`. Ordering guarantees delivery — the marker write
- * happens before the signal, and the wrapper's checkpoint happens after the
- * child exists. When `rc` already exists the run is over; the marker is left
- * alone so polls keep reporting the signal that actually killed it, and the
- * signalling below is a harmless no-op. A run whose wrapper has not recorded
- * its pid yet (the launcher pre-writes `0`) prints `TAIL_BOOT`, and the
- * caller retries (see `sendKill`). Unknown or finished runs are a silent
- * no-op.
+ * happens before the signal, and the post-spawn checkpoint happens inside
+ * the spawned child. When `rc` already exists the run is over; the marker is
+ * left alone so polls keep reporting the signal that actually killed it, and
+ * the signalling below is a harmless no-op. A run whose wrapper has not
+ * recorded its pid yet (the launcher pre-writes `0`) prints `TAIL_BOOT`, and
+ * the caller retries (see `sendKill`). Unknown or finished runs are a silent
+ * no-op. Stop signals (SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU) are rejected: a
+ * stop delivered at the checkpoint would suspend the run forever. Signals
+ * the detached tree ignores on entry (`IGNORED_IN_TREE`: HUP from `nohup`,
+ * INT/QUIT from the `&` launch) are sent as SIGKILL — they can never be
+ * delivered, but the run must still end; the marker keeps the requested name
+ * so the outcome is still reported as `128+n`, `signal: SIG<requested>`.
  */
 export function buildTailKill(dir: string, signal: string): string {
   const s = normalizeSignal(signal);
+  assertTerminatingSignal(s);
+  const deliver = IGNORED_IN_TREE.has(s) ? "KILL" : s;
   return [
     `d=${shellQuote(dir)}; p=$(cat "$d/pid" 2>/dev/null)`,
     `[ -f "$d/rc" ] || printf %s ${s} > "$d/sig" 2>/dev/null`,
     `case "$p" in 0) echo ${TAIL_BOOT}; exit 0;; ""|*[!0-9]*) exit 0;; esac`,
-    `k(){ for c in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$c"; done; kill -s ${s} "$1" 2>/dev/null; }`,
-    `kill -s ${s} -- "-$p" 2>/dev/null || k "$p"`,
+    `k(){ for c in $(cat /proc/$1/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$c"; done; kill -s ${deliver} "$1" 2>/dev/null; }`,
+    `kill -s ${deliver} -- "-$p" 2>/dev/null || k "$p"`,
     "true",
   ].join("\n");
 }
@@ -634,6 +680,7 @@ class TailRun implements DriverProcess {
       return;
     }
     const sig = normalizeSignal(signal);
+    assertTerminatingSignal(sig);
     this.#killSignal = sig;
     if (this.#launched && !this.#settled) {
       await this.#kill(sig);
@@ -1049,6 +1096,7 @@ export function createTailStreamer(cfg: TailStreamerConfig): TailStreamer {
         });
       }
       const sig = normalizeSignal(signal);
+      assertTerminatingSignal(sig);
       try {
         await sendKill(shared, ctx, `${shared.opts.tmpDir}/${id}`, sig, {});
       } catch (error) {
