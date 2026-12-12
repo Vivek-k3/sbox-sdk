@@ -30,8 +30,10 @@ import {
   bytesToBase64,
   createTailStreamer,
   defineProvider,
+  fetchPreview,
   parseLsOutput,
   parseStatOutput,
+  previewFetchUrl,
   resolveTailStreaming,
   SandboxError,
   shellQuote as sq,
@@ -926,12 +928,16 @@ export const fly = defineProvider<FlyCaps, FlyMachine, FlyOptions>((opts) => {
           );
         }
         const preview = previewFor(svc);
-        const headers = new Headers(init?.headers);
-        headers.set("fly-force-instance-id", id);
-        return doFetch(ctx)(new URL(path ?? "/", preview.url).toString(), {
-          ...init,
-          headers,
-        });
+        // Pinned to the preview origin before routing headers are attached,
+        // and redirects stay inside it so they can't leak cross-origin.
+        const url = previewFetchUrl(path, preview.url, P);
+        return fetchPreview(
+          url,
+          init,
+          preview.url,
+          { "fly-force-instance-id": id },
+          doFetch(ctx)
+        );
       },
     };
 

@@ -14,7 +14,12 @@
  * `node:*` modules are imported lazily on first use, so importing this subpath
  * stays cheap (and safe in non-Node bundles that never call it).
  */
-import { AsyncQueue, SandboxError, tarContext } from "../adapter/index.js";
+import {
+  AsyncQueue,
+  previewFetchUrl,
+  SandboxError,
+  tarContext,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityFlags,
@@ -1423,8 +1428,11 @@ export function docker(
           }
           base = `http://${ip}:${port}`;
         }
+        // Validation happens outside the try: it must stay a Validation
+        // error, not be wrapped as a Provider fetch failure.
+        const url = previewFetchUrl(path, base, PROVIDER);
         try {
-          return await ctx.fetch(new URL(path ?? "/", base).toString(), init);
+          return await ctx.fetch(url.toString(), init);
         } catch (error) {
           throw new SandboxError(
             "Provider",

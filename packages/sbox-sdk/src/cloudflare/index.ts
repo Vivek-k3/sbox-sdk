@@ -39,6 +39,7 @@ import {
   bytesToBase64,
   defineProvider,
   NotSupportedError,
+  previewFetchUrl,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -800,7 +801,11 @@ export const cloudflare = defineProvider<
         path: string | undefined,
         init: RequestInit | undefined
       ): Promise<Response> {
-        const url = `http://localhost:${port}${path ?? "/"}`;
+        const url = previewFetchUrl(
+          path,
+          `http://localhost:${port}`,
+          PROVIDER
+        ).toString();
         return s.containerFetch(url, init ?? {}, port);
       },
 

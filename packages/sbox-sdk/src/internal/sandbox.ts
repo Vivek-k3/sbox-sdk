@@ -13,7 +13,12 @@ import type { CapabilityMap } from "./capabilities.js";
 import { NotSupportedError, SandboxError } from "./errors.js";
 import { createExecHandle, deferredExec } from "./exec.js";
 import type { PluginSetupContext, SandboxPlugin } from "./plugin.js";
-import { normalizePreview } from "./preview.js";
+import {
+  assertPreviewFetchPath,
+  fetchPreview,
+  normalizePreview,
+  previewFetchUrl,
+} from "./preview.js";
 import {
   buildExecCommand,
   joinCmd,
@@ -410,6 +415,9 @@ export function buildSandbox<Caps extends CapabilityMap, Raw>(
       return normalizePreview(preview);
     },
     async fetch(port, path, init) {
+      // Validate before delegating: a `//host` or absolute-URL path must never
+      // reach an adapter's URL join either.
+      assertPreviewFetchPath(path, name);
       if (handle.proxyFetch) {
         return guard(() => handle.proxyFetch!(port, path, init, mkCtx()));
       }
@@ -430,16 +438,18 @@ export function buildSandbox<Caps extends CapabilityMap, Raw>(
         );
       }
       const p = normalizePreview(preview);
-      const url = new URL(path ?? "/", p.url);
-      const headers = new Headers(init?.headers);
-      if (p.auth?.type === "header") {
-        for (const [k, v] of Object.entries(p.auth.headers)) {
-          headers.set(k, v);
-        }
-      } else if (p.auth?.type === "query") {
+      // Resolved and pinned to the preview origin BEFORE any auth is attached.
+      const url = previewFetchUrl(path, p.url, name);
+      if (p.auth?.type === "query") {
         url.searchParams.set(p.auth.param, p.auth.token);
       }
-      return base.fetch(url.toString(), { ...init, headers });
+      return fetchPreview(
+        url,
+        init,
+        p.url,
+        p.auth?.type === "header" ? p.auth.headers : undefined,
+        base.fetch
+      );
     },
     async list() {
       if (!handle.listPorts) {

@@ -1183,6 +1183,23 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     expect(await res.text()).toBe("port 3000 /health");
   });
 
+  it("keeps ports.fetch inside the /port/{port} route", async () => {
+    const p = blaxel({});
+    const h = await p.create({}, ctx("pf"));
+    // `..` that would climb out of /port/{port} into another sandbox's
+    // routes is rejected before the upstream SDK sees it.
+    await expect(
+      h.proxyFetch!(3000, "/../other-sandbox/port/1", undefined, ctx())
+    ).rejects.toMatchObject({ code: "Validation" });
+    expect(world.callsOf("fetch")).toEqual([]);
+    // `..` that stays inside the prefix is normalized, then forwarded.
+    await h.proxyFetch!(3000, "/a/../b?x=1", undefined, ctx());
+    expect(world.callsOf("fetch")).toEqual([[h.id, 3000, "/b?x=1", undefined]]);
+    // No path maps to the port root, not the host root.
+    await h.proxyFetch!(3000, undefined, undefined, ctx());
+    expect(world.callsOf("fetch")[1]).toEqual([h.id, 3000, "/", undefined]);
+  });
+
   it("archives on stop and unarchives on connect", async () => {
     const p = blaxel({});
     const h = await p.create({}, ctx("arch"));

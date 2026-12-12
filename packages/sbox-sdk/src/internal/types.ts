@@ -574,6 +574,14 @@ export interface PortsAPI {
   expose(port: number, opts?: ExposeOptions): Promise<Preview>;
   unexpose(port: number): Promise<void>;
   list(): Promise<Preview[]>;
+  /**
+   * Fetch `path` on the exposed port. `path` must start with a single `/`
+   * (e.g. `"/api/x?y=1"`); anything else — `//host`, a full URL, backslashes —
+   * is rejected with a `Validation` error so the request can never leave the
+   * preview's origin carrying its credentials. On path-routed previews the
+   * resolved path must stay under the preview's own path prefix, and
+   * credentials only follow redirects that stay inside both.
+   */
   fetch(port: number, path?: string, init?: RequestInit): Promise<Response>;
 }
 

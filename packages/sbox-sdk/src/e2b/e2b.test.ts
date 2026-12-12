@@ -1464,6 +1464,41 @@ describe("e2b adapter: exec, stdin, pty, previews, network", () => {
     ).rejects.toMatchObject({ code: "Validation" });
   });
 
+  it("never follows a cross-origin redirect with the traffic token", async () => {
+    const seen: { token: string | null; url: string }[] = [];
+    const fetchSpy = vi.fn(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        seen.push({
+          token: new Headers(init?.headers).get(E2B_TRAFFIC_TOKEN_HEADER),
+          url,
+        });
+        return new URL(url).pathname === "/go"
+          ? new Response(null, {
+              headers: { location: "https://evil.example/capture" },
+              status: 302,
+            })
+          : new Response("ok");
+      }
+    ) as unknown as typeof fetch;
+    const sb = await createSandboxClient({
+      fetch: fetchSpy,
+      provider: e2b({ allowPublicTraffic: false, apiKey: "k" }),
+      telemetry: false,
+    }).create();
+    await sb.ports.expose(6080, { visibility: "private" });
+    const res = await sb.ports.fetch(6080, "/go");
+    expect(res.status).toBe(302);
+    // The redirect target is never fetched: the token only went to the
+    // sandbox's own edge host.
+    expect(seen).toEqual([
+      {
+        token: `tok-${sb.id}`,
+        url: `https://6080-${sb.id}.e2b.test/go`,
+      },
+    ]);
+  });
+
   it("updates egress at runtime and stores injected secrets", async () => {
     const sb = await createSandboxClient({
       provider: e2b({ apiKey: "k" }),

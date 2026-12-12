@@ -31,6 +31,8 @@ import {
   base64ToBytes,
   bytesToBase64,
   defineProvider,
+  fetchPreview,
+  previewFetchUrl,
   SandboxError,
   SBOX_NAME_KEY,
 } from "../adapter/index.js";
@@ -1164,16 +1166,16 @@ const factory = defineProvider<StyneCaps, StyneRaw, StyneOptions | undefined>(
           if (!domain) {
             throw fail("Provider", `Styne returned no port domain for ${id}`);
           }
-          const url = new URL(path ?? "/", `https://${port}-${id}.${domain}`);
-          const headers = new Headers(init?.headers);
+          const base = `https://${port}-${id}.${domain}`;
+          const url = previewFetchUrl(path, base, P);
           const t = token();
-          if (t) {
-            headers.set(TRAFFIC_TOKEN_HEADER, t);
-          }
-          return (opts.fetch ?? ctx.fetch)(url.toString(), {
-            ...init,
-            headers,
-          });
+          return fetchPreview(
+            url,
+            init,
+            base,
+            t ? { [TRAFFIC_TOKEN_HEADER]: t } : undefined,
+            opts.fetch ?? ctx.fetch
+          );
         },
         raw,
         async readFile(path, ctx) {

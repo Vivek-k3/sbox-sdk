@@ -8,7 +8,13 @@ import type {
   SavedSnapshot,
 } from "@boatdev/sdk";
 
-import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
+import {
+  AsyncQueue,
+  defineProvider,
+  fetchPreview,
+  previewFetchUrl,
+  SandboxError,
+} from "../adapter/index.js";
 import type {
   CallContext,
   CapabilityMap,
@@ -935,21 +941,21 @@ export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
         });
         if (!hosted.url) throw failure("Boat hostPort returned no URL");
         const preview = boatPreview(hosted.url, port, true);
-        const url = new URL(path ?? "/", preview.url);
-        if (url.origin !== new URL(preview.url).origin)
-          throw bad("Boat ports.fetch path must stay on the preview origin");
+        const url = previewFetchUrl(path, preview.url, "boat");
         if (preview.auth?.type !== "query")
           throw failure("Boat private preview returned no query auth");
         const headers = new Headers(init?.headers);
-        // _token redirects to set a cookie and would lose a server-side write.
-        // Authenticate the initial request directly, as Boat's hosting docs specify.
-        headers.set("Cookie", `_port_auth=${preview.auth.token}`);
         if (headers.has("Origin")) headers.set("Origin", url.origin);
-        return ctx.fetch(url, {
-          ...init,
-          headers,
-          signal: init?.signal ?? ctx.signal,
-        });
+        return fetchPreview(
+          url,
+          { ...init, headers, signal: init?.signal ?? ctx.signal },
+          preview.url,
+          // _token redirects to set a cookie and would lose a server-side
+          // write. Authenticate the initial request directly, as Boat's
+          // hosting docs specify.
+          { Cookie: `_port_auth=${preview.auth.token}` },
+          ctx.fetch
+        );
       },
       async unexposePort(port) {
         if (!Number.isInteger(port) || port < 1 || port > 65_535)

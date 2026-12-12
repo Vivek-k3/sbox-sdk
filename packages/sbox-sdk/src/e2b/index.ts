@@ -35,8 +35,10 @@ import {
   AsyncQueue,
   assertEnvKeys,
   defineProvider,
+  fetchPreview,
   loadTemplateContext,
   numExit,
+  previewFetchUrl,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -963,14 +965,19 @@ export const e2b = defineProvider<E2BCaps, E2BSandbox, E2BOptions>(
           ctx: CallContext
         ): Promise<Response> {
           // Goes through E2B's edge proxy with the traffic token (if any);
-          // nothing is made public.
-          const url = new URL(path ?? "/", `https://${current.getHost(port)}`);
-          const headers = new Headers(init?.headers);
+          // nothing is made public. The URL is pinned to the preview origin
+          // before the token is attached, and redirects stay inside it so
+          // the token can't leak cross-origin.
+          const base = `https://${current.getHost(port)}`;
+          const url = previewFetchUrl(path, base, "e2b");
           const token = current.trafficAccessToken;
-          if (token) {
-            headers.set(E2B_TRAFFIC_TOKEN_HEADER, token);
-          }
-          return ctx.fetch(url.toString(), { ...init, headers });
+          return fetchPreview(
+            url,
+            init,
+            base,
+            token ? { [E2B_TRAFFIC_TOKEN_HEADER]: token } : undefined,
+            ctx.fetch
+          );
         },
         get raw() {
           return current;
