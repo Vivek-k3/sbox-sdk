@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -975,7 +975,7 @@ describe("freestyle adapter (tail streaming)", () => {
       const stamps: { at: number; data: string }[] = [];
       const t0 = Date.now();
       let exitAt = 0;
-      for await (const ev of sb.commands.run("echo one; sleep 0.6; echo two")) {
+      for await (const ev of sb.commands.run("echo one; sleep 2; echo two")) {
         if (ev.type === "stdout") {
           stamps.push({ at: Date.now() - t0, data: ev.data });
         } else if (ev.type === "exit") {
@@ -999,6 +999,19 @@ describe("freestyle adapter (tail streaming)", () => {
       expect((await p.wait()).stdout).toBe("bg\n");
 
       const sleeper = await sb.commands.spawn("sleep 30");
+      // The detached wrapper records its pid a moment after spawn resolves; a
+      // kill landing inside that window is dropped and `sleep 30` would run to
+      // completion, stalling wait() until the test timed out on loaded CI.
+      await vi.waitFor(
+        () => {
+          const pid = readFileSync(
+            join(scratch, sleeper.id, "pid"),
+            "utf-8"
+          ).trim();
+          expect(pid).toMatch(/^[1-9]\d*$/);
+        },
+        { interval: 20, timeout: 15_000 }
+      );
       await sb.commands.kill(sleeper.id);
       expect((await sleeper.wait()).exitCode).toBe(143);
 
@@ -1013,7 +1026,9 @@ describe("freestyle adapter (tail streaming)", () => {
     } finally {
       rmSync(scratch, { force: true, recursive: true });
     }
-  }, 30_000);
+    // Dozens of real /bin/sh spawns (probe, launch, one per poll) are
+    // legitimately slow on a contended CI runner.
+  }, 90_000);
 
   it('runs one buffered vm.exec per command with mode "off"', async () => {
     const sb = await createSandboxClient({

@@ -423,10 +423,17 @@ beforeEach(() => {
   snapshots.clear();
   requests.length = 0;
   nextFailure = undefined;
+  // The SDK's default transport is an HTTP/2 session pool that really connects
+  // to apiUrl before falling back to fetch. DNS/connect failures against
+  // buddy.test intermittently outlived the 5 s test timeout on slow CI runners,
+  // leaving requests in flight that leaked fixture state into the next test.
+  // BUDDY_HTTP2=0 keeps every call on the stubbed fetch.
+  vi.stubEnv("BUDDY_HTTP2", "0");
   vi.stubGlobal("fetch", transport);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const [major, minor] = process.versions.node.split(".").map(Number);
