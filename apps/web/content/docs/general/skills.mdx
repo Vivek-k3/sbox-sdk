@@ -1,48 +1,92 @@
 ---
 title: Skills
-description: Install the sbox-sdk agent skill so coding agents (Claude Code, Cursor, Codex, Copilot) can set up and use sbox correctly — or paste the setup prompt directly.
+description: Install the sbox agent skill so Claude Code, Cursor or Codex knows how to run code in sandboxes with sbox-sdk.
 ---
 
-## The sbox-sdk skill
+## The sbox skill
 
-`sbox-sdk` ships an **agent skill** — a `SKILL.md` that teaches a coding agent how to install, configure, and use the SDK correctly: picking an adapter, creating a sandbox client, running commands and files, capability gating, the common gotchas, and exposing sandbox tools to an agent framework. It follows the open [skills.sh](https://skills.sh) format and works with Claude Code, Cursor, GitHub Copilot, Gemini, and more.
+The sbox skill is a short set of instructions for a coding agent. Once it is installed, you can tell Claude Code, Cursor or Codex "run this in a sandbox" and it uses sbox-sdk correctly without you explaining the API.
 
-The skill lives in the repo at [`skills/sbox-sdk/SKILL.md`](https://github.com/vivek-k3/sbox-sdk/blob/main/skills/sbox-sdk/SKILL.md).
+It follows the [Agent Skills](https://agentskills.io) format: a `SKILL.md` with `name` and `description` frontmatter, plus two reference files. The source is [`skills/sbox`](https://github.com/Vivek-k3/sbox-sdk/tree/main/skills/sbox) in the repo.
 
-## Install
+The skill teaches an agent to:
 
-The quickest path is the [skills.sh](https://skills.sh) CLI, which installs into whichever agent you use:
+- install `sbox-sdk` and the peer package for a provider
+- pick a provider, with the env var names each one reads
+- create a sandbox, run commands, read and write files, start a server and expose a preview port
+- always destroy the sandbox, and set `lifecycle.maxAgeMs` as a backstop
+- use `idempotencyKey` with `router()`, and know when failover is safe
+- give an AI agent sandbox tools with an approval policy
+- handle `QuotaExceeded`, `NotSupported` and `Validation` errors
+
+Every code example in the skill is type-checked against the SDK source in CI.
+
+## Install with the CLI
 
 ```bash
-npx skills add vivek-k3/sbox-sdk
+npx sbox-sdk skill install
 ```
 
-Or wire it up manually for your agent:
+This writes the skill to `~/.claude/skills/sbox/` for Claude Code. It makes no network request, and it never overwrites a file without `--force`.
 
-<Tabs items={["Claude Code", "Cursor", "Other agents"]}>
+| Flag        | Writes                                                                                                            |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `--claude`  | `~/.claude/skills/sbox/` (default)                                                                                |
+| `--cursor`  | `.cursor/rules/sbox.mdc`. Cursor rules are per project, so add `--project`                                        |
+| `--codex`   | `~/.codex/AGENTS.md` (or `$CODEX_HOME/AGENTS.md`), as a marked block                                              |
+| `--project` | The current project instead of your home directory: `.claude/skills/sbox/`, `.cursor/rules/sbox.mdc`, `AGENTS.md` |
+| `--force`   | Replace files that already exist                                                                                  |
+
+You can combine targets, for example `npx sbox-sdk skill install --claude --cursor --codex --project`. If any file would be replaced, nothing is written and the command exits with an error.
+
+`AGENTS.md` is a shared file, so the CLI adds the sbox block between `<!-- sbox:start -->` and `<!-- sbox:end -->` and leaves your text alone. Running it again with `--force` replaces only that block.
+
+## Install by copying files
+
+If you do not want to run the CLI, copy the files. All three targets are generated from the same source, so they match.
+
+<Tabs items={["Claude Code", "Cursor", "Codex"]}>
   <Tab value="Claude Code">
-    Drop the skill into your project (or `~/.claude/skills` for global use):
+    For all your projects, in `~/.claude/skills`:
 
     ```bash
-    mkdir -p .claude/skills/sbox-sdk
-    curl -o .claude/skills/sbox-sdk/SKILL.md \
-      https://raw.githubusercontent.com/vivek-k3/sbox-sdk/main/skills/sbox-sdk/SKILL.md
+    curl -fsSL --create-dirs \
+      -o ~/.claude/skills/sbox/SKILL.md https://raw.githubusercontent.com/Vivek-k3/sbox-sdk/main/skills/sbox/SKILL.md \
+      -o ~/.claude/skills/sbox/references/providers.md https://raw.githubusercontent.com/Vivek-k3/sbox-sdk/main/skills/sbox/references/providers.md \
+      -o ~/.claude/skills/sbox/references/agent-tools.md https://raw.githubusercontent.com/Vivek-k3/sbox-sdk/main/skills/sbox/references/agent-tools.md
     ```
 
-    Claude Code loads it automatically and activates it when a task involves sandboxes or running code.
+    For one project, use `.claude/skills/sbox/` instead of `~/.claude/skills/sbox/`.
 
   </Tab>
   <Tab value="Cursor">
-    Save the `SKILL.md` body as a project rule at `.cursor/rules/sbox-sdk.md` (or paste it into **Settings → Rules**), so the setup and usage instructions are in the agent's context.
+    ```bash
+    curl -fsSL --create-dirs -o .cursor/rules/sbox.mdc \
+      https://raw.githubusercontent.com/Vivek-k3/sbox-sdk/main/skills/targets/cursor/sbox.mdc
+    ```
+
+    The rule is set to "agent requested", so Cursor loads it when a task involves sandboxes.
+
   </Tab>
-  <Tab value="Other agents">
-    Any agent with skills or custom-instruction support works — install via `npx skills add vivek-k3/sbox-sdk`, or paste the `SKILL.md` contents into the agent's rules / system prompt.
+  <Tab value="Codex">
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/Vivek-k3/sbox-sdk/main/skills/targets/codex/sbox.md >> AGENTS.md
+    ```
+
+    This appends to the `AGENTS.md` in the current project. For all projects, append to `~/.codex/AGENTS.md`. Run it once: a second run adds a second copy. To update, use `npx sbox-sdk skill install --codex --force`.
+
   </Tab>
 </Tabs>
 
-## Or just paste a prompt
+You can also install with the [skills CLI](https://skills.sh), which works with many agents:
 
-No skill support? Paste this into your agent to set sbox up in the current project:
+```bash
+npx skills add Vivek-k3/sbox-sdk
+```
+
+## Paste a prompt instead
+
+If your agent has no skill or rules support, paste this into it:
 
 ```text
 Set up sbox-sdk (https://www.sbox-sdk.dev) in this project.
@@ -51,23 +95,18 @@ Set up sbox-sdk (https://www.sbox-sdk.dev) in this project.
 2. Create a client and a sandbox:
      import { createSandboxClient } from "sbox-sdk";
      import { e2b } from "sbox-sdk/e2b";
-     const client = createSandboxClient({ provider: e2b({ apiKey: process.env.E2B_API_KEY! }) });
-     const sandbox = await client.create({ template: "python-3.12", ttlMs: 60_000 });
-3. Use sandbox.commands.run(cmd) (it never throws on a non-zero exit — read exitCode),
-   sandbox.files.{read,write,list}, and sandbox.code?.runCode(...) where supported.
-   Capability-gated namespaces (code, ports, snapshots, network) are `undefined` when
-   unsupported — guard with `?.` or sandbox.can(cap). Always set a TTL and call
-   sandbox.destroy() when finished.
+     const client = createSandboxClient({ provider: e2b({ apiKey: process.env.E2B_API_KEY }) });
+     const sandbox = await client.create({ lifecycle: { maxAgeMs: 600_000 } });
+3. Use sandbox.commands.run(cmd). It does not throw on a non-zero exit, so read exitCode.
+   Use sandbox.files.read, write and list. sandbox.code, ports, snapshots and network
+   are undefined when the provider lacks them, so guard with ?. or sandbox.can(...).
+4. Put sandbox.destroy() in a finally block so the sandbox is always removed.
 
-For exact APIs, fetch https://www.sbox-sdk.dev/llms.txt and the relevant /llms.mdx/... pages.
+For exact APIs, fetch https://www.sbox-sdk.dev/llms.txt and the pages it links to.
 ```
 
-To give an agent framework sandbox tools instead of writing glue code, see [AI agent tools](/ai/overview).
+To give an agent framework sandbox tools in your own code instead, see [AI agent tools](/ai/overview).
 
-## What the skill covers
+## Updating
 
-- Installing the SDK and the right adapter peer dependency.
-- Creating a client and sandbox; the core `commands` / `files` / `code` / `ports` API.
-- The gotchas agents get wrong: [capability gating](/general/capabilities), `commands.run` not throwing on a non-zero exit, optional peer deps, TTLs, and cleanup.
-- Exposing sandbox tools to an agent via the [`ai()` plugin](/ai/providers).
-- Where to fetch exact signatures — [`/llms.txt`](/general/llms-txt) and per-page markdown.
+The skill ships with the `sbox-sdk` package, so `npx sbox-sdk@latest skill install --force` installs the version that matches the latest release. `--force` replaces the skill files and the `AGENTS.md` block, and leaves other files alone.

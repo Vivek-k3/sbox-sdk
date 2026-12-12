@@ -276,6 +276,8 @@ function printHelp(): void {
       "  sbox verify <provider>          check credentials without creating a sandbox",
       "  sbox templates build <provider> <dir> [--name <alias>] [--force]",
       "                                  build <dir>/Dockerfile as a reusable template",
+      "  sbox skill install [--claude|--cursor|--codex] [--project] [--force]",
+      "                                  install the agent skill (offline; never overwrites without --force)",
       "",
       `Providers: ${Object.keys(PROVIDERS).join(", ")}`,
       "",
@@ -511,6 +513,16 @@ async function cmdTemplatesBuild(rest: string[]): Promise<number> {
   });
 }
 
+async function cmdSkill(rest: string[]): Promise<number> {
+  const { runSkillCommand } = await import("./skill/command.js");
+  return await runSkillCommand(rest, {
+    cwd: process.cwd(),
+    env: process.env,
+    err: writeErr,
+    out: write,
+  });
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
 
@@ -540,6 +552,8 @@ async function main(argv: string[]): Promise<number> {
       return await cmdVerify(rest[0]);
     case "templates":
       return await cmdTemplatesBuild(rest);
+    case "skill":
+      return await cmdSkill(rest);
     default:
       writeErr(`sbox: unknown command '${cmd}'. Try \`sbox help\`.`);
       return 1;
