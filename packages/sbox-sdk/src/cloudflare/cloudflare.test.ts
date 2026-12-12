@@ -428,6 +428,10 @@ vi.mock("@cloudflare/sandbox", async () => {
     }
   }
 
+  // `CloseEvent` is not a global before Node 23; a plain Event with the same fields suffices.
+  const closeEvent = (code: number, reason: string): Event =>
+    Object.assign(new Event("close"), { code, reason });
+
   /** Fake Workers WebSocketPair for PTY and preview bridges. */
   class FakeWebSocket extends EventTarget {
     peer!: FakeWebSocket;
@@ -458,10 +462,10 @@ vi.mock("@cloudflare/sandbox", async () => {
       if (this.closed) return;
       this.closed = true;
       queueMicrotask(() => {
-        this.dispatchEvent(new CloseEvent("close", { code, reason }));
+        this.dispatchEvent(closeEvent(code, reason));
         if (!this.peer.closed) {
           this.peer.closed = true;
-          this.peer.dispatchEvent(new CloseEvent("close", { code, reason }));
+          this.peer.dispatchEvent(closeEvent(code, reason));
         }
       });
     }
