@@ -228,7 +228,7 @@ const client = createSandboxClient({
 const sandbox = await client.create({ lifecycle: { maxAgeMs: 600_000 } });
 try {
   const result = await generateText({
-    model: "anthropic/claude-sonnet-5-5",
+    model: "anthropic/claude-sonnet-5.5",
     prompt: "Write a script that prints the first 10 primes, then run it.",
     tools: sandbox.tools,
     stopWhen: stepCountIs(10),
