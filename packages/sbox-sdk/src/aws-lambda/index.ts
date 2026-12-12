@@ -22,6 +22,7 @@
  * stop state and no API to change lifetime or idle policy after launch.
  * Requires the optional peer dependency `@aws-sdk/client-lambda-microvms`.
  */
+
 import type {
   IdlePolicy,
   Logging,
@@ -53,6 +54,7 @@ import type {
   TemplateBuildEvent,
   TemplateRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type AwsModule = typeof import("@aws-sdk/client-lambda-microvms");
 /** The typed control-plane client. */
@@ -172,7 +174,10 @@ const CACHE_TAG = "sbox-cache-key";
 
 let cached: AwsModule | null = null;
 async function loadAws(): Promise<AwsModule> {
-  cached ??= await import("@aws-sdk/client-lambda-microvms");
+  cached ??= await loadProviderSdk(
+    "@aws-sdk/client-lambda-microvms",
+    () => import("@aws-sdk/client-lambda-microvms")
+  );
   return cached;
 }
 
@@ -930,7 +935,10 @@ export const awsLambda = defineProvider<
         step: "upload",
         type: "log",
       });
-      const s3 = await import("@aws-sdk/client-s3");
+      const s3 = await loadProviderSdk(
+        "@aws-sdk/client-s3",
+        () => import("@aws-sdk/client-s3")
+      );
       await new s3.S3Client({
         credentials: opts.credentials,
         region,

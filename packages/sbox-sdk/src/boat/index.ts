@@ -1,4 +1,5 @@
 /** Boat hosted Ubuntu VMs. Requires the optional peer `@boatdev/sdk`. */
+
 import type {
   BoatApi,
   CreateSandboxRequest,
@@ -27,6 +28,7 @@ import type {
   SnapshotRef,
   TemplateRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("@boatdev/sdk");
 export interface BoatRaw {
@@ -384,7 +386,8 @@ async function bytes(body: FileBody): Promise<Uint8Array> {
 
 export const boat = defineProvider<BoatCaps, BoatRaw, BoatOptions>((opts) => {
   let mod: Promise<Mod> | undefined;
-  const load = () => (mod ??= import("@boatdev/sdk"));
+  const load = () =>
+    (mod ??= loadProviderSdk("@boatdev/sdk", () => import("@boatdev/sdk")));
   const apiFor = async (ctx: CallContext) => {
     const m = await load();
     return new m.BoatApi(

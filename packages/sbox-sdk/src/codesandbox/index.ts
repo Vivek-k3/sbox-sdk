@@ -18,6 +18,7 @@
  *
  * Requires the optional peer dependency `@codesandbox/sdk`.
  */
+
 import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
 import type {
   CapabilityFlags,
@@ -34,6 +35,7 @@ import type {
   SandboxProvider,
   SandboxState,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("@codesandbox/sdk");
 
@@ -194,7 +196,10 @@ const PREVIEW_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 let cached: Mod | null = null;
 async function loadCsb(): Promise<Mod> {
-  cached ??= await import("@codesandbox/sdk");
+  cached ??= await loadProviderSdk(
+    "@codesandbox/sdk",
+    () => import("@codesandbox/sdk")
+  );
   return cached;
 }
 

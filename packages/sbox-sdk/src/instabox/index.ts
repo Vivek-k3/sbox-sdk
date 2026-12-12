@@ -1,4 +1,5 @@
 /** Instabox 0.11: foreground streams are separate; background output is merged. */
+
 import type {
   CommandHandle,
   CommandOptions,
@@ -35,6 +36,7 @@ import type {
   SandboxState,
   SnapshotRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 export interface InstaboxOptions extends Omit<ConnectionOptions, "fetch"> {
   /** Default template ID or private snapshot name/ID. */
@@ -111,7 +113,11 @@ const INSTABOX_FLAGS: CapabilityFlags = {
 
 type Mod = typeof import("@insforge/instabox-sdk");
 let modulePromise: Promise<Mod> | undefined;
-const load = () => (modulePromise ??= import("@insforge/instabox-sdk"));
+const load = () =>
+  (modulePromise ??= loadProviderSdk(
+    "@insforge/instabox-sdk",
+    () => import("@insforge/instabox-sdk")
+  ));
 const provider = "instabox";
 const validation = (message: string) =>
   new SandboxError("Validation", message, { provider });

@@ -7,6 +7,7 @@
  * create()/connect() so importing this subpath stays cheap. Requires the
  * optional peer dependency `together-sandbox`.
  */
+
 import {
   AsyncQueue,
   SandboxError,
@@ -38,6 +39,7 @@ import type {
   TemplateRef,
   TemplateSpec,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 // --------------------------------------------------------------------------
 // SDK types (derived from the installed package, never hand-written)
@@ -616,7 +618,10 @@ export const together = defineProvider<
 >((opts) => {
   let sdkPromise: Promise<TClient> | undefined;
   const getSdk = (): Promise<TClient> => {
-    sdkPromise ??= import("together-sandbox").then(
+    sdkPromise ??= loadProviderSdk(
+      "together-sandbox",
+      () => import("together-sandbox")
+    ).then(
       (mod: Mod) =>
         new mod.TogetherSandbox({
           apiKey: opts.apiKey,

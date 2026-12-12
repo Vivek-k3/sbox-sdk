@@ -20,6 +20,7 @@
  *
  * Requires the optional peer dependency `@blaxel/core`.
  */
+
 import type {
   EnvVar,
   SandboxCreateConfiguration,
@@ -62,6 +63,7 @@ import type {
   TemplateRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("@blaxel/core");
 type SandboxModel = Awaited<ReturnType<typeof SandboxInstance.delete>>;
@@ -770,7 +772,10 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
   (opts = {}) => {
     let modPromise: Promise<Mod> | undefined;
     const load = (): Promise<Mod> => {
-      modPromise ??= import("@blaxel/core").then((mod) => {
+      modPromise ??= loadProviderSdk(
+        "@blaxel/core",
+        () => import("@blaxel/core")
+      ).then((mod) => {
         if (opts.apiKey || opts.workspace) {
           mod.initialize({
             ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),

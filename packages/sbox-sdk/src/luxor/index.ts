@@ -1,4 +1,5 @@
 /** Luxor Agent Cloud microVMs. Requires @luxorai/sandbox 1.7 and Node 22+. */
+
 import { createHash } from "node:crypto";
 
 import type {
@@ -40,6 +41,7 @@ import type {
   TemplateRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 export interface LuxorOptions extends ClientOptions {
   /** Default Luxor registry image ID/ref. Not an arbitrary Docker Hub image. */
@@ -79,7 +81,11 @@ export type LuxorCaps = typeof LUXOR_CAPS;
 export type LuxorRaw = Session;
 type Mod = typeof import("@luxorai/sandbox");
 let mod: Promise<Mod> | undefined;
-const load = (): Promise<Mod> => (mod ??= import("@luxorai/sandbox"));
+const load = (): Promise<Mod> =>
+  (mod ??= loadProviderSdk(
+    "@luxorai/sandbox",
+    () => import("@luxorai/sandbox")
+  ));
 const PROVIDER = "luxor";
 const DAY = 86_400_000;
 const MiB = 1024 ** 2;

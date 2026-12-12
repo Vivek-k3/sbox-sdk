@@ -1,4 +1,5 @@
 /** Persistent Archil Firecracker sandboxes. Requires disk >=1.15.1 and Node >=22.19. */
+
 import type {
   Archil,
   ArchilOptions,
@@ -38,6 +39,7 @@ import type {
   TemplateRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("disk");
 export type ArchilRaw = Sandbox;
@@ -637,7 +639,7 @@ const makeArchil = defineProvider<
     const key = region ?? "";
     let cached = clients.get(key);
     if (!cached) {
-      mod ??= import("disk");
+      mod ??= loadProviderSdk("disk", () => import("disk"));
       cached = mod.then((m) => new m.Archil({ ...options, region }));
       clients.set(key, cached);
     }

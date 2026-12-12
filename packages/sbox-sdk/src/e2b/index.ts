@@ -9,6 +9,7 @@
  * self-hosted `domain` reaches every call (sandboxes, templates, volumes,
  * secrets).
  */
+
 import type {
   CommandHandle,
   Context,
@@ -76,6 +77,7 @@ import type {
   VolumeInfo,
   VolumeMount,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 export interface E2BOptions {
   /** E2B API key. Defaults to the `E2B_API_KEY` environment variable. */
@@ -158,7 +160,11 @@ const DEFAULT_READY_WAIT_MS = 20_000;
 // lazy module loader (memoized)
 // --------------------------------------------------------------------------
 
-const importE2B = () => import("@e2b/code-interpreter");
+const importE2B = () =>
+  loadProviderSdk(
+    "@e2b/code-interpreter",
+    () => import("@e2b/code-interpreter")
+  );
 /** The module as the dynamic import yields it (CJS/ESM interop included). */
 type E2BModule = Awaited<ReturnType<typeof importE2B>>;
 let cached: E2BModule | null = null;

@@ -9,6 +9,7 @@
  * The SDK needs Node >= 24, so it is imported lazily inside create/connect.
  * Requires the optional peer dependency `@fly/sprites`.
  */
+
 import type { Readable } from "node:stream";
 
 import type {
@@ -50,6 +51,7 @@ import type {
   SnapshotOptions,
   SnapshotRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 export interface SpritesOptions {
   /** Sprites API token (`SPRITES_TOKEN`). */
@@ -129,7 +131,7 @@ const DEFAULT_HTTP_PORT = 8080;
 type Mod = typeof import("@fly/sprites");
 let cachedMod: Promise<Mod> | undefined;
 function loadSprites(): Promise<Mod> {
-  cachedMod ??= import("@fly/sprites");
+  cachedMod ??= loadProviderSdk("@fly/sprites", () => import("@fly/sprites"));
   return cachedMod;
 }
 

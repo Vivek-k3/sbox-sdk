@@ -1,4 +1,5 @@
 /** Baseten Sandboxes, using the experimental, pinned @basetenlabs/sandbox SDK. */
+
 import type {
   Sandbox as BasetenSandbox,
   SandboxClient,
@@ -35,6 +36,7 @@ import type {
   TemplateRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("@basetenlabs/sandbox");
 export type BasetenRaw = BasetenSandbox;
@@ -402,7 +404,10 @@ export const baseten = defineProvider<BasetenCaps, BasetenRaw, BasetenOptions>(
     const client = (ctx: CallContext): Promise<SandboxClient> => {
       let existing = clients.get(ctx.fetch);
       if (!existing) {
-        mod ??= import("@basetenlabs/sandbox");
+        mod ??= loadProviderSdk(
+          "@basetenlabs/sandbox",
+          () => import("@basetenlabs/sandbox")
+        );
         existing = mod.then(
           (m) =>
             new m.SandboxClient({
@@ -816,7 +821,10 @@ export const baseten = defineProvider<BasetenCaps, BasetenRaw, BasetenOptions>(
             invalid(
               "Registry auth is unavailable for builder-based imports; push an authenticated image with the raw SDK"
             );
-          const m = await (mod ??= import("@basetenlabs/sandbox"));
+          const m = await (mod ??= loadProviderSdk(
+            "@basetenlabs/sandbox",
+            () => import("@basetenlabs/sandbox")
+          ));
           let builder = m.ImageBuilder.fromRegistry(source.image);
           if (spec.env) builder = builder.env(spec.env);
           if (spec.workdir) builder = builder.workdir(spec.workdir);

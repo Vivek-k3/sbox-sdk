@@ -13,6 +13,7 @@
  * for image builds, so template builds lazily import the optional `tensorlake`
  * peer and call its `createSandboxImage` / `importSandboxImage`.
  */
+
 import {
   AsyncQueue,
   defaultTemplateName,
@@ -51,6 +52,7 @@ import type {
   TemplateSpec,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 // --------------------------------------------------------------------------
 // options + capabilities
@@ -747,8 +749,14 @@ let sdkModule: TensorlakeModule | null = null;
 async function loadSdk(): Promise<TensorlakeModule> {
   if (!sdkModule) {
     try {
-      sdkModule = await import("tensorlake");
+      sdkModule = await loadProviderSdk(
+        "tensorlake",
+        () => import("tensorlake")
+      );
     } catch (error) {
+      if (error instanceof SandboxError) {
+        throw error;
+      }
       throw new SandboxError(
         "Validation",
         "templates.build() on Tensorlake needs the optional peer 'tensorlake' (npm i tensorlake); Tensorlake has no public HTTP image-build API",

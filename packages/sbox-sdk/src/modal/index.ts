@@ -66,6 +66,7 @@ import type {
   TemplateSpec,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 export interface ModalOptions {
   tokenId?: string;
@@ -136,7 +137,7 @@ type VolumeListRequest = Parameters<ModalClient["cpClient"]["volumeList"]>[0];
 
 let cached: ModalModule | null = null;
 async function loadModal(): Promise<ModalModule> {
-  cached ??= await import("modal");
+  cached ??= await loadProviderSdk("modal", () => import("modal"));
   return cached;
 }
 

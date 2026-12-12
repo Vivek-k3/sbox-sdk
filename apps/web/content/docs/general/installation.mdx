@@ -33,7 +33,51 @@ For **Cloudflare Sandbox** (inside a Worker):
 sbox-sdk @cloudflare/sandbox
 ```
 
+`sbox-sdk` keeps its install fast by declaring these SDKs as optional peers in `peerDependenciesMeta` only, so npm doesn't fetch the registry metadata of every provider SDK. pnpm still treats them as optional peers and links the one you installed. The side effect is that npm and pnpm don't warn about most out-of-range SDK versions. Run `npx sbox doctor <provider>` after installation to check the installed SDK version offline. Only `@cloudflare/sandbox` (0.12), `@basetenlabs/sandbox` (0.5) and `ai` (5 or 6) keep an enforced range, so a plain install of those picks a supported version.
+
 The [in-memory provider](/adapters/memory) needs no peer dependency at all — it's built in and is the zero-config default, ideal for tests.
+
+## Tested SDK versions
+
+These are the provider SDK versions `sbox-sdk` is tested against. Run `npx sbox doctor <provider>` after installing to compare the version you have; each adapter also warns once at runtime when the loaded SDK is outside this range.
+
+{/* tested-sdk-versions:start */}
+
+| Adapter                   | Package                           | Tested range |
+| ------------------------- | --------------------------------- | ------------ |
+| `agentos`                 | `@rivet-dev/agentos-core`         | `0.4.9`      |
+| `archil`                  | `disk`                            | `^1.15.1`    |
+| `aws-lambda`              | `@aws-sdk/client-lambda-microvms` | `^3.1175.0`  |
+| `baseten`                 | `@basetenlabs/sandbox`            | `0.5.0`      |
+| `beam`                    | `@beamcloud/beam-js`              | `^1.1.6`     |
+| `blaxel`                  | `@blaxel/core`                    | `^0.3.40`    |
+| `boat`                    | `@boatdev/sdk`                    | `^1.14.1`    |
+| `boxd`                    | `@boxd-sh/sdk`                    | `0.3.7`      |
+| `buddy`                   | `@buddy-works/sandbox-sdk`        | `0.3.0`      |
+| `cloudflare`              | `@cloudflare/sandbox`             | `^0.12.14`   |
+| `codesandbox`             | `@codesandbox/sdk`                | `2.4.2`      |
+| `daytona`                 | `@daytona/sdk`                    | `^2.1.0`     |
+| `e2b`                     | `@e2b/code-interpreter`           | `^2.9.1`     |
+| `freestyle`               | `freestyle`                       | `^0.2.23`    |
+| `instabox`                | `@insforge/instabox-sdk`          | `0.11.0`     |
+| `luxor`                   | `@luxorai/sandbox`                | `^1.7.0`     |
+| `maritime`                | `maritime-sdk`                    | `0.13.0`     |
+| `microsandbox`            | `microsandbox`                    | `0.8.3`      |
+| `microsandbox-cloud`      | `microsandbox`                    | `0.8.3`      |
+| `modal`                   | `modal`                           | `^0.11.2`    |
+| `morph`                   | `morphcloud`                      | `0.0.20`     |
+| `northflank`              | `@northflank/js-client`           | `^0.13.0`    |
+| `railway`                 | `railway`                         | `^3.17.0`    |
+| `runloop`                 | `@runloop/api-client`             | `1.24.1`     |
+| `sprites`                 | `@fly/sprites`                    | `^0.2.5`     |
+| `superserve`              | `@superserve/sdk`                 | `^0.13.0`    |
+| `tensorlake`              | `tensorlake`                      | `^0.5.165`   |
+| `together`                | `together-sandbox`                | `^4.1.1`     |
+| `upstash-box`             | `@upstash/box`                    | `^0.8.1`     |
+| `vercel`                  | `@vercel/sandbox`                 | `^4.1.0`     |
+| `aws-lambda (S3 uploads)` | `@aws-sdk/client-s3`              | `^3.1075.0`  |
+
+{/* tested-sdk-versions:end */}
 
 ## Missing a peer dependency?
 

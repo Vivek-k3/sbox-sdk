@@ -30,6 +30,7 @@ import type {
   TemplateRef,
   TemplateSpec,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("maritime-sdk");
 type Client = InstanceType<Mod["Maritime"]>;
@@ -398,7 +399,10 @@ export const maritime = defineProvider<
   MaritimeOptions
 >((opts = {}) => {
   const client = async (ctx: CallContext): Promise<Client> => {
-    const { Maritime } = await import("maritime-sdk");
+    const { Maritime } = await loadProviderSdk(
+      "maritime-sdk",
+      () => import("maritime-sdk")
+    );
     return new Maritime({ ...opts, fetch: ctx.fetch });
   };
 

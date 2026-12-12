@@ -22,6 +22,7 @@
  * Requires the optional peer dependency `@cloudflare/sandbox@0.12`, and you
  * must `export { Sandbox } from "@cloudflare/sandbox"` from your Worker entry.
  */
+
 import type {
   CodeContext,
   DirectoryBackup,
@@ -67,6 +68,7 @@ import type {
   SnapshotOptions,
   SnapshotRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type CFModule = typeof import("@cloudflare/sandbox");
 /** Your `env.Sandbox` Durable Object namespace binding. */
@@ -162,7 +164,10 @@ const DEFAULT_SNAPSHOT_DIR = "/workspace";
 
 let cached: CFModule | null = null;
 async function loadCF(): Promise<CFModule> {
-  cached ??= await import("@cloudflare/sandbox");
+  cached ??= await loadProviderSdk(
+    "@cloudflare/sandbox",
+    () => import("@cloudflare/sandbox")
+  );
   return cached;
 }
 

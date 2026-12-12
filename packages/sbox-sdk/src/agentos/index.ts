@@ -21,6 +21,7 @@
  * Node >= 22, and a platform Rivet ships a sidecar for (macOS, Linux glibc;
  * x64/arm64).
  */
+
 import type {
   AgentOs,
   AgentOsLimits,
@@ -62,6 +63,7 @@ import type {
   SnapshotOptions,
   SnapshotRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 /** `AgentOs.create()` options other than the ones this adapter manages. */
 export type AgentOsVmOptions = Omit<
@@ -223,8 +225,14 @@ const DOMAIN_RE = /^(?:\*\.)?[\w-]+(?:\.[\w-]+)*$/;
 type Mod = typeof import("@rivet-dev/agentos-core");
 let cachedMod: Promise<Mod> | undefined;
 function loadAgentOs(): Promise<Mod> {
-  cachedMod ??= import("@rivet-dev/agentos-core").catch((error: unknown) => {
+  cachedMod ??= loadProviderSdk(
+    PKG,
+    () => import("@rivet-dev/agentos-core")
+  ).catch((error: unknown) => {
     cachedMod = undefined;
+    if (error instanceof SandboxError) {
+      throw error;
+    }
     throw new SandboxError(
       "Provider",
       `sbox-sdk/agentos needs the optional peer dependency ${PKG} (npm i ${PKG}): ${error instanceof Error ? error.message : String(error)}`,
