@@ -3,7 +3,7 @@ title: Migrating to 0.3
 description: What changed between sbox-sdk 0.2.x and 0.3, and how to update.
 ---
 
-0.3 is a security-focused minor release. Most code keeps working, but credential-bearing base URLs, approval behavior, isolation-weakening tool risk classification, template build context handling, `can()` type narrowing, and the Cloudflare adapter's move to `@cloudflare/sandbox` 1.0 can affect existing projects.
+0.3 is a security-focused minor release. Most code keeps working, but credential-bearing base URLs, approval behavior, isolation-weakening tool risk classification, template build context handling, `can()` type narrowing, `ports.fetch()` path validation, `kill()` on Freestyle and Fly, and the Cloudflare adapter's move to `@cloudflare/sandbox` 1.0 can affect existing projects.
 
 ## At a glance
 
@@ -15,6 +15,8 @@ description: What changed between sbox-sdk 0.2.x and 0.3, and how to update.
 | `sandbox.can()`                        | Did not reliably narrow gated namespaces                           | Narrows them; impossible branches can become `never`                                      |
 | Template build context                 | Exact-name `.dockerignore` handling                                | Real glob semantics, and secret-shaped paths always excluded                              |
 | Cloudflare                             | `@cloudflare/sandbox` 0.12 types and Worker export                 | `@cloudflare/sandbox` 1.0 types and Worker exports; `cloudflareV0()` keeps the 0.12 types |
+| `ports.fetch()` path                   | Any string, including absolute URLs, was joined onto the preview  | Must be a relative path starting with a single `/`; credentials never leave the preview   |
+| `kill(id, sig)` on Freestyle and Fly   | `SIGINT`, `SIGQUIT` and `SIGHUP` were sent as `SIGKILL` at once    | Delivers `sig`, then `SIGKILL` after about 2 s; exit event may carry `escalated: true`    |
 
 {/* requires #96 */}
 
@@ -504,3 +506,83 @@ src/app.ts            included
 ```
 
 Do not work around this to ship real secrets in an image. Put non-secret example configuration in an env template, and pass real values at runtime through the sandbox spec or your secret-injection mechanism.
+
+{/* requires #105 */}
+
+## `ports.fetch()` paths must stay on the preview
+
+`sandbox.ports.fetch(port, path, init)` used to join `path` onto the preview URL, so an absolute URL or a scheme-relative `//host/...` path could send the request, with the preview's credentials attached, to another host. In 0.3 `path` must be a relative path that starts with a single `/`. These reject with a `Validation` `SandboxError` before any request is made:
+
+- absolute URLs such as `https://other.example/x`;
+- scheme-relative paths such as `//host/x`;
+- paths without a leading `/`, such as `api/x`;
+- backslashes and control characters.
+
+Omitting `path`, or passing `"/"`, still fetches the preview root.
+
+Credentials are only sent to the preview's own origin and path prefix. On path-routed previews, `..` cannot climb above the prefix. Redirects are followed manually and only while they stay on the preview's origin and under its path prefix; a redirect anywhere else is returned to you as the 3xx response without being fetched.
+
+### Before: passing a full URL
+
+```ts
+import type { Sandbox } from "sbox-sdk";
+
+async function health(sandbox: Sandbox, previewUrl: string) {
+  // Worked in 0.2.x because the URL replaced the preview base.
+  return sandbox.ports.fetch(3000, `${previewUrl}/health`);
+}
+```
+
+### After: pass a path
+
+```ts
+import type { Sandbox } from "sbox-sdk";
+
+async function health(sandbox: Sandbox) {
+  return sandbox.ports.fetch(3000, "/health?verbose=1");
+}
+```
+
+If your app forwards a user-supplied path, validate it yourself or let the `Validation` error surface. Do not strip or rewrite `//` to make it pass.
+
+{/* requires #101 */}
+
+## `kill()` on Freestyle and Fly delivers your signal first
+
+Freestyle and Fly stream output by tailing files inside the sandbox. On these providers, `commands.kill(id, sig)` and `handle.kill(sig)` now deliver `sig` first. If the process is still alive after about 2 s, it is killed with `SIGKILL`.
+
+In 0.2.x, `SIGINT`, `SIGQUIT` and `SIGHUP` were sent as `SIGKILL` immediately. Now a program that installs its own handler, such as `process.on("SIGINT")`, receives the real signal and exits with its own status. A program that cannot receive it, such as a plain `sleep`, is escalated.
+
+When that happens, the exit event reports `128 + <requested signal>`, `signal: "SIG<requested>"` and `escalated: true`. `escalated` is absent when the process exited on its own after the signal.
+
+Stop signals (`SIGSTOP`, `SIGTSTP`, `SIGTTIN`, `SIGTTOU`) are rejected with a `SandboxError`, because a stopped run would never finish. `kill()` also rejects now when the signal itself could not be delivered, instead of silently doing nothing.
+
+### Before: assuming `SIGINT` is a hard kill
+
+```ts
+import type { Sandbox } from "sbox-sdk";
+
+async function stop(sandbox: Sandbox) {
+  const proc = await sandbox.commands.spawn("sleep 30");
+  await proc.kill("SIGINT"); // 0.2.x: sent as SIGKILL immediately
+  return proc.wait();
+}
+```
+
+### After: expect a grace period, and check `escalated`
+
+```ts
+import type { Sandbox } from "sbox-sdk";
+
+async function stop(sandbox: Sandbox) {
+  const proc = await sandbox.commands.spawn("sleep 30");
+  await proc.kill("SIGINT"); // SIGINT first, SIGKILL after about 2 s
+  for await (const event of proc) {
+    if (event.type === "exit" && event.escalated) {
+      console.log(`needed SIGKILL after ${event.signal}`);
+    }
+  }
+}
+```
+
+Use `SIGKILL` directly when you need the process gone without waiting for the grace period.
