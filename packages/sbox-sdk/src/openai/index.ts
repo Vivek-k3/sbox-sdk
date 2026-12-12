@@ -96,7 +96,9 @@ function buildTool(name: string, build: () => Tool): Tool {
     throw new SandboxError(
       "Validation",
       `@openai/agents rejected the "${name}" tool definition. sbox-sdk/openai ` +
-        "needs @openai/agents >=0.12; upgrade with `npm install @openai/agents@latest`.",
+        "needs @openai/agents >=0.12; upgrade with `npm install @openai/agents@latest` " +
+        "(pass `--force` if @cloudflare/sandbox is also installed, since npm " +
+        "flags its @openai/agents peer as invalid).",
       { cause: error }
     );
   }
