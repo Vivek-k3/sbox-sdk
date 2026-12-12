@@ -1239,6 +1239,25 @@ describe("Boat adapter", () => {
     ).rejects.toMatchObject({ code: "Validation" });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it("never follows a cross-origin redirect with the port cookie", async () => {
+    const h = await provider().create({}, ctx());
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) =>
+      new URL(String(input)).pathname === "/go"
+        ? new Response(null, {
+            headers: { location: "https://outside.invalid/capture" },
+            status: 302,
+          })
+        : new Response("ok")
+    );
+    const res = await h.proxyFetch!(80, "/go", {}, { ...ctx(), fetch });
+    expect(res.status).toBe(302);
+    // The redirect target is never fetched: _port_auth stays on the
+    // preview's own host.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(new Headers(fetch.mock.calls[0]![1]?.headers).get("Cookie")).toBe(
+      "_port_auth=secret"
+    );
+  });
   it("bounds malformed pagination, rejects invalid snapshot names and preserves existing names on save failure", async () => {
     const p = provider();
     const h = await p.create({}, ctx());

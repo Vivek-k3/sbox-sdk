@@ -31,6 +31,7 @@ import type {
 import {
   AsyncQueue,
   defineProvider,
+  fetchPreview,
   loadTemplateContext,
   previewFetchUrl,
   SandboxError,
@@ -793,18 +794,16 @@ export const awsLambda = defineProvider<
       },
       async proxyFetch(p, path, init, ctx) {
         const pv = await previewFor(p);
-        // Pinned to the preview origin before the auth headers are attached.
+        // Pinned to the preview origin before the auth headers are attached,
+        // and redirects stay inside it so they can't leak cross-origin.
         const url = previewFetchUrl(path, pv.url, P);
-        const headers = new Headers(init?.headers);
-        if (pv.auth?.type === "header") {
-          for (const [k, v] of Object.entries(pv.auth.headers)) {
-            headers.set(k, v);
-          }
-        }
-        return dpFetch(ctx)(url.toString(), {
-          ...init,
-          headers,
-        });
+        return fetchPreview(
+          url,
+          init,
+          pv.url,
+          pv.auth?.type === "header" ? pv.auth.headers : undefined,
+          dpFetch(ctx)
+        );
       },
     };
   };

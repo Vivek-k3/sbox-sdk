@@ -7,6 +7,7 @@ import { createExecHandle } from "./exec.js";
 import {
   assertPreviewFetchPath,
   browserUrl,
+  fetchPreview,
   normalizePreview,
   previewFetchUrl,
 } from "./preview.js";
@@ -137,6 +138,20 @@ describe("previews", () => {
     expect(previewFetchUrl("/a/../../b", base).toString()).toBe(
       "https://3000-sb.memory.local/b"
     );
+    // Path-routed previews: the caller path joins UNDER the base pathname
+    // and `..` cannot climb above it.
+    const gw = "https://gw.example.com/sb-abc123/";
+    expect(previewFetchUrl("/x", gw).toString()).toBe(
+      "https://gw.example.com/sb-abc123/x"
+    );
+    expect(previewFetchUrl(undefined, gw).toString()).toBe(gw);
+    expect(previewFetchUrl("/", gw).toString()).toBe(gw);
+    expect(previewFetchUrl("/a/../b", gw).toString()).toBe(
+      "https://gw.example.com/sb-abc123/b"
+    );
+    for (const escaping of ["/../other/x", "/%2e%2e/other", "/a/../../x"]) {
+      expect(() => previewFetchUrl(escaping, gw)).toThrow(SandboxError);
+    }
     for (const bad of [
       "//evil.example/x",
       "https://evil.example/x",
@@ -172,6 +187,148 @@ describe("previews", () => {
     expect(() =>
       browserUrl({ port: 1, token: "t", url: "https://h.example.com" })
     ).toThrow(NotSupportedError);
+  });
+});
+
+describe("fetchPreview", () => {
+  const recordingFetch = (
+    answer: (url: string) => Response
+  ): {
+    calls: { auth: string | null; url: string }[];
+    fetch: typeof fetch;
+  } => {
+    const calls: { auth: string | null; url: string }[] = [];
+    const impl = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        auth: new Headers(init?.headers).get("x-preview-key"),
+        url: String(input),
+      });
+      return answer(String(input));
+    }) as typeof fetch;
+    return { calls, fetch: impl };
+  };
+
+  it("never sends credentials to a foreign origin, and returns the 302", async () => {
+    const { calls, fetch } = recordingFetch(
+      () =>
+        new Response(null, {
+          headers: { location: "https://evil.example/x" },
+          status: 302,
+        })
+    );
+    const res = await fetchPreview(
+      "https://gw.example.com/sb/a",
+      undefined,
+      "https://gw.example.com/sb/",
+      { "x-preview-key": "s3cret" },
+      fetch
+    );
+    expect(res.status).toBe(302);
+    // The foreign target is never fetched at all: credentials can't leak.
+    expect(calls).toEqual([
+      { auth: "s3cret", url: "https://gw.example.com/sb/a" },
+    ]);
+  });
+
+  it("follows same-origin redirects inside the prefix, with credentials", async () => {
+    const { calls, fetch } = recordingFetch((url) =>
+      url.endsWith("/sb/a")
+        ? new Response(null, {
+            headers: { location: "/sb/b" },
+            status: 302,
+          })
+        : new Response("done")
+    );
+    const res = await fetchPreview(
+      "https://gw.example.com/sb/a",
+      undefined,
+      "https://gw.example.com/sb/",
+      { "x-preview-key": "s3cret" },
+      fetch
+    );
+    expect(await res.text()).toBe("done");
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://gw.example.com/sb/a",
+      "https://gw.example.com/sb/b",
+    ]);
+    expect(calls.every((c) => c.auth === "s3cret")).toBe(true);
+  });
+
+  it("does not follow a same-origin redirect outside the path prefix", async () => {
+    const { calls, fetch } = recordingFetch(
+      () =>
+        new Response(null, {
+          headers: { location: "/other-sandbox/x" },
+          status: 302,
+        })
+    );
+    const res = await fetchPreview(
+      "https://gw.example.com/sb/a",
+      undefined,
+      "https://gw.example.com/sb/",
+      { "x-preview-key": "s3cret" },
+      fetch
+    );
+    expect(res.status).toBe(302);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("caps redirect loops and hands back the last 3xx", async () => {
+    const { calls, fetch } = recordingFetch(
+      (url) =>
+        new Response(null, {
+          headers: { location: url },
+          status: 302,
+        })
+    );
+    const res = await fetchPreview(
+      "https://gw.example.com/sb/a",
+      undefined,
+      "https://gw.example.com/sb/",
+      undefined,
+      fetch
+    );
+    expect(res.status).toBe(302);
+    expect(calls.length).toBeLessThanOrEqual(6);
+    expect(calls.length).toBeGreaterThan(1);
+  });
+
+  it("honours a caller-specified redirect: manual", async () => {
+    const { calls, fetch } = recordingFetch(
+      () =>
+        new Response(null, {
+          headers: { location: "/sb/b" },
+          status: 302,
+        })
+    );
+    const res = await fetchPreview(
+      "https://gw.example.com/sb/a",
+      { redirect: "manual" },
+      "https://gw.example.com/sb/",
+      { "x-preview-key": "s3cret" },
+      fetch
+    );
+    expect(res.status).toBe(302);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps credentials inside the facade fallback on redirects", async () => {
+    const { calls, fetch } = recordingFetch(
+      () =>
+        new Response(null, {
+          headers: { location: "https://evil.example/x" },
+          status: 302,
+        })
+    );
+    const client = createSandboxClient({ fetch, telemetry: false });
+    const sb = await client.create();
+    const res = await sb.ports!.fetch(3000, "/x");
+    expect(res.status).toBe(302);
+    // One request only: the cross-origin target is never fetched.
+    expect(calls).toHaveLength(1);
+    expect(new URL(calls[0]!.url).origin).toBe(
+      `https://3000-${sb.id}.memory.local`
+    );
   });
 });
 

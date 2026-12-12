@@ -26,6 +26,7 @@ import {
   base64ToBytes,
   bytesToBase64,
   defineProvider,
+  fetchPreview,
   loadTemplateContext,
   previewFetchUrl,
   SandboxError,
@@ -1157,15 +1158,18 @@ const factory = defineProvider<Agent37Caps, Agent37Instance, Agent37Options>(
           }));
         },
         async proxyFetch(port, path, init, ctx) {
-          // Pinned to the preview origin before the API key is attached.
-          const url = previewFetchUrl(path, previewUrl(id, port), P);
+          // Pinned to the preview origin before the API key is attached, and
+          // redirects stay inside it so the key can't leak cross-origin.
+          const base = previewUrl(id, port);
+          const url = previewFetchUrl(path, base, P);
           const apiKey = opts.apiKey ?? envVar(ENV_KEY) ?? "";
-          const headers = new Headers(init?.headers);
-          headers.set("x-agent37-key", apiKey);
-          return (opts.fetch ?? ctx.fetch)(url.toString(), {
-            ...init,
-            headers,
-          });
+          return fetchPreview(
+            url,
+            init,
+            base,
+            { "x-agent37-key": apiKey },
+            opts.fetch ?? ctx.fetch
+          );
         },
 
         async setEgressPolicy(policy, ctx) {

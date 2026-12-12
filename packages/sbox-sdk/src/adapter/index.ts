@@ -167,7 +167,9 @@ export {
   normalizePreview,
   browserUrl,
   assertPreviewFetchPath,
+  fetchPreview,
   previewFetchUrl,
+  previewPathPrefix,
 } from "../internal/preview.js";
 export type { BuiltExec } from "../internal/shell.js";
 

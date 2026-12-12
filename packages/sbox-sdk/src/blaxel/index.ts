@@ -27,12 +27,13 @@ import type {
 } from "@blaxel/core";
 
 import {
-  assertPreviewFetchPath,
   AsyncQueue,
   defaultTemplateName,
   defineProvider,
   loadTemplateContext,
   parseDockerfile,
+  previewFetchUrl,
+  previewPathPrefix,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -1039,10 +1040,18 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
           path: string | undefined,
           init: RequestInit | undefined
         ): Promise<Response> {
-          // The upstream SDK joins `path` onto its own base URL; reject
-          // anything that could leave the preview origin before delegating.
-          assertPreviewFetchPath(path, PROVIDER);
-          return inst.fetch(port, path, init);
+          // The upstream SDK concatenates `${sandboxUrl}/port/${port}${path}`
+          // and the request URL parser then normalizes it: a `..` segment
+          // would climb out of the port route into another sandbox's routes
+          // on the shared host, with workspace credentials attached. Resolve
+          // the path under the port prefix first so escaping `..` is rejected
+          // and the rest is handed upstream already normalized.
+          const guard = new URL(`https://port.invalid/port/${port}/`);
+          const resolved = previewFetchUrl(path, guard.toString(), PROVIDER);
+          const rel =
+            resolved.pathname.slice(previewPathPrefix(guard).length) +
+            resolved.search;
+          return inst.fetch(port, rel === "" ? "/" : rel, init);
         },
 
         raw: inst,
