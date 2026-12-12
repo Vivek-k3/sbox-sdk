@@ -19,7 +19,7 @@ Every tool call goes through your workspace's gateway, the same as a call from t
 
 ## Connect
 
-Create an API key under **API keys** in the dashboard. Keep it out of files you commit. The snippets below read it from `SBOX_API_KEY` where the client allows it.
+Create an API key under **API keys** in the dashboard. Keep it out of files you commit. The `.mcp.json` and Cursor snippets read it from `SBOX_API_KEY`. The `claude mcp add` command stores the key as typed, in your local Claude Code config.
 
 The server takes API keys only. It has no OAuth sign-in yet.
 
@@ -76,7 +76,7 @@ Open **Settings**, then **Developer**, then **Edit Config**, and add this to `cl
       "command": "npx",
       "args": [
         "-y",
-        "mcp-remote@0.17.2",
+        "mcp-remote@0.18.3",
         "https://api.sbox-sdk.dev/mcp",
         "--header",
         "Authorization:${SBOX_AUTH}"
@@ -115,23 +115,23 @@ Sandboxes the session creates carry that id. They count against that customer's 
 | `sbox_process_start`  | Start a long-running command in the background. Returns a `processId`.                                      |
 | `sbox_process_output` | Return the output a background process wrote since the last call, and whether it is still running.          |
 | `sbox_process_kill`   | Stop a background process.                                                                                  |
-| `sbox_expose_port`    | Expose a port and return its public preview URL. Only works when your routes support previews.              |
+| `sbox_expose_port`    | Expose a port and return its public preview URL. Only listed when your routes support previews.             |
 
 ## Limits
 
-| Limit                                | Value                                                                                                                 |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| Sandboxes per session at once        | 5                                                                                                                     |
-| Default sandbox lifetime             | 1 hour, on providers that support a lifetime                                                                          |
-| Longest lifetime `ttlMs` may ask for | 24 hours                                                                                                              |
-| Command timeout                      | 120 seconds by default, 240 seconds at most. Use `sbox_process_start` for longer work.                                |
-| Output per stream per call           | 20,000 characters. Longer output is cut, keeping the start and the end, and marked `[sbox: output truncated`.         |
-| `sbox_fs_read` file size             | 1 MiB. Binary files are refused. Read them with `sbox_exec`.                                                          |
-| Background processes                 | 10 per sandbox and 20 per session. A process stops counting once it is killed, or has exited and its output was read. |
-| Open sessions                        | 20 per API key and 50 per client IP, not counting idle ones. More get HTTP 429.                                       |
-| Session idle timeout                 | 1 hour                                                                                                                |
-| Request body                         | 4 MiB                                                                                                                 |
-| Batched JSON-RPC requests            | Refused from protocol version `2025-06-18` on. On older versions a batch runs one message at a time.                  |
+| Limit                                | Value                                                                                                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sandboxes per session at once        | 5                                                                                                                                                                                                         |
+| Default sandbox lifetime             | 1 hour, on providers that support a lifetime                                                                                                                                                              |
+| Longest lifetime `ttlMs` may ask for | 24 hours                                                                                                                                                                                                  |
+| Command timeout                      | 120 seconds by default, 240 seconds at most. Use `sbox_process_start` for longer work.                                                                                                                    |
+| Output per stream per call           | 20,000 characters. `sbox_exec` keeps the start and the end. `sbox_fs_read` and `sbox_fs_list` keep the start. `sbox_process_output` keeps the latest output. Cuts are marked `[sbox: output truncated…]`. |
+| `sbox_fs_read` file size             | 1 MiB. Binary files are refused. Read them with `sbox_exec`.                                                                                                                                              |
+| Background processes                 | 10 per sandbox and 20 per session. A process stops counting once it is killed, or has exited and its output was read.                                                                                     |
+| Open sessions                        | 20 per API key and 50 per client IP, not counting idle ones. More get HTTP 429.                                                                                                                           |
+| Session idle timeout                 | 1 hour                                                                                                                                                                                                    |
+| Request body                         | 4 MiB                                                                                                                                                                                                     |
+| Batched JSON-RPC requests            | Refused from protocol version `2025-06-18` on. On older versions a batch runs one message at a time.                                                                                                      |
 
 Your workspace's budgets and the API's per-key rate limits apply as they do on `/v1`. A refused create, whether from a spend cap or the session limit, comes back as a tool error the agent can read. It is not a failed HTTP request.
 
@@ -148,22 +148,27 @@ If a client disappears and its key is never used again, its sandboxes stay up un
 
 ## Security
 
-- Provider keys never reach the agent. The gateway refuses responses that carry one. The MCP server also scrubs your workspace's provider key values and your sbox API key from all tool output, file reads included.
+- Provider keys never reach the agent. The gateway refuses responses that carry one. The MCP server also scrubs the provider credentials the gateway loaded for the call, and your sbox API key, from all tool output, file reads included.
 - Output is scrubbed before it is cut, so a cut never shows part of a key. Scrubbing covers raw, URL-encoded, base64, JSON-escaped and, for keys of 16 bytes or more, hex forms.
 - Background processes keep their output in files under `/tmp/.sbox-mcp/` inside the sandbox.
 - `sbox_expose_port` only returns public URLs. Anyone with the URL can reach the port.
 
 ### Allowed hosts and origins
 
-`/mcp` answers only on the API's own host, `api.sbox-sdk.dev`. A request for any other host gets a 403. This protects against DNS rebinding.
+`/mcp` answers only on the API's own hosts. A request for any other host gets a 403. This protects against DNS rebinding.
 
 Requests with no `Origin` header work. That covers command-line tools, editors and server-side clients. A request from a browser page carries an `Origin` header. It is refused with a 403 unless the origin is on the server's allowlist. No browser origin is allowed by default, so you cannot call `/mcp` from a web page.
 
 ## Hosted and local MCP servers
 
-The SDK also has a local server, `sbox mcp`, that runs on your machine over stdio. It is rolling out too. See the [MCP server](/plugins/catalog/mcp) page.
+<Callout type="info" title="Rolling out">
+  The local `sbox mcp` server is not released yet. This section describes how it
+  works when it ships.
+</Callout>
 
-Both servers have the same 11 tool names and descriptions, and the same inputs apart from `sbox_create`, so an agent behaves the same on either. They differ in where they run and what they use.
+The SDK also has a local server, `sbox mcp`, that runs on your machine over stdio.
+
+Both servers use the same tool names, and the same inputs apart from `sbox_create`. Descriptions carry each server's own limits. Up to 11 tools, because `sbox_expose_port` is only offered when the provider can expose ports. They differ in where they run and what they use.
 
 |                      | Hosted (`/mcp`)                              | Local (`sbox mcp`)                                                                         |
 | -------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -174,7 +179,7 @@ Both servers have the same 11 tool names and descriptions, and the same inputs a
 | Longest command      | 240 seconds                                  | 600 seconds                                                                                |
 | `sbox_create` inputs | `template`, `env`, `ttlMs`, `customerId`     | Also `size`, on providers with sizes                                                       |
 | Cleanup              | On `DELETE`, or after 1 hour idle            | When the client exits or closes stdin                                                      |
-| Offline use          | No                                           | Yes, with `sbox mcp memory`                                                                |
+| Offline use          | No                                           | Only the in-memory test provider (`sbox mcp memory`), which has no real machine            |
 
 Use the hosted server when you want one config for a team, no provider keys on laptops, and budgets and records in the dashboard. Use the local server when you want a specific provider, or no network dependency.
 
@@ -182,7 +187,3 @@ Use the hosted server when you want one config for a team, no provider keys on l
 
 - **OAuth sign-in.** The server takes API keys only. Claude's and ChatGPT's connector directories, and Claude Desktop's Connectors settings, need OAuth.
 - **Server-initiated messages.** `GET /mcp` returns 405. Every response comes back on its own POST.
-
-## API reference
-
-The OpenAPI spec for the gateway is coming. It will be served at `https://api.sbox-sdk.dev/openapi.json`. This page will link to it once it is live.

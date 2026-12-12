@@ -28,23 +28,24 @@ The Sandboxes page lists every sandbox your workspace ran through the gateway, a
 | Age       | How long it has run, or how long it ran.     |
 | Est. cost | Estimated spend for this sandbox.            |
 
-Est. cost uses the same estimate that budgets use. See [How spend estimates work](/cloud/spend-estimates). A sandbox on an unpriced route shows as unpriced and counts $0.
+Est. cost uses the same estimate that budgets use. See [How spend estimates work](/cloud/spend-estimates). A sandbox on an unpriced route counts $0. The list shows a dash for it, and the detail page shows "Unpriced".
 
 ### Status
 
-| Status  | Meaning                                                                         |
-| ------- | ------------------------------------------------------------------------------- |
-| Running | The sandbox is up.                                                              |
-| Ended   | It ended some other way, such as a destroy through the gateway.                 |
-| Stopped | Someone stopped it from the dashboard.                                          |
-| Reaped  | The orphan reaper destroyed it, either when idle or at the end of its lifetime. |
-| Lost    | sbox could not find it at the provider.                                         |
+| Status              | Meaning                                                                         |
+| ------------------- | ------------------------------------------------------------------------------- |
+| Running             | The sandbox is up.                                                              |
+| Ended               | It ended some other way, such as a destroy through the gateway.                 |
+| Stopped             | Someone stopped it from the dashboard.                                          |
+| Stopped by hard cap | A hard cap destroyed it. Shown under All and Ended.                             |
+| Reaped              | The orphan reaper destroyed it, either when idle or at the end of its lifetime. |
+| Lost                | sbox could not find it at the provider.                                         |
 
 A sandbox can also carry a **Blocked** flag. That means the gateway blocked the response that created it, so your code never received its id. Destroy it if nothing uses it.
 
 ### Filters
 
-Use the status tabs (All, Running, Ended, Stopped, Reaped, Lost) and the **Provider**, **Project** and **Customer** filters. Every view is a plain link, so you can share it.
+Use the status tabs (All, Running, Ended, Stopped, Reaped, Lost) and the **Provider**, **Project** and **Customer** filters. The Ended tab shows every ended sandbox, however it ended. Every view is a plain link, so you can share it.
 
 ### Sandbox detail
 
@@ -114,7 +115,7 @@ Your plan sets how far back the Sandboxes events and the Activity page go.
 | Free | 7 days  |
 | Pro  | 30 days |
 
-On Free, the 24h and 7d ranges work. The 30d range shows as "30d · Pro" and links to billing. A custom range is cut to your window at both ends, and the page says so when it does.
+On Free, the 1h, 24h and 7d ranges work. The 30d range shows as "30d · Pro" and links to billing. A custom range is cut to your window at both ends, and the page says so when it does.
 
 ## Related
 

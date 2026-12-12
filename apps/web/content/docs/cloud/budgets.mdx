@@ -19,7 +19,7 @@ Spend is an estimate, not a bill. See [How spend estimates work](/cloud/spend-es
 ## When caps are checked
 
 - Caps are checked when a sandbox is created. A create that would start while any cap is reached is refused.
-- By default, caps never stop a running sandbox. Sandboxes that are already running keep running and keep adding to the estimate, so spend can end the month above a cap. To stop them too, turn on a [hard cap](#hard-caps).
+- Caps never stop a running sandbox. Sandboxes that are already running keep running and keep adding to the estimate, so spend can end the month above a cap. A hard cap, which is rolling out, can stop them too. See [Hard caps](#hard-caps).
 - A cap of $0 refuses every create right away.
 
 ## Alerts
@@ -99,7 +99,7 @@ Before it stops anything under a cap, and again after every three stops, the gat
 
 By default a hard cap stops sandboxes at the first check after spend reaches 100%. To wait first, set **Hard cap grace period** under Routing, from 0 to 1440 minutes. It is one setting for every hard cap in the workspace.
 
-The wait counts from when that version of the cap first reached 100% as a hard cap. Raising the cap, or turning the hard cap on after the 100% alert already went out, starts a new wait.
+The wait counts from when that version of the cap first reached 100% as a hard cap. Raising the cap, or turning the hard cap on after the 100% alert already went out, starts a new wait. So does a 45-minute gap in which the cap isn't a hard cap at 100%.
 
 ### Stopping is best effort
 
@@ -110,6 +110,7 @@ The gateway leaves a sandbox running and tells you in the alert if:
 - The provider could not be reached when it tried to destroy it.
 - The credential that created it is gone, or could not be matched to it with certainty.
 - The check ran out of time or hit its limit before reaching it. It is retried on the next check.
+- sbox could not record the alert for the stop, so it stopped destroying under that cap for now. The next check continues.
 
 If sbox cannot read your spend for a workspace, it destroys nothing there in that check.
 
@@ -134,7 +135,7 @@ Creates are refused as usual while the cap is reached. See [Handling a refusal](
 
 ### The `budget.stopped` alert
 
-Each check that stops sandboxes under a cap sends one `budget.stopped` alert. Owners and admins get it by email. On Pro it also goes to your webhook, signed with `sbox-signature` like other alerts.
+Each check that stops sandboxes under a cap sends one `budget.stopped` alert. Owners and admins get it by email. The email goes out on every plan unless email alerts are off. On Pro it also goes to your webhook, signed with `sbox-signature` like other alerts.
 
 ```json
 {
@@ -157,20 +158,20 @@ Each check that stops sandboxes under a cap sends one `budget.stopped` alert. Ow
 }
 ```
 
-| Field        | Meaning                                                                                       |
-| ------------ | --------------------------------------------------------------------------------------------- |
-| `scope`      | `account` for the workspace cap, or `project`, `key` or `customer`.                           |
-| `customerId` | Set for customer caps, otherwise `null`.                                                      |
-| `projectId`  | The cap's project. `null` for the workspace cap.                                              |
-| `subject`    | The id of what the cap applies to. `label` is its display name.                               |
-| `sandboxIds` | The sandboxes this check destroyed.                                                           |
-| `notStopped` | Sandboxes in scope it left running. `reason` is `no-credential`, `destroy-failed` or `limit`. |
+| Field        | Meaning                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `scope`      | `account` for the workspace cap, or `project`, `key` or `customer`.                                               |
+| `customerId` | Set for customer caps, otherwise `null`.                                                                          |
+| `projectId`  | The cap's project. `null` for the workspace cap.                                                                  |
+| `subject`    | The id of what the cap applies to. `label` is its display name.                                                   |
+| `sandboxIds` | The sandboxes this check destroyed.                                                                               |
+| `notStopped` | Sandboxes in scope it left running. `reason` is `no-credential`, `destroy-failed`, `limit` or `alert-unrecorded`. |
 
 If a check cannot stop some sandboxes and stops none, you get one alert for that cap per month. The `budget.threshold` and `budget.blocked` payloads now also carry `onLimit`, which is `refuse_new` or `stop_running`.
 
 ### Plans
 
-Workspace, project and API-key hard caps are on every plan. Customer hard caps need Pro, like per-customer caps. On Free you can keep an existing customer hard cap or turn it off, but not turn it on, and it acts as a normal cap that only refuses new creates. Webhook delivery of `budget.stopped` needs Pro. The email goes out on every plan.
+Workspace, project and API-key hard caps are on every plan. Customer hard caps need Pro, like per-customer caps. On Free you can keep an existing customer hard cap or turn it off, but not turn it on, and it acts as a normal cap that only refuses new creates. Webhook delivery of `budget.stopped` needs Pro. The email goes out on every plan unless email alerts are off.
 
 ### $0 hard caps are refused
 
@@ -178,4 +179,4 @@ A hard cap needs a budget above $0. The dashboard and the server both refuse a $
 
 ### Confirmation
 
-If you save a hard cap that is already at or below this month's estimated spend, and sandboxes are running in its scope, the dashboard asks first. The **Stop running sandboxes?** dialog names how many will be destroyed. Choose **Save and stop them** to go ahead. They are stopped at the next check, within 15 minutes.
+If you save a hard cap that is already at or below this month's estimated spend, and sandboxes are running in its scope, the dashboard asks first. The **Stop running sandboxes?** dialog names how many will be destroyed. Choose **Save and stop them** to go ahead. They are stopped at the next check, or after the grace period if you set one.
