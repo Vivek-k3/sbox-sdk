@@ -212,6 +212,8 @@ claude mcp add --transport http sbox https://api.sbox-sdk.dev/mcp \
 
 Calls go through your workspace's gateway like any other [sbox cloud](/cloud) request, so your routing, provider keys and spend caps apply. Sandboxes stay tied to the session that created them and are destroyed when it ends, or after an hour idle.
 
+The MCP registry lists only this hosted server for now. The local `sbox mcp` server joins it once it runs from a plain `npx`, which needs its MCP SDK to become a regular dependency or a wrapper package. Until then, use the `-p` form in the install commands above.
+
 <Tabs items={["Claude Code", "Cursor"]}>
   <Tab value="Claude Code">
     ```json title=".mcp.json"

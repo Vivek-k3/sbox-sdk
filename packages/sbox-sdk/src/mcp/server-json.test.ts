@@ -2,18 +2,19 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-// The official MCP registry reads `server.json` and checks that the published
-// npm package's `mcpName` equals the server name. These checks catch the two
-// ways that listing breaks silently: a renamed server and a stale pointer.
+// The official MCP registry reads `server.json`. Only the hosted remote is
+// listed for now. These checks catch the ways that listing breaks silently: a
+// malformed server name, an over-long description, a changed endpoint.
 const read = (file: string) =>
   JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), "utf-8"));
 
 describe("server.json", () => {
   const server = read("server.json");
-  const pkg = read("package.json");
 
-  it("names the same server as package.json mcpName", () => {
-    expect(pkg.mcpName).toBe(server.name);
+  it("uses the 2025-12-11 registry schema and a valid server name", () => {
+    expect(server.$schema).toBe(
+      "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
+    );
     expect(server.name).toMatch(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
   });
 
@@ -22,18 +23,9 @@ describe("server.json", () => {
     expect(server.description.length).toBeLessThanOrEqual(100);
   });
 
-  it("points the npm package at this package's mcp stdio command", () => {
-    const [npm] = server.packages;
-    expect(npm.registryType).toBe("npm");
-    expect(npm.registryBaseUrl).toBe("https://registry.npmjs.org");
-    expect(npm.identifier).toBe(pkg.name);
-    expect(npm.transport.type).toBe("stdio");
-    expect(npm.packageArguments[0]).toMatchObject({
-      type: "positional",
-      value: "mcp",
-    });
-    expect(npm.version).toBe(server.version);
-    expect(pkg.bin.sbox).toBeDefined();
+  it("lists only the hosted remote until sbox mcp runs from a plain npx", () => {
+    expect(server.packages).toBeUndefined();
+    expect(server.remotes).toHaveLength(1);
   });
 
   it("lists the hosted endpoint as streamable HTTP with Bearer auth", () => {
@@ -45,13 +37,5 @@ describe("server.json", () => {
     );
     expect(auth).toMatchObject({ isRequired: true, isSecret: true });
     expect(auth.value).toMatch(/^Bearer \{\w+\}$/);
-  });
-
-  it("documents only environment variables the CLI reads", () => {
-    const cli = readFileSync(new URL("../cli.ts", import.meta.url), "utf-8");
-    const args = readFileSync(new URL("args.ts", import.meta.url), "utf-8");
-    for (const v of server.packages[0].environmentVariables) {
-      expect(cli + args, v.name).toContain(v.name);
-    }
   });
 });
