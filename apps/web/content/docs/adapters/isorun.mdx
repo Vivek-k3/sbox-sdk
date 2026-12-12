@@ -1,0 +1,173 @@
+---
+title: Isorun
+icon: isorun
+description: Linux microVMs from Isorun, booted from any pinned OCI image. Buffered exec with real exit codes, raw-byte files, hibernate with memory, snapshots, fork, egress rules at create and header-authenticated port URLs, over Isorun's REST API with no peer SDK.
+---
+
+<ProviderLinks provider="isorun" />
+
+<Callout type="warn">
+  This adapter is verified offline only, against a fake of Isorun's documented
+  REST API. It has not run against a live Isorun account yet. See [Known
+  limitations](#known-limitations) for what that leaves open.
+</Callout>
+
+## Installation
+
+The adapter calls Isorun's REST API with `fetch`, so it needs **no peer dependency** and runs on Node 20+, Bun, Deno and edge runtimes.
+
+```package-install
+sbox-sdk
+```
+
+It doesn't wrap the official [`isorun`](https://www.npmjs.com/package/isorun) package. That package needs Node 22.19 or newer and `undici`, and its `readFile()` decodes files as UTF-8, so binary files would not round-trip.
+
+## Usage
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { isorun } from "sbox-sdk/isorun";
+
+const client = createSandboxClient({
+  provider: isorun({ apiKey: process.env.ISORUN_API_KEY! }),
+});
+
+const sandbox = await client.create({
+  template: "python:3.12-slim",
+  resources: { vcpus: 2, memoryMB: 4096 },
+  lifecycle: { idleTimeoutMs: 15 * 60_000 },
+  network: {
+    mode: "allow-list",
+    domains: ["pypi.org", "files.pythonhosted.org"],
+  },
+});
+
+const r = await sandbox.commands.run("pip install requests", {
+  timeoutMs: 180_000,
+});
+console.log(r.exitCode, r.stderr);
+
+// Filesystem and memory kept; the id stays the same.
+await sandbox.pause();
+await sandbox.resume();
+
+// A snapshot boots new sandboxes; fork clones the running one.
+const ref = await sandbox.snapshots!.create();
+const copy = await client.create({ fromSnapshot: ref });
+const [a, b] = await sandbox.fork({ count: 2 });
+```
+
+## Authentication
+
+| Option   | Env var          | Required | Notes                                                                        |
+| -------- | ---------------- | :------: | ---------------------------------------------------------------------------- |
+| `apiKey` | `ISORUN_API_KEY` |   yes    | From [app.isorun.ai](https://app.isorun.ai); sent as `Authorization: Bearer` |
+| `apiUrl` | `ISORUN_API_URL` |    no    | Runner URL. Derived from the key's region when omitted                       |
+
+An Isorun API key belongs to an organization in one region (US or EU), and the key carries that region: `isorun_live_us_...` talks to `https://run-us.isorun.ai`. There is no region to choose per sandbox.
+
+`client.verify()` lists your active sandboxes (`GET /v1/runs`); it never creates anything.
+
+## Options
+
+<AutoTypeTable
+  path="../../packages/sbox-sdk/src/isorun/index.ts"
+  name="IsorunOptions"
+/>
+
+## Spec mapping
+
+| `SandboxSpec` field                                                                                                                                                                                        | Isorun                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `template` (an image reference such as `python:3.12`)                                                                                                                                                      | `image`. Default `node:22-slim` (the `image` option)                                       |
+| `fromSnapshot`                                                                                                                                                                                             | `POST /v1/runs/restore`: a new sandbox from the snapshot                                   |
+| `resources.vcpus` / `memoryMB` / `diskMB`                                                                                                                                                                  | `vcpus` / `mem_mib` / `disk_mib`                                                           |
+| `lifecycle.idleTimeoutMs` (with `onIdle: "destroy"`)                                                                                                                                                       | `timeout`, whole seconds: Isorun destroys the sandbox after that long idle (default 300 s) |
+| `network`                                                                                                                                                                                                  | `network: { allow, deny }`, or `network_profile: "locked-down"` for `block-all`            |
+| `env`, `secrets` (inline `value`)                                                                                                                                                                          | written to `/tmp/.sbox-env.sh` in the sandbox, which every command sources                 |
+| `metadata`                                                                                                                                                                                                 | not stored: Isorun sandboxes have no labels                                                |
+| `ports`                                                                                                                                                                                                    | nothing to declare: every port is reachable through the proxy                              |
+| `region`                                                                                                                                                                                                   | must match the key's region                                                                |
+| `name`, `volumes`, GPUs, `shmMB`, `lifecycle.maxAgeMs`, `onIdle: "pause"` or `"stop"`, `autoResume`, `network.inject`, secrets without a value or with `mode: "egress"`, a `latest` / `lts` / `stable` tag | rejected with a `Validation` error                                                         |
+
+A sandbox restored from a snapshot keeps the snapshot's size and network policy, so `resources` and `network` with `fromSnapshot` throw `Validation`. `idleTimeoutMs` and `env` still apply.
+
+Pin image tags. Isorun rejects `latest`, `lts` and `stable` at create time, and the adapter checks this before the request. The first boot of an image on a runner pulls and prepares it (10 to 60 seconds); later boots are fast.
+
+To keep API keys out of the sandbox, pass `isorun({ credentials: { openai: process.env.OPENAI_API_KEY! } })`. Isorun's host proxy injects the key into outbound requests to that service, and the sandbox only sees a placeholder. See [Credential injection](https://docs.isorun.ai/security/credential-injection).
+
+## Lifecycle and states
+
+`pause()` hibernates the sandbox: filesystem, memory and running processes are kept, and `resume()` brings it back with the same id. Established outbound TCP connections are reset by the resume. `setTimeout(ms)` resets Isorun's auto-destroy timer to that many seconds.
+
+| Isorun status | `SandboxState` |
+| ------------- | -------------- |
+| `running`     | `running`      |
+| `hibernated`  | `paused`       |
+| `destroyed`   | `destroyed`    |
+| anything else | `unknown`      |
+
+## Commands
+
+Each command is one `POST /v1/runs/{id}/exec` that returns when the command exits, with its exit code and separate stdout and stderr. The API takes no cwd, env or user per command, so the core prefixes `cd` and `export` to the command, and a `user` option throws `Validation`. Commands without `timeoutMs` are sent with a 10 minute server-side limit (the `execTimeoutMs` option), because Isorun's own default is 30 seconds.
+
+## Previews and browser auth
+
+Isorun reaches any port your code listens on through the runner at `<apiUrl>/v1/runs/<id>/proxy/<port>/`. That URL needs your API key: `ports.expose(port)` returns `auth: { type: "header", headers: { Authorization: "Bearer <your API key>" } }`. A browser can't send that header, so `previewBrowserAuth` is `false`, and `{ visibility: "public" }` throws `Validation`. Don't hand these URLs or headers to end users; proxy them from your own backend. `ports.fetch(port, path)` calls the port with the header for you.
+
+## Capabilities
+
+| Capability                                                                                    |    Level    | Notes                                                                      |
+| --------------------------------------------------------------------------------------------- | :---------: | -------------------------------------------------------------------------- |
+| `list`                                                                                        |   native    | active sandboxes; no labels, so `list({ metadata })` throws `NotSupported` |
+| `filesUpload`                                                                                 |   native    | raw-byte upload and download; list, stat, mkdir and rename use the shell   |
+| `exposePort` / `privatePreview`                                                               |   native    | runner proxy, API key in a header                                          |
+| `proxiedFetch`                                                                                |   native    | requests to a port with the API key header                                 |
+| `pause`                                                                                       |   native    | hibernate: memory, processes and files kept                                |
+| `setTimeout`                                                                                  |   native    | resets the auto-destroy timer                                              |
+| `snapshot`                                                                                    |   native    | boot new sandboxes with `fromSnapshot`; `list()` and `delete()` work too   |
+| `fork`                                                                                        |   native    | children copy the running parent's filesystem and memory                   |
+| `streaming`                                                                                   | unsupported | output arrives when the command exits (see below)                          |
+| `background` / `killProcess` / `stdin`                                                        | unsupported | buffered stdin is piped into the command by the core                       |
+| `egressControl`                                                                               | unsupported | rules are set at create only                                               |
+| `pty`                                                                                         | unsupported | the `/terminal` WebSocket protocol is not documented                       |
+| `volumes`                                                                                     | unsupported | persistent disks are documented for the SDK but not in the REST reference  |
+| `templateBuild`                                                                               | unsupported | pass any pinned OCI image as `template`                                    |
+| `region`                                                                                      | unsupported | fixed by the API key                                                       |
+| `metrics`                                                                                     | unsupported | only account-level usage is documented                                     |
+| `stop` / `ssh` / `gpu` / `secretsVault` / `filesWatch` / `codeInterpreter` / `statefulKernel` | unsupported |                                                                            |
+
+Flags: `perCommandEnvCwd: false`, `exitCodeNative: true`, `preservesMemoryOnPause: true`, `preservesDiskOnStop: false`, `previewModel: "tunnel"`, `previewBrowserAuth: false`, `resumeChangesId: false`, `idempotency: "none"`.
+
+### Create contract
+
+- **No idempotency.** Isorun has no idempotency key and no labels to look a retried create up by, so the core retries a create only after errors that prove no sandbox was made.
+- **Sizing is exact.** `vcpus`, `memoryMB` and `diskMB` are sent as given (defaults 1 vCPU, 1024 MiB, 4096 MiB).
+- **Timeouts are idle timeouts in whole seconds.** `idleTimeoutMs` is rounded up to a second. There is no wall-clock limit, so `maxAgeMs` is rejected.
+- **Rejected fields.** GPUs and `shmMB` throw `Validation`.
+
+| Field                       | Value               |
+| --------------------------- | ------------------- |
+| `idempotency`               | `none`              |
+| `specSupport.vcpus`         | `exact`             |
+| `specSupport.memoryMB`      | `exact`             |
+| `specSupport.diskMB`        | `exact`             |
+| `specSupport.shmMB`         | `rejected`          |
+| `specSupport.gpu`           | `rejected`          |
+| `specSupport.idleTimeoutMs` | `approximate`       |
+| `specSupport.maxAgeMs`      | `rejected`          |
+| `limits.idleTimeoutStepMs`  | 1000 (minimum 1000) |
+
+## Known limitations
+
+- **Not verified live.** The adapter follows Isorun's [API reference](https://docs.isorun.ai/api-reference) and the request shapes of the official SDK, and passes the conformance suite against a fake of that API. A few behaviours below are not documented by Isorun and are handled defensively until a live run confirms them.
+- **No live output.** Isorun documents an SSE endpoint (`POST /v1/runs/{id}/exec/stream`) with `stdout`, `stderr` and `exit` frames, but not what the `exit` frame carries, so the adapter doesn't use it yet.
+- **`kill()` drops the request.** Isorun has no call to signal a running command. `kill()` aborts the HTTP request and the handle rejects with an `aborted` error; the command may keep running in the sandbox until its timeout.
+- **Command timeouts.** Isorun doesn't document what a command past its `timeout` returns. A non-zero exit at or after the deadline is reported as a `Timeout` error, and the core's own timer is the backstop.
+- **Missing files.** Isorun doesn't document the download error for a missing file. On an error other than `404`, the adapter checks with `test -e` and throws `NotFound` when the file is absent.
+- **No metadata, no names.** `metadata` is accepted but not stored, `info.metadata` is always `{}`, `list({ metadata })` and `getOrCreate()` throw `NotSupported`, and `name` throws `Validation`.
+- **Sandbox env lives in a file.** `spec.env` and secrets are written to `/tmp/.sbox-env.sh`, which every command sources. Deleting that file drops them. A handle from `client.connect(id)` sources it if present.
+- **Port URLs carry your API key.** See [Previews and browser auth](#previews-and-browser-auth). One sentence on Isorun's port forwarding page calls these URLs anonymous, while the SDK reference and the API reference require the bearer header; the adapter always sends it.
+- **Snapshots.** `snapshots.create({ name })` doesn't store the name, `restore()` in place isn't available (use `client.create({ fromSnapshot })`), and `includesMemory` is left unset because Isorun doesn't say whether a snapshot keeps memory.
+- `fork()` throws if Isorun starts fewer children than asked, after destroying the ones it started.
+- Destroying a sandbox that is already gone is a no-op.

@@ -99,6 +99,7 @@ const ENV_OPTIONS: Record<string, Record<string, string>> = {
     projectId: "TENSORLAKE_PROJECT_ID",
   },
   styne: { apiKey: "STYNE_API_KEY", region: "STYNE_REGION" },
+  isorun: { apiKey: "ISORUN_API_KEY", apiUrl: "ISORUN_API_URL" },
   boxd: {
     apiKey: "BOXD_API_KEY",
     token: "BOXD_TOKEN",
@@ -235,6 +236,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   },
   styne: { caps: "STYNE_CAPS", factory: "styne", pkg: null },
   agent37: { caps: "AGENT37_CAPS", factory: "agent37", pkg: null },
+  isorun: { caps: "ISORUN_CAPS", factory: "isorun", pkg: null },
 };
 
 const LEVEL_SYMBOL: Record<CapabilityLevel, string> = {

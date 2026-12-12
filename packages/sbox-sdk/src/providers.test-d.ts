@@ -34,6 +34,7 @@ import type {
   TemplatesAPI,
   VolumesAPI,
 } from "./internal/types.js";
+import type { ISORUN_CAPS } from "./isorun/index.js";
 import type { LUXOR_CAPS } from "./luxor/index.js";
 import type { MARITIME_CAPS } from "./maritime/index.js";
 import type { MemoryCaps } from "./memory/index.js";
@@ -266,6 +267,21 @@ export function _providerTypeChecks(): void {
   expectTypeOf<
     Client<typeof AGENT37_CAPS>["volumes"]
   >().toEqualTypeOf<undefined>();
+  // REST-only: snapshots, fork and header-auth ports; egress at create only.
+  expectTypeOf<
+    Client<typeof ISORUN_CAPS>["templates"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    Client<typeof ISORUN_CAPS>["volumes"]
+  >().toEqualTypeOf<undefined>();
+  expectTypeOf<
+    SB<typeof ISORUN_CAPS>["snapshots"]
+  >().toEqualTypeOf<SnapshotsAPI>();
+  expectTypeOf<SB<typeof ISORUN_CAPS>["ports"]>().toEqualTypeOf<PortsAPI>();
+  expectTypeOf<SB<typeof ISORUN_CAPS>["network"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof ISORUN_CAPS>["pty"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof ISORUN_CAPS>["ssh"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<SB<typeof ISORUN_CAPS>["code"]>().toEqualTypeOf<undefined>();
 
   expectTypeOf<SB<typeof MARITIME_CAPS>["pty"]>().toEqualTypeOf<undefined>();
   expectTypeOf<SB<typeof MARITIME_CAPS>["ssh"]>().toEqualTypeOf<undefined>();

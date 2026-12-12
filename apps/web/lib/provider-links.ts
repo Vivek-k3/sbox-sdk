@@ -116,6 +116,11 @@ export const PROVIDER_LINKS: Record<string, ProviderLink[]> = {
       label: "SDK",
     },
   ],
+  isorun: [
+    { href: "https://isorun.ai", label: "Website" },
+    { href: "https://docs.isorun.ai", label: "Docs" },
+    { href: "https://docs.isorun.ai/api-reference", label: "API" },
+  ],
   luxor: [
     { href: "https://luxor.ai", label: "Website" },
     { href: "https://luxor.ai/docs/sandbox/sdk", label: "Docs" },
