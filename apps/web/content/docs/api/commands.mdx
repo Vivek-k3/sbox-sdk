@@ -42,7 +42,7 @@ Most providers stream natively (`streaming: "native"`). A few only offer an exec
 On Freestyle and Fly the adapter runs your command detached inside the sandbox (`nohup`, plus `setsid` when available), with stdout and stderr redirected to files under `/tmp/.sbox/<run id>`. It then polls those files with short execs, each returning only the bytes written since the last poll. So `for await`, `onStdout` / `onStderr` and the byte streams all deliver output while the command runs, and you also get:
 
 - stdout and stderr kept separate, and the real exit code;
-- a `kill(signal?)` that signals the command's process group;
+- a `kill(signal?)` that signals the command's process group — the requested signal is delivered first (a program that installs its own handler, like `process.on("SIGINT")`, exits with its real status), then escalates to SIGKILL after a 2 s grace period when the run is still alive. On escalation the exit event reports `128 + <requested signal>` and `signal: "SIG<requested>"` with `escalated: true`. SIGINT/SIGQUIT/SIGHUP are delivered this way because the detached launch marks them ignored for anything that does not install a handler — a plain `sleep` cannot receive them;
 - commands that outlive the provider's per-request exec limit (Fly's 600 s, Freestyle's five minutes). `timeoutMs` is enforced by the SDK instead: `TERM`, then `KILL` 2 s later, then a `Timeout` error;
 - `commands.spawn()` and `commands.kill(id)` (`background` and `killProcess` are `"emulated"`). The handle's `pid` is the run id, which `commands.kill()` accepts.
 
@@ -116,8 +116,10 @@ interface ExecResult {
 type OutputEvent =
   | { type: "stdout"; data: string }
   | { type: "stderr"; data: string }
-  | { type: "exit"; exitCode: number; signal?: string };
+  | { type: "exit"; exitCode: number; signal?: string; escalated?: boolean };
 ```
+
+`signal` is the signal a `kill()` requested; on tail-emulated providers `escalated: true` means that signal was delivered but ignored, and the run was finished with SIGKILL after the grace period.
 
 ## Other methods
 
