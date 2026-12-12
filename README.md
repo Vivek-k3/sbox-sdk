@@ -215,7 +215,9 @@ with one environment variable.
 
 | Example                                     | What it shows                                                                                    | Real provider                                   |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| [`app-builder`](./examples/app-builder)     | An agent writes a web app, starts it, and exposes a port for a preview URL, behind an approval   | `SBOX_PROVIDER=e2b` or `daytona`                |
 | [`coding-agent`](./examples/coding-agent)   | A Vercel AI SDK agent that writes and runs code in a sandbox, with an approval policy            | `OPENAI_API_KEY=...` or `ANTHROPIC_API_KEY=...` |
+| [`data-analyst`](./examples/data-analyst)   | An agent uploads a CSV, runs a script in the sandbox, and reads the summary file back            | `SBOX_PROVIDER=e2b`                             |
 | [`failover`](./examples/failover)           | `router()` with `failover: "safe"`: route events, `idempotencyKey`, what "safe" refuses to retry | `PRIMARY=e2b BACKUP=daytona`                    |
 | [`provider-swap`](./examples/provider-swap) | One script on memory and Docker, with an identical result table                                  | `SBOX_PROVIDER=e2b`                             |
 
