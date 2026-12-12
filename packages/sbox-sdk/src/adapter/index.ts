@@ -126,6 +126,7 @@ export {
 export {
   PROC_DIR,
   TRACKED_ARG0,
+  isLethalSignal,
   killSignal,
   killTreeScript,
   trackedArgv,

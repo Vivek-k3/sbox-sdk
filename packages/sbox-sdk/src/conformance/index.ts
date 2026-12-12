@@ -72,13 +72,18 @@ export interface ConformanceOptions {
   onCheck?: (check: ConformanceCheck) => void;
   /**
    * Fail a check that runs longer than this, so one hung call can't stall the
-   * whole suite. Default 3 minutes (template builds get at least 10).
+   * whole suite. Default 3 minutes (template builds and snapshot creation get
+   * at least 10).
    */
   checkTimeoutMs?: number;
 }
 
 const DEFAULT_CHECK_TIMEOUT_MS = 3 * 60_000;
 const TEMPLATE_CHECK_TIMEOUT_MS = 10 * 60_000;
+/** realTime kill check: the command sleeps this long, then writes a marker. */
+const KILL_MARKER_SLEEP_S = 6;
+/** realTime kill check: look for the marker this long after starting. */
+const KILL_MARKER_WAIT_MS = 8000;
 /** Bound on the best-effort destroy when the suite ends early. */
 const CLEANUP_TIMEOUT_MS = 60_000;
 /** How long a destroyed sandbox may stay listed before it counts as leaked. */
@@ -451,10 +456,13 @@ export async function runConformance(
     await check("exec: kill() ends a running command", async () => {
       // With realTime, a marker proves the command itself stopped, not just
       // our handle: a kill that only hits the wrapper shell leaves `sleep`
-      // running.
+      // running. The sleep leaves headroom for a slow kill round-trip on a
+      // live provider; the check then waits past it before looking.
       const marker = `${wd}/kill-late-${runId}.txt`;
       const h = s.commands.run(
-        options.realTime ? `sleep 4; echo late > ${marker}` : "sleep 30"
+        options.realTime
+          ? `sleep ${KILL_MARKER_SLEEP_S}; echo late > ${marker}`
+          : "sleep 30"
       );
       const started = Date.now();
       setTimeout(() => void h.kill(), 300);
@@ -472,7 +480,7 @@ export async function runConformance(
         return;
       }
       await new Promise((r) =>
-        setTimeout(r, Math.max(0, 6000 - (Date.now() - started)))
+        setTimeout(r, Math.max(0, KILL_MARKER_WAIT_MS - (Date.now() - started)))
       );
       assert(
         !(await s.files.exists(marker)),
@@ -694,12 +702,18 @@ export async function runConformance(
     }
 
     if (has("snapshot")) {
-      await check("snapshots: create returns a ref", async () => {
-        await s.files.write(`${wd}/snap-marker.txt`, "before");
-        const snap = await s.snapshots!.create({ name: `conf-${runId}` });
-        assert(!!snap.id, "snapshot id");
-        assert(snap.provider === provider.name, "snapshot provider");
-      });
+      // Some providers (Daytona) build a snapshot like an image: give it the
+      // template budget, not the default 3 minutes.
+      await check(
+        "snapshots: create returns a ref",
+        async () => {
+          await s.files.write(`${wd}/snap-marker.txt`, "before");
+          const snap = await s.snapshots!.create({ name: `conf-${runId}` });
+          assert(!!snap.id, "snapshot id");
+          assert(snap.provider === provider.name, "snapshot provider");
+        },
+        Math.max(checkTimeout, TEMPLATE_CHECK_TIMEOUT_MS)
+      );
     }
 
     if (has("fork")) {

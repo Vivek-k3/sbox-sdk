@@ -270,6 +270,8 @@ class FakeVolume {
 
 interface FakeProc {
   ac: AbortController;
+  /** The command traps non-lethal signals (its script mentions `trap`). */
+  traps?: boolean;
 }
 
 class FakeFilesystem implements Pick<
@@ -458,9 +460,13 @@ class FakeSandbox {
     let stdinSink: (d: Uint8Array | string) => void = () => {};
     let done: Promise<number>;
 
+    world.execs.push(script);
     const pidFile = /echo \$\$ > (\S+)/.exec(script)?.[1];
     if (pidFile) {
-      this.procs.set(pidFile, { ac });
+      this.procs.set(pidFile, {
+        ac,
+        traps: arg0 === "sbox-exec" && /\btrap\b/.test(arg1),
+      });
     }
     if (params?.pty) {
       // Interactive login shell: echo input, run each line, `exit N` ends it.
@@ -497,10 +503,13 @@ class FakeSandbox {
         this.#io(params, toOut(stdout), toOut(stderr), ac)
       );
     } else if (script.includes("kt(){")) {
-      // Process-tree kill via /proc: abort whatever registered that pid file.
+      // Process-tree kill via /proc: abort whatever registered that pid file,
+      // unless it traps the (non-lethal) signal.
       const target = /cat (\S+) 2>/.exec(script)?.[1];
-      if (target) {
-        this.procs.get(target)?.ac.abort();
+      const sig = /kill -(\w+) /.exec(script)?.[1];
+      const proc = target ? this.procs.get(target) : undefined;
+      if (target && proc && !(proc.traps && sig !== "KILL" && sig !== "9")) {
+        proc.ac.abort();
         this.procs.delete(target);
       }
       done = Promise.resolve(0);
@@ -516,7 +525,10 @@ class FakeSandbox {
       );
     }
     if (params?.timeoutMs) {
-      const t = setTimeout(() => ac.abort(), params.timeoutMs);
+      const t = setTimeout(
+        () => ac.abort(),
+        params.timeoutMs - world.nativeTimeoutEarlyMs
+      );
       void done.finally(() => clearTimeout(t));
     }
     const exit = done.then((code) => {
@@ -550,6 +562,10 @@ class FakeWorld {
   creates: { appId: string; image: FakeImage; params: SandboxCreateParams }[] =
     [];
   exhausted = false;
+  /** Every `sh -c` script passed to `sandbox.exec`. */
+  execs: string[] = [];
+  /** Fire Modal's native exec timeout this much early (timer skew). */
+  nativeTimeoutEarlyMs = 0;
 }
 let world = new FakeWorld();
 
@@ -1022,7 +1038,69 @@ describe("modal: conformance (offline, fake SDK)", () => {
       }
     );
     const failed = report.checks.filter((c) => !c.ok);
-    expect(failed).toEqual([]);
+    expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
     expect(report.checks.length).toBeGreaterThan(35);
   }, 60_000);
+});
+
+describe("modal: kill semantics", () => {
+  const boot = async () => {
+    const client = createSandboxClient({
+      provider: modal({ tokenId: "i", tokenSecret: "s" }),
+      telemetry: false,
+    });
+    return client.create();
+  };
+  const settledWithin = async (p: Promise<unknown>, ms: number) =>
+    Promise.race([
+      p.then(
+        () => true,
+        () => true
+      ),
+      new Promise<boolean>((r) => setTimeout(() => r(false), ms)),
+    ]);
+
+  it("kill(SIGTERM) on a command that traps it doesn't settle wait(); a later SIGKILL does", async () => {
+    const sb = await boot();
+    const p = await sb.commands.spawn("trap 'echo bye' TERM; sleep 30");
+    const done = p.wait();
+    await p.kill("SIGTERM");
+    expect(await settledWithin(done, 200)).toBe(false);
+    await p.kill("SIGKILL");
+    const r = await done.catch((error: unknown) => error);
+    expect(r).toMatchObject({ exitCode: 137 });
+  });
+
+  it("kill(SIGTERM) on a command that doesn't trap it reports the real exit", async () => {
+    const sb = await boot();
+    const p = await sb.commands.spawn("sleep 30");
+    const done = p.wait();
+    await p.kill("SIGTERM");
+    expect(await settledWithin(done, 2000)).toBe(true);
+  });
+
+  it("kill() settles a SIGKILLed command without waiting for Modal", async () => {
+    const sb = await boot();
+    const p = await sb.commands.spawn("sleep 30");
+    await p.kill();
+    expect(await settledWithin(p.wait(), 50)).toBe(true);
+  });
+
+  it("a native timeout that fires a little early still reports Timeout", async () => {
+    world.nativeTimeoutEarlyMs = 20;
+    const sb = await boot();
+    await expect(
+      sb.commands.run("sleep 30", { timeoutMs: 400 })
+    ).rejects.toMatchObject({ code: "Timeout" });
+  });
+
+  it("killing a command that already finished skips the process-tree kill", async () => {
+    const sb = await boot();
+    const p = await sb.commands.spawn("echo hi");
+    await p.wait();
+    const before = world.execs.filter((s) => s.includes("kt(){")).length;
+    await sb.commands.kill(p.id);
+    await p.kill();
+    expect(world.execs.filter((s) => s.includes("kt(){")).length).toBe(before);
+  });
 });
