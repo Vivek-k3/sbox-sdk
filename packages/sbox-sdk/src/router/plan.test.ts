@@ -532,6 +532,91 @@ describe("router.plan(): explanations", () => {
     expect(events.map((e) => e.type)).toContain("selected");
   });
 
+  it("reports stored health and latency for pinned routes", async () => {
+    const store = memoryStatsStore();
+    const until = Date.now() + 60_000;
+    await store.save("a", {
+      consecutiveFailures: 3,
+      failures: 3,
+      latencyMs: 250,
+      successes: 1,
+      unhealthyUntil: until,
+    });
+    const rt = router({
+      candidates: [
+        { name: "a", provider: memory({ idPrefix: "a" }) },
+        { name: "b", provider: memory({ idPrefix: "b" }) },
+      ],
+      statsStore: store,
+    });
+    const plan = await rt.plan({ fromSnapshot: "a:snap" });
+    expect(plan.order[0]).toMatchObject({
+      latencyMs: 250,
+      route: "a",
+      unhealthy: true,
+      unhealthyUntil: until,
+    });
+    expect(plan.order[0]!.excluded).toBeUndefined();
+  });
+
+  it("still pins when the stats store fails", async () => {
+    const rt = router({
+      candidates: [
+        { name: "a", provider: memory({ idPrefix: "a" }) },
+        { name: "b", provider: memory({ idPrefix: "b" }) },
+      ],
+      statsStore: {
+        load() {
+          throw new Error("store down");
+        },
+        save() {},
+      },
+    });
+    const plan = await rt.plan({ fromSnapshot: "b:snap" });
+    expect(plan.error).toBeUndefined();
+    expect(plan.order.map((e) => [e.route, !!e.excluded])).toEqual([
+      ["b", false],
+      ["a", true],
+    ]);
+  });
+
+  it("returns a SandboxError thrown by a custom strategy as the plan error", async () => {
+    const rt = router({
+      candidates: [
+        { name: "a", provider: memory({ idPrefix: "a" }) },
+        { name: "b", provider: memory({ idPrefix: "b" }) },
+      ],
+      strategy: () => {
+        throw new SandboxError("Validation", "tenant has no available route", {
+          provider: "router",
+        });
+      },
+    });
+    const plan = await rt.plan();
+    expect(plan.error).toMatchObject({ code: "Validation" });
+    expect(plan.error!.message).toContain("tenant has no available route");
+    expect(plan.order.map((e) => [e.route, !!e.excluded])).toEqual([
+      ["a", true],
+      ["b", true],
+    ]);
+    // create() still throws the same error before trying any route.
+    await expect(rt.create({}, CTX)).rejects.toMatchObject({
+      code: "Validation",
+      message: expect.stringContaining("tenant has no available route"),
+    });
+  });
+
+  it("does not swallow a non-SandboxError from a custom strategy", async () => {
+    const rt = router({
+      candidates: [{ name: "a", provider: memory({ idPrefix: "a" }) }],
+      strategy: () => {
+        throw new TypeError("bug");
+      },
+    });
+    await expect(rt.plan()).rejects.toThrow("bug");
+    await expect(rt.create({}, CTX)).rejects.toThrow("bug");
+  });
+
   it("fastest explains measured and unmeasured routes", async () => {
     const store = memoryStatsStore();
     await store.save("a", {

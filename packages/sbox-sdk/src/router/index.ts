@@ -833,6 +833,16 @@ export function router<const Req extends CapabilityName = never>(
       ordered,
     });
 
+    /** Stored health for `rs`. A failing store degrades to unranked health. */
+    const statsFor = async (
+      rs: readonly Route[]
+    ): Promise<(r: Route) => RouteStat> => {
+      const loaded = await loadStats(rs.map((r) => r.name)).catch(
+        () => new Map<string, RouteStat>()
+      );
+      return (r) => loaded.get(r.name) ?? EMPTY_STAT;
+    };
+
     // A retry whose create failed ambiguously sticks to that route.
     const stuck = key === undefined ? undefined : byName.get(sticky.get(key)!);
     if (stuck) {
@@ -840,7 +850,8 @@ export function router<const Req extends CapabilityName = never>(
       return done(
         [stuck],
         () =>
-          "retry of an idempotency key whose create failed ambiguously here (a VM may exist)"
+          "retry of an idempotency key whose create failed ambiguously here (a VM may exist)",
+        await statsFor([stuck])
       );
     }
 
@@ -873,7 +884,11 @@ export function router<const Req extends CapabilityName = never>(
           )
         );
       }
-      return done([pinned], () => "the snapshot lives on this route");
+      return done(
+        [pinned],
+        () => "the snapshot lives on this route",
+        await statsFor([pinned])
+      );
     }
 
     const eligible = routes.filter(
@@ -897,17 +912,26 @@ export function router<const Req extends CapabilityName = never>(
       );
     }
     // A failing store degrades to unranked health, never a failed create.
-    const stats = await loadStats(eligible.map((r) => r.name)).catch(
-      () => new Map<string, RouteStat>()
-    );
-    const st = (r: Route): RouteStat => stats.get(r.name) ?? EMPTY_STAT;
+    const st = await statsFor(eligible);
     let ordered: Route[];
     let why: (r: Route, i: number) => string;
     if (typeof strategy === "function") {
-      const picked = strategy(
-        eligible.map((r) => info(r, st(r), now)),
-        spec
-      );
+      let picked: ReturnType<typeof strategy>;
+      try {
+        picked = strategy(
+          eligible.map((r) => info(r, st(r), now)),
+          spec
+        );
+      } catch (e) {
+        // A strategy that rejects the request on purpose fails the create
+        // before any route is tried; that is a plan error, not a crash.
+        // Anything else is a bug in the strategy and still throws.
+        if (e instanceof SandboxError) {
+          skipRest([], "the strategy function rejected the request");
+          return fail(e);
+        }
+        throw e;
+      }
       ordered = picked
         .map((x) => byName.get(typeof x === "string" ? x : x.name))
         .filter((r): r is Route => !!r && eligible.includes(r));
