@@ -42,7 +42,7 @@ for await (const ev of sandbox.commands.run("npm test", { cwd: "/app" })) {
 }
 ```
 
-[`template`](/templates) is the sandbox image (default `blaxel/base-image:latest`). A sandbox without a `name` gets one derived from the create call's idempotency key, so a retried `create()` returns the same sandbox instead of a duplicate.
+[`template`](/general/templates) is the sandbox image (default `blaxel/base-image:latest`). A sandbox without a `name` gets one derived from the create call's idempotency key, so a retried `create()` returns the same sandbox instead of a duplicate.
 
 ### Lifecycle
 
@@ -149,7 +149,7 @@ Credentials passed as options go to the SDK's `initialize()`; nothing is written
 | `snapshot` / `fork`                              |   native    | memory included                                        |
 | `volumes` / `region`                             |   native    |                                                        |
 | `templateBuild`                                  |   native    | `dockerfile`, `image`                                  |
-| `codeInterpreter` / `pty` / `ssh` / `metrics`    | unsupported | use [`raw()`](/escape-hatch)                           |
+| `codeInterpreter` / `pty` / `ssh` / `metrics`    | unsupported | use [`raw()`](/general/escape-hatch)                   |
 | `secretsVault` / `gpu`                           | unsupported | inline `secrets` become secret env vars                |
 
 `perCommandEnvCwd` is `true`; `preservesDiskOnStop` and `preservesMemoryOnPause` (standby) are `true`; `previewModel` is `subdomain`.

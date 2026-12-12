@@ -3,6 +3,8 @@
 **One TypeScript API for every sandbox provider.** Swap providers in one line;
 route and fail over between them.
 
+Not related to s&box, the game engine.
+
 - **Portable.** Every provider in the [table below](#providers) behind one
   `Sandbox` / `SandboxClient` interface. Every adapter passes a shared
   conformance suite. No lock-in.
@@ -24,8 +26,8 @@ Bring your own provider keys; each provider bills you directly.
 > Status: **alpha** (`0.x`). Adapters for every provider in the
 > [table below](#providers), plus a built-in in-memory provider. Every adapter
 > passes the shared conformance suite offline against a fake of its real SDK.
-> `docker` and `agentos` also pass it live; the cloud adapters need live
-> verification with real accounts (see `pnpm test:live`).
+> `docker` and `agentos` also pass it live; the non-deprecated cloud adapters
+> need live verification with real accounts (see `pnpm test:live`).
 
 📚 **Docs:** [www.sbox-sdk.dev](https://www.sbox-sdk.dev)
 
@@ -188,6 +190,9 @@ guard before use. Unsupported options or methods that do exist throw
 | Runloop ⛔         | `sbox-sdk/runloop`            | `@runloop/api-client`                     | ❌                           | n/a                           |
 
 ⚠️ maintenance-only (unmaintained upstream TS SDK) · ⛔ deprecated: still shipped, but they log a deprecation warning and will be removed in a future release.
+
+Runloop is winding down its services; customer support ended on 2026-11-13; the adapter remains shipped temporarily so users can migrate away.
+
 Full capability matrix: [www.sbox-sdk.dev/general/capabilities](https://www.sbox-sdk.dev/general/capabilities).
 
 ## AI agent tools

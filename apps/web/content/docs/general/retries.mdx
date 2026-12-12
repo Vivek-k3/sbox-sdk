@@ -3,7 +3,7 @@ title: Retries & fallback
 description: The client retries retryable failures with backoff and can fall back across providers — guarded by an idempotency key so a retry never orphans a second sandbox.
 ---
 
-`createSandboxClient` owns retry and provider fallback. Both are driven by the [`retryable`](/errors) flag on `SandboxError`.
+`createSandboxClient` owns retry and provider fallback. Both are driven by the [`retryable`](/general/errors) flag on `SandboxError`.
 
 ## Retry policy
 

@@ -1,7 +1,9 @@
 import { CAPABILITY_KEYS, PROVIDERS } from "@/lib/capabilities";
 
+const ACTIVE_PROVIDER_COUNT = PROVIDERS.filter((p) => !p.deprecated).length;
+
 const STATS = [
-  { label: "providers, one API", value: `${PROVIDERS.length}` },
+  { label: "providers, one API", value: `${ACTIVE_PROVIDER_COUNT}` },
   { label: "capabilities, typed", value: `${CAPABILITY_KEYS.length}` },
   { label: "line to swap", value: "1" },
   { label: "open source", value: "MIT" },

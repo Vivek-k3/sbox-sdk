@@ -30,12 +30,12 @@ for await (const ev of sandbox.commands.run(["python", "train.py"])) {
 
 Most providers stream natively (`streaming: "native"`). A few only offer an exec that returns all output when the command ends. For those, `streaming` is `"emulated"`, and how output reaches you depends on the adapter:
 
-| Adapter                                                | How it streams                                                             |
-| ------------------------------------------------------ | -------------------------------------------------------------------------- |
-| [Freestyle](/adapters/freestyle), [Fly](/adapters/fly) | In-sandbox tail (below)                                                    |
-| [Maritime](/adapters/maritime)                         | Polls the provider's command API for new output                            |
-| [Buddy](/adapters/buddy)                               | Follows the provider's command log                                         |
-| [Runloop](/adapters/runloop)                           | Buffered: output arrives when the command ends (the adapter is deprecated) |
+| Adapter                                                | How it streams                                                                                                             |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| [Freestyle](/adapters/freestyle), [Fly](/adapters/fly) | In-sandbox tail (below)                                                                                                    |
+| [Maritime](/adapters/maritime)                         | Polls the provider's command API for new output                                                                            |
+| [Buddy](/adapters/buddy)                               | Follows the provider's command log                                                                                         |
+| [Runloop](/adapters/runloop)                           | Buffered: output arrives when the command ends (deprecated; Runloop is winding down, customer support ended on 2026-11-13) |
 
 ### In-sandbox tail
 

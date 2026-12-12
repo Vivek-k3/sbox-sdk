@@ -1,9 +1,9 @@
 /**
  * `sbox-sdk/runloop`: adapter for the Runloop devbox API (`@runloop/api-client`).
  *
- * **Deprecated.** Runloop is winding down: support for existing customers ended
- * on 2026-11-13. This adapter only receives crash/leak fixes and will be
- * removed in a future minor release.
+ * **Deprecated.** Runloop is winding down its services; customer
+ * support ended on 2026-11-13. This adapter only receives
+ * crash/leak fixes and will be removed in a future minor release.
  *
  * A "sandbox" is a Runloop devbox. exec is `executeAndAwaitCompletion` (the
  * devbox runs it through a shell, so the core folds cwd/env into a wrapper:

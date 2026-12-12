@@ -10,12 +10,12 @@ description: "Deprecated: a sandbox per Runloop devbox, via @runloop/api-client.
   type="error"
   title="Deprecated: will be removed in a future minor release"
 >
-  Runloop is winding down. Support for existing customers ended on
+  Runloop is winding down its services; customer support ended on
   **2026-11-13**. `sbox-sdk/runloop` has been deprecated since 0.1.0 and only
   gets crash and leak fixes. It will be **removed in a future minor release**.
-  Calling `runloop()` logs a one-time deprecation warning. Move your workloads
-  to another [adapter](/adapters). Your code shouldn't need changes beyond the
-  import and the factory call.
+  Calling `runloop()` logs a one-time deprecation warning. If you still have
+  code on Runloop, move it to another [adapter](/adapters). Your code shouldn't
+  need changes beyond the import and the factory call.
 </Callout>
 
 ## Installation
@@ -55,7 +55,7 @@ await sandbox.pause(); // suspend: memory preserved
 
 What `create()` does with your spec:
 
-- [`template`](/templates) is a **blueprint id**. A **snapshot id** (`snp…`) or `fromSnapshot` restores that disk state into a new devbox instead.
+- [`template`](/general/templates) is a **blueprint id**. A **snapshot id** (`snp…`) or `fromSnapshot` restores that disk state into a new devbox instead.
 - `name`, `metadata` and `env` are passed through.
 - It waits with `createAndAwaitRunning`, and throws if the devbox fails to boot.
 

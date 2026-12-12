@@ -1,6 +1,6 @@
 import { PROVIDERS } from "@/lib/capabilities";
 
-const NAMES = PROVIDERS.map((p) => p.name);
+const NAMES = PROVIDERS.filter((p) => !p.deprecated).map((p) => p.name);
 
 export const ProviderMarquee = () => (
   <section className="border-t border-border py-10">

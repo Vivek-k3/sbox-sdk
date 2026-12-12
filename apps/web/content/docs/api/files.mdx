@@ -40,7 +40,7 @@ const text = await file.text();
 
 ## Notes
 
-- `exists()` returns `false` **only** on `NotFound` — auth and timeout errors still throw. See [Errors](/errors).
+- `exists()` returns `false` **only** on `NotFound` — auth and timeout errors still throw. See [Errors](/general/errors).
 - `watch()` requires the `filesWatch` capability and throws `NotSupportedError` where it's unsupported.
 - On providers without native filesystem methods, `list` / `mkdir` / `remove` / `rename` / `stat` are polyfilled by the core via `exec`.
 
