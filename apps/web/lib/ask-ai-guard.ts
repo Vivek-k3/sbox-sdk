@@ -23,7 +23,10 @@ export interface AskAiLimiters {
   global: RateLimiter | null;
 }
 
-export const createAskAiLimiters = (config: AskAiConfig): AskAiLimiters => ({
+export const createAskAiLimiters = (
+  config: AskAiConfig,
+  env: Record<string, string | undefined> = process.env
+): AskAiLimiters => ({
   day: createRateLimiter({
     algorithm: "fixed",
     max: config.perIpDaily.max,
@@ -35,10 +38,13 @@ export const createAskAiLimiters = (config: AskAiConfig): AskAiLimiters => ({
       ? null
       : createRateLimiter({
           algorithm: "fixed",
-          // A paid model must not become uncapped because Redis hiccuped.
+          // A paid model must not become uncapped because Redis hiccuped, hung
+          // or was never configured. Memory only with an explicit opt-in.
+          allowMemory: env.ASK_AI_ALLOW_MEMORY_CAP === "1",
           failClosed: !config.free,
           max: config.dailyCap,
           prefix: "sbox-ai-global",
+          requireShared: !config.free,
           windowSeconds: DAY_SECONDS,
         }),
   minute: createRateLimiter({

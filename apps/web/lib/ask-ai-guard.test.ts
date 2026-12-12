@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   MAX_BODY_BYTES,
@@ -303,7 +303,7 @@ describe("createAskAiLimiters", () => {
       ASK_AI_DAILY_CAP: "2",
       OPENROUTER_MODEL: "openai/gpt-4o-mini",
     });
-    const real = createAskAiLimiters(config);
+    const real = createAskAiLimiters(config, { ASK_AI_ALLOW_MEMORY_CAP: "1" });
     const outcomes: boolean[] = [];
     for (let i = 0; i < 3; i += 1) {
       const guard = await guardAskAiRequest(
@@ -314,6 +314,43 @@ describe("createAskAiLimiters", () => {
       outcomes.push(guard.ok);
     }
     expect(outcomes).toEqual([true, true, false]);
+  });
+});
+
+describe("paid model without Redis", () => {
+  const run = async (model: string, env: Record<string, string>) => {
+    const real = createAskAiLimiters(
+      resolveAskAiConfig({ OPENROUTER_MODEL: model }),
+      env
+    );
+    const guard = await guardAskAiRequest(
+      post({ messages: [userMessage("hi")] }),
+      { clientId: "ip", limiters: real }
+    );
+    return guard;
+  };
+
+  it("denies a paid model without the opt-in", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const guard = await run("openai/gpt-4o-mini", {});
+    expect(guard.ok).toBe(false);
+    expect(!guard.ok && guard.reason).toBe("store_unavailable");
+    expect(spy.mock.calls[0]?.[0]).toContain("ask_ai.paid_model_without_redis");
+    spy.mockRestore();
+  });
+
+  it("allows a paid model with ASK_AI_ALLOW_MEMORY_CAP=1", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const guard = await run("openai/gpt-4o-mini", {
+      ASK_AI_ALLOW_MEMORY_CAP: "1",
+    });
+    expect(guard.ok).toBe(true);
+    spy.mockRestore();
+  });
+
+  it("does not affect the free model", async () => {
+    const guard = await run("openrouter/free", {});
+    expect(guard.ok).toBe(true);
   });
 });
 

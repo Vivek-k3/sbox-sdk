@@ -18,6 +18,8 @@
  * broken store can never turn a hard cap into a soft one.
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
+
 export interface RateLimitResult {
   success: boolean;
   limit: number;
@@ -38,8 +40,20 @@ export interface LimiterOptions {
   windowSeconds: number;
   /** `sliding` is smoother; `fixed` costs fewer Redis commands for long windows. */
   algorithm?: "sliding" | "fixed";
-  /** Deny, rather than fall back to memory, when a configured store errors. */
+  /**
+   * Deny, rather than fall back to memory, when a configured store errors or
+   * does not answer within `failClosedTimeoutMs`.
+   */
   failClosed?: boolean;
+  /** How long a fail-closed limiter waits for the store. Default 2000. */
+  failClosedTimeoutMs?: number;
+  /**
+   * Refuse to run on the per-instance memory window when no shared store is
+   * configured, unless `allowMemory` is set. Logs `ask_ai.paid_model_without_redis`
+   * once. Used for the paid-model global cap, which memory cannot enforce.
+   */
+  requireShared?: boolean;
+  allowMemory?: boolean;
 }
 
 export interface RateLimiter {
@@ -77,6 +91,8 @@ export const getClientId = (req: Request): string => {
 // --- Upstash (lazy, optional) -------------------------------------------------
 
 const MAX_BUCKETS = 10_000;
+const DEFAULT_FAIL_CLOSED_TIMEOUT_MS = 2000;
+const TIMED_OUT = Symbol("timed out");
 
 const defaultSharedFactory: SharedFactory = async (options) => {
   if (
@@ -101,6 +117,9 @@ const defaultSharedFactory: SharedFactory = async (options) => {
           : Ratelimit.slidingWindow(options.max, window),
       prefix: options.prefix,
       redis: Redis.fromEnv(),
+      // The library fails OPEN on its own 5 s timeout (returns success: true).
+      // A fail-closed limiter disables that and enforces its own deny timeout.
+      ...(options.failClosed ? { timeout: 0 } : {}),
     });
   } catch {
     // Package missing or Redis misconfigured: degrade to in-memory.
@@ -117,6 +136,15 @@ export const createRateLimiter = (
   const windowMs = options.windowSeconds * 1000;
   const buckets = new Map<string, number[]>();
   let shared: Promise<SharedLimiter | null> | undefined;
+  let warned = false;
+
+  const unavailable = (): RateLimitResult => ({
+    limit: options.max,
+    remaining: 0,
+    reset: now() + 60_000,
+    source: "unavailable",
+    success: false,
+  });
 
   const inMemory = (id: string): RateLimitResult => {
     const at = now();
@@ -166,11 +194,52 @@ export const createRateLimiter = (
       shared ??= (deps.shared ?? defaultSharedFactory)(options);
       const store = await shared;
       if (!store) {
+        if (options.requireShared && !options.allowMemory) {
+          if (!warned) {
+            warned = true;
+            console.error(
+              `ask_ai.paid_model_without_redis: ${options.prefix} needs UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN; denying requests. Set ASK_AI_ALLOW_MEMORY_CAP=1 to accept a per-instance cap.`
+            );
+          }
+          return unavailable();
+        }
+        if (options.requireShared && !warned) {
+          warned = true;
+          console.error(
+            `ask_ai.paid_model_without_redis: ${options.prefix} is a per-instance cap (ASK_AI_ALLOW_MEMORY_CAP=1); the real ceiling is the cap times the number of instances.`
+          );
+        }
         return inMemory(id);
       }
 
       try {
-        const result = await store.limit(id);
+        let result: Awaited<ReturnType<SharedLimiter["limit"]>>;
+        if (options.failClosed) {
+          const abort = new AbortController();
+          const deadline = (async (): Promise<typeof TIMED_OUT> => {
+            try {
+              await sleep(
+                options.failClosedTimeoutMs ?? DEFAULT_FAIL_CLOSED_TIMEOUT_MS,
+                undefined,
+                { signal: abort.signal }
+              );
+            } catch {
+              // Aborted because the store answered first; the value is unused.
+            }
+            return TIMED_OUT;
+          })();
+          try {
+            const raced = await Promise.race([store.limit(id), deadline]);
+            if (raced === TIMED_OUT) {
+              throw new Error("rate limit store timed out");
+            }
+            result = raced;
+          } finally {
+            abort.abort();
+          }
+        } else {
+          result = await store.limit(id);
+        }
         return {
           limit: result.limit,
           remaining: result.remaining,
@@ -181,13 +250,7 @@ export const createRateLimiter = (
       } catch {
         // Redis is configured but erroring (quota spent, network). Never 500.
         if (options.failClosed) {
-          return {
-            limit: options.max,
-            remaining: 0,
-            reset: now() + 60_000,
-            source: "unavailable",
-            success: false,
-          };
+          return unavailable();
         }
         return inMemory(id);
       }

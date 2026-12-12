@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { describe, expect, it } from "vitest";
 
 import { createRateLimiter, getClientId } from "./rate-limit";
@@ -144,6 +146,34 @@ describe("shared store", () => {
     );
     expect(await limiter.limit("global")).toMatchObject({
       remaining: 0,
+      source: "unavailable",
+      success: false,
+    });
+  });
+
+  it("denies when a failClosed store hangs past the timeout", async () => {
+    const limiter = createRateLimiter(
+      {
+        failClosed: true,
+        failClosedTimeoutMs: 20,
+        max: 100,
+        prefix: "t",
+        windowSeconds: 60,
+      },
+      {
+        shared: () =>
+          Promise.resolve({
+            limit: () =>
+              sleep(5000, undefined, { ref: false }).then(() => ({
+                limit: 100,
+                remaining: 99,
+                reset: 0,
+                success: true,
+              })),
+          }),
+      }
+    );
+    expect(await limiter.limit("global")).toMatchObject({
       source: "unavailable",
       success: false,
     });
