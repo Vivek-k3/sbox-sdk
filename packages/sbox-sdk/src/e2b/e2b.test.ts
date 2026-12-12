@@ -1638,14 +1638,39 @@ describe("e2b adapter: proxy option", () => {
   const make = (o: Parameters<typeof e2b>[0]) =>
     createSandboxClient({ provider: e2b(o), telemetry: false });
 
+  /**
+   * Report `process.versions.node` as `version` for the adapter's runtime
+   * check, so the test doesn't depend on the Node that runs it. CI's matrix
+   * includes Node 20, where the adapter (correctly) refuses `proxy`.
+   */
+  const stubNodeVersion = (version: string) => {
+    vi.stubGlobal(
+      "process",
+      new Proxy(process, {
+        get(target, key) {
+          if (key === "versions") {
+            return { ...target.versions, node: version };
+          }
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      })
+    );
+  };
+
   it("passes `proxy` to the E2B client, and only when set", async () => {
-    await make({ apiKey: "k", proxy: "http://127.0.0.1:8080" }).verify();
-    expect(world.clientOpts[0]).toEqual({
-      apiKey: "k",
-      proxy: "http://127.0.0.1:8080",
-    });
-    await make({ apiKey: "k" }).verify();
-    expect(world.clientOpts[1]).toEqual({ apiKey: "k" });
+    stubNodeVersion("22.19.0");
+    try {
+      await make({ apiKey: "k", proxy: "http://127.0.0.1:8080" }).verify();
+      expect(world.clientOpts[0]).toEqual({
+        apiKey: "k",
+        proxy: "http://127.0.0.1:8080",
+      });
+      await make({ apiKey: "k" }).verify();
+      expect(world.clientOpts[1]).toEqual({ apiKey: "k" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("refuses to run where the SDK would silently drop `proxy`", async () => {
