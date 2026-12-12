@@ -781,7 +781,7 @@ describe("together conformance (offline, fake SDK)", () => {
     });
     const failed = report.checks.filter((c) => !c.ok);
     expect(JSON.stringify(failed, null, 2)).toBe("[]");
-    expect(report.checks.length).toBe(35);
+    expect(report.checks.length).toBe(39);
   }, 60_000);
 });
 

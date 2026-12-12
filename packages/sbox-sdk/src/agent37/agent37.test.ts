@@ -668,7 +668,7 @@ describe("agent37 adapter (offline)", () => {
     const report = await runConformance(make(fake), { live: true });
     const failed = report.checks.filter((c) => !c.ok);
     expect(failed).toEqual([]);
-    expect(report.checks.length).toBe(37);
+    expect(report.checks.length).toBe(41);
   }, 60_000);
 
   it("maps a rich spec onto the create request", async () => {

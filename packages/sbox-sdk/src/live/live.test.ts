@@ -42,7 +42,7 @@ describe("live conformance", () => {
           live: true,
           onCheck: (c) =>
             console.log(
-              `[${cfg.name}] ${c.ok ? "ok  " : "FAIL"} ${c.name} (${c.ms}ms)${c.error ? ` — ${c.error}` : ""}`
+              `[${cfg.name}] ${c.skipped ? "skip" : c.ok ? "ok  " : "FAIL"} ${c.name} (${c.ms ?? 0}ms)${c.error ? ` — ${c.error}` : ""}${c.skipped ? ` — ${c.skipped}` : ""}${c.note ? ` — ${c.note}` : ""}`
             ),
         });
         const failed = report.checks.filter((c) => !c.ok);

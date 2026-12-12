@@ -461,7 +461,7 @@ describe("aws-lambda (MicroVMs) adapter (offline)", () => {
       },
     });
     expect(report.checks.filter((c) => !c.ok)).toEqual([]);
-    expect(report.checks.length).toBe(34);
+    expect(report.checks.length).toBe(38);
   }, 60_000);
 
   it("enforces the 60-minute token limit", () => {

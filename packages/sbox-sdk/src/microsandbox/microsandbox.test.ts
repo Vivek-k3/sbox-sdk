@@ -929,7 +929,7 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
 it("passes full offline live:true conformance with MiniShell", async () => {
   const report = await runConformance(microsandbox(), { live: true });
   expect(report.checks.filter((c) => !c.ok)).toEqual([]);
-  expect(report.checks.length).toBe(37);
+  expect(report.checks.length).toBe(41);
 }, 30_000);
 
 it("passes the cloud contract offline with the documented stopped-only snapshot restriction", async () => {
