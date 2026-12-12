@@ -91,6 +91,9 @@ jobs:
       - name: Run tests
         run: pnpm --filter sbox-sdk test
 
+      - name: Bench smoke
+        run: pnpm --filter sbox-sdk bench:smoke
+
   check:
     runs-on: ubuntu-latest
 
