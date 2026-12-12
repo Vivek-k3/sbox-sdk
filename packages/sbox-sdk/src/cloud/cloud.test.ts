@@ -989,59 +989,86 @@ describe("cloud: plan", () => {
     });
   });
 
-  it("is NotSupported on an older gateway without /v1/plan", async () => {
-    const gw = gateway();
-    const old: typeof fetch = (input, init) =>
-      String(input).endsWith("/v1/plan")
-        ? Promise.resolve(
-            new Response(
-              JSON.stringify({
-                error: { code: "NotFound", message: "no route /api/v1/plan" },
-              }),
-              { status: 404 }
-            )
-          )
-        : gw.fetch(input, init);
-    const provider = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: old });
+  /** An older gateway: its session has no `plan`, and /v1/plan is unknown. */
+  const oldGateway = (
+    gw: ReturnType<typeof gateway>,
+    onPlan: (input: Parameters<typeof fetch>[0]) => Response
+  ) => {
+    const calls: string[] = [];
+    const f: typeof fetch = async (input, init) => {
+      if (String(input).endsWith("/v1/plan")) {
+        calls.push(String(input));
+        return onPlan(input);
+      }
+      const res = await gw.fetch(input, init);
+      if (String(input).endsWith("/v1/session")) {
+        const { plan: _plan, ...session } = JSON.parse(await res.text());
+        return new Response(JSON.stringify(session));
+      }
+      return res;
+    };
+    return { calls, fetch: f };
+  };
+
+  it("is NotSupported on an older gateway, without calling /v1/plan", async () => {
+    const old = oldGateway(gateway(), () => {
+      throw new Error("must not be called");
+    });
+    const provider = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: old.fetch,
+    });
+    await expect(provider.plan()).rejects.toMatchObject({
+      code: "NotSupported",
+    });
+    expect(old.calls).toEqual([]);
+  });
+
+  it("stays NotSupported when the old gateway's redact hides its 404 text", async () => {
+    // Message matching would fail here; the session flag does not depend on it.
+    const gw = gateway({ redact: () => "gateway error" });
+    const old = oldGateway(
+      gw,
+      () =>
+        new Response(
+          JSON.stringify({
+            error: { code: "NotFound", message: "gateway error" },
+          }),
+          { status: 404 }
+        )
+    );
+    const provider = await cloud({
+      apiKey: KEY,
+      baseUrl: BASE,
+      fetch: old.fetch,
+    });
     await expect(provider.plan()).rejects.toMatchObject({
       code: "NotSupported",
     });
   });
 
-  it("is NotSupported on a gateway answering /v1/plan with a bare 404", async () => {
-    const gw = gateway();
-    const old: typeof fetch = (input, init) =>
-      String(input).endsWith("/v1/plan")
-        ? Promise.resolve(new Response("<h1>Not Found</h1>", { status: 404 }))
-        : gw.fetch(input, init);
-    const provider = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: old });
-    await expect(provider.plan()).rejects.toMatchObject({
-      code: "NotSupported",
-    });
-  });
-
-  it("does not turn other NotFound errors into NotSupported", async () => {
-    const gw = gateway();
-    let failPlan = false;
-    const flaky: typeof fetch = (input, init) =>
-      failPlan && String(input).endsWith("/v1/plan")
-        ? Promise.resolve(
-            new Response(
-              JSON.stringify({
-                error: {
-                  code: "NotFound",
-                  message: "account acct_1 not found",
-                },
-              }),
-              { status: 404 }
+  it("does not turn a real NotFound into NotSupported, redacted or not", async () => {
+    for (const message of ["account acct_1 not found", "gateway error"]) {
+      const gw = gateway();
+      const flaky: typeof fetch = (input, init) =>
+        String(input).endsWith("/v1/plan")
+          ? Promise.resolve(
+              new Response(
+                JSON.stringify({ error: { code: "NotFound", message } }),
+                { status: 404 }
+              )
             )
-          )
-        : gw.fetch(input, init);
-    const provider = await cloud({ apiKey: KEY, baseUrl: BASE, fetch: flaky });
-    failPlan = true;
-    await expect(provider.plan()).rejects.toMatchObject({
-      code: "NotFound",
-      message: expect.stringContaining("account acct_1 not found"),
-    });
+          : gw.fetch(input, init);
+      const provider = await cloud({
+        apiKey: KEY,
+        baseUrl: BASE,
+        fetch: flaky,
+      });
+      await expect(provider.plan()).rejects.toMatchObject({
+        code: "NotFound",
+        message: expect.stringContaining(message),
+      });
+    }
   });
 });

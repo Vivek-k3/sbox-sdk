@@ -100,23 +100,6 @@ export type PlanningCloudProvider<Req extends CapabilityName = never> =
 
 const NAME = "cloud";
 
-/**
- * A gateway older than `/v1/plan` answers the unknown path with
- * `NotFound: no route <path>/v1/plan` (this SDK's handler), or with a bare 404
- * that isn't a protocol error body (a framework's own not-found). Any other
- * `NotFound`, e.g. one the gateway's `resolve` threw, is a real error and must
- * reach the caller as it is.
- */
-function isUnknownPlanEndpoint(error: unknown): boolean {
-  if (!(error instanceof SandboxError)) {
-    return false;
-  }
-  if (error.code === "NotFound") {
-    return /\bno route \S*\/v1\/plan\s*$/.test(error.message);
-  }
-  return error.code === "Provider" && error.status === 404;
-}
-
 /** The hosted sbox gateway. */
 export const DEFAULT_BASE_URL = "https://api.sbox-sdk.dev";
 
@@ -496,23 +479,22 @@ export async function cloud<const Req extends CapabilityName = never>(
     },
 
     async plan(spec: ResolvedSandboxSpec = {}, o = {}) {
-      const { signal: _signal, ...wireSpec } = spec;
-      try {
-        const res = await request("POST", "/plan", {
-          json: { spec: wireSpec },
-          signal: o.signal,
-        });
-        return await getJson<RoutePlan>(res);
-      } catch (error) {
-        if (isUnknownPlanEndpoint(error)) {
-          throw new SandboxError(
-            "NotSupported",
-            "this gateway does not support plan()",
-            { provider: NAME }
-          );
-        }
-        throw error;
+      // The session says whether the gateway serves /v1/plan. Deciding from it
+      // (not from a 404's message, which `redact` may rewrite) keeps a real
+      // NotFound distinct from a gateway that predates the endpoint.
+      if (session.plan !== true) {
+        throw new SandboxError(
+          "NotSupported",
+          "this gateway does not support plan()",
+          { provider: NAME }
+        );
       }
+      const { signal: _signal, ...wireSpec } = spec;
+      const res = await request("POST", "/plan", {
+        json: { spec: wireSpec },
+        signal: o.signal,
+      });
+      return await getJson<RoutePlan>(res);
     },
 
     async connect(id: string, ctx: CallContext) {

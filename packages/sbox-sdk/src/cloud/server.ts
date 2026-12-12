@@ -346,6 +346,7 @@ export function createGatewayHandler(
         const info: SessionInfo = {
           capabilities: caps,
           flags: wireFlags(provider.flags),
+          plan: typeof (provider as RouterProvider).plan === "function",
           protocol: PROTOCOL_VERSION,
           routes: (provider as { routes?: string[] }).routes,
         };
