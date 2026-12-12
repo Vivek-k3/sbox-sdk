@@ -57,6 +57,26 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/**
+ * Drop top-level keys whose value is `null`, so they read as absent. OpenAI
+ * strict mode makes every optional field required-but-nullable and sends
+ * `null` for the ones the model leaves out (`{ mode: "block-all", domains:
+ * null, cidrs: null }`); zod's `.optional()` rejects `null`. No tool input
+ * gives `null` a meaning of its own, so treating it as "omitted" is lossless.
+ */
+function stripNullFields(raw: unknown): unknown {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return raw;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value !== null) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 function defineTool<S extends z.ZodType>(def: {
   name: ToolName;
   title: string;
@@ -69,8 +89,21 @@ function defineTool<S extends z.ZodType>(def: {
   run: (input: z.infer<S>, ctx: ToolRunContext) => Promise<ToolResult>;
 }): ToolSpec {
   const parse = (raw: unknown): z.infer<S> =>
-    def.inputSchema.parse(raw) as z.infer<S>;
+    def.inputSchema.parse(stripNullFields(raw)) as z.infer<S>;
   const { riskFor } = def;
+  // Never throws: risk is consulted by adapters' approval hooks (OpenAI
+  // `needsApproval`), where a throw aborts the whole run. Input that does not
+  // parse falls back to the base risk; `execute` rejects it anyway, so it
+  // never runs.
+  const safeRiskFor = (raw: unknown, policy?: SandboxPolicy): Risk => {
+    let input: z.infer<S>;
+    try {
+      input = parse(raw);
+    } catch {
+      return def.risk;
+    }
+    return riskFor ? riskFor(input, policy) : def.risk;
+  };
   return {
     annotations: def.annotations,
     description: def.description,
@@ -91,10 +124,7 @@ function defineTool<S extends z.ZodType>(def: {
     name: def.name,
     outputSchema: def.outputSchema,
     risk: def.risk,
-    riskFor: riskFor
-      ? (raw: unknown, policy?: SandboxPolicy): Risk =>
-          riskFor(parse(raw), policy)
-      : undefined,
+    riskFor: riskFor ? safeRiskFor : undefined,
     title: def.title,
   };
 }
@@ -392,6 +422,9 @@ const buildLifecycle = (sandbox: Sandbox): ToolSpec =>
         return "safe";
       }
       // Extending the lifetime past the cap extends cost and persistence.
+      // A per-call cap, not a lifetime limit: repeated setTimeout calls, each
+      // within the cap, can keep extending a sandbox. Use the provider's max
+      // sandbox lifetime for a hard limit.
       if (
         action === "setTimeout" &&
         ttlMs !== undefined &&

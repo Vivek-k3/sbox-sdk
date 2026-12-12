@@ -31,7 +31,16 @@ export type AuditReason =
   /** The decision was `ask` and `onApprovalRequest` declined. */
   | "approver-denied"
   /** The decision was `ask` but no `onApprovalRequest` is configured. */
-  | "no-approver";
+  | "no-approver"
+  /** The decision was `ask` and `onApprovalRequest` threw or rejected. */
+  | "approver-error"
+  /** The decision was `ask` and `onApprovalRequest` did not settle within `approvalTimeoutMs`. */
+  | "approver-timeout"
+  /**
+   * The decision was `ask` and the framework's own approval gate already
+   * approved the call (AI SDK v7 `toolApproval` with `nativeApproval: true`).
+   */
+  | "native-approval";
 
 export interface AuditRecord {
   readonly tool: ToolName;
@@ -51,6 +60,10 @@ export interface PolicyLimits {
    * Largest TTL, in ms, that `sbox_lifecycle` `setTimeout` may request without
    * counting as `privileged`. Anything above it asks. Defaults to
    * {@link DEFAULT_MAX_TTL_MS} (one hour).
+   *
+   * This is a per-call cap, not a lifetime limit: repeated `setTimeout` calls,
+   * each within the cap, can keep extending a sandbox. Use the provider's
+   * maximum sandbox lifetime for a hard limit.
    */
   maxTtlMs?: number;
 }
@@ -72,6 +85,12 @@ export interface SandboxPolicy {
    * and the call never runs. OpenAI Agents uses its native interruptions instead.
    */
   onApprovalRequest?: (req: ApprovalRequest) => boolean | Promise<boolean>;
+  /**
+   * Deny an `"ask"` when `onApprovalRequest` has not settled after this many ms
+   * (audit reason `approver-timeout`). No default: without it the call waits as
+   * long as your approver does. Set it when a human may never answer.
+   */
+  approvalTimeoutMs?: number;
   /** Observe every decision (logging, metrics, audit trails). */
   audit?: (rec: AuditRecord) => void;
 }
@@ -125,18 +144,58 @@ export function decide(
 export const NO_APPROVER_MESSAGE =
   "This action needs approval, and no approver is configured.";
 
+/** Options for {@link enforcePolicy}. */
+export interface EnforceOptions {
+  /**
+   * The framework's own approval gate has already approved this call (e.g. AI
+   * SDK v7 `toolApproval`), so an `"ask"` proceeds without `onApprovalRequest`.
+   * A `"deny"` is still denied.
+   */
+  readonly hostApproved?: boolean;
+}
+
+type ApproverOutcome = "approved" | "denied" | "error" | "timeout";
+
+async function runApprover(
+  approver: NonNullable<SandboxPolicy["onApprovalRequest"]>,
+  req: ApprovalRequest,
+  timeoutMs: number | undefined
+): Promise<ApproverOutcome> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const asked = (async (): Promise<ApproverOutcome> => {
+    try {
+      return (await approver(req)) === true ? "approved" : "denied";
+    } catch {
+      return "error";
+    }
+  })();
+  if (timeoutMs === undefined) {
+    return asked;
+  }
+  const timedOut = new Promise<ApproverOutcome>((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  try {
+    return await Promise.race([asked, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Shared approval gate used by adapters without native HITL (and as the portable
  * default everywhere). Returns `null` when the call may proceed, or a denial
  * message the model can read. `"ask"` awaits `onApprovalRequest`; with none
- * configured it is **denied**, never run. Emits `audit` records carrying the
- * risk category and the reason.
+ * configured it is **denied**, never run. An approver that throws, rejects, or
+ * misses `approvalTimeoutMs` is a denial too. Emits `audit` records carrying
+ * the risk category and the reason.
  */
 export async function enforcePolicy(
   spec: ToolSpec,
   input: unknown,
   ctx: ToolRunContext,
-  policy?: SandboxPolicy
+  policy?: SandboxPolicy,
+  options: EnforceOptions = {}
 ): Promise<string | null> {
   const risk = effectiveRisk(spec, input, policy);
   const sandboxId = ctx.sandbox?.id ?? "";
@@ -156,22 +215,37 @@ export async function enforcePolicy(
     return `Denied by policy: ${spec.name} is not permitted.`;
   }
   if (decision === "ask") {
+    if (options.hostApproved) {
+      audit("allow", "native-approval");
+      return null;
+    }
     if (!policy?.onApprovalRequest) {
       audit("deny", "no-approver");
       return `${NO_APPROVER_MESSAGE} ${spec.name} was not run.`;
     }
-    const approved = await policy.onApprovalRequest({
-      input,
-      risk,
-      sandboxId,
-      title: spec.title,
-      tool: spec.name,
-    });
-    audit(
-      approved ? "allow" : "deny",
-      approved ? "approver-approved" : "approver-denied"
+    const outcome = await runApprover(
+      policy.onApprovalRequest,
+      { input, risk, sandboxId, title: spec.title, tool: spec.name },
+      policy.approvalTimeoutMs
     );
-    return approved ? null : `Approval denied for ${spec.name}.`;
+    switch (outcome) {
+      case "approved": {
+        audit("allow", "approver-approved");
+        return null;
+      }
+      case "denied": {
+        audit("deny", "approver-denied");
+        return `Approval denied for ${spec.name}.`;
+      }
+      case "error": {
+        audit("deny", "approver-error");
+        return `Approval failed for ${spec.name} (the approver raised an error), so it was not run.`;
+      }
+      case "timeout": {
+        audit("deny", "approver-timeout");
+        return `Approval timed out for ${spec.name}, so it was not run.`;
+      }
+    }
   }
   audit("allow", "policy-allow");
   return null;

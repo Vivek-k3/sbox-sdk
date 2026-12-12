@@ -72,7 +72,26 @@ plugins: [
 ];
 ```
 
-For AI SDK v7's call-site approval, `toolApproval(sandbox)` builds the matching `{ [toolName]: (input) => "user-approval" | undefined }` map from the same policy.
+For AI SDK v7's call-site approval, `toolApproval(sandbox)` builds the matching `{ [toolName]: (input) => "user-approval" | undefined }` map from the same policy. The SDK then asks the human itself and only calls `execute` after approval, so build the tools with `nativeApproval: true`. Without it, `execute` asks `onApprovalRequest` a second time and, with none configured, denies the call the human just approved:
+
+```ts
+import { aiSdk, toAISDKTools, toolApproval } from "sbox-sdk/ai-sdk";
+
+const policy = { limits: { maxTtlMs: 15 * 60 * 1000 } };
+
+// standalone
+const tools = toAISDKTools(sandbox, { policy, nativeApproval: true });
+// or via the plugin: ai({ framework: aiSdk({ nativeApproval: true }), policy })
+
+await generateText({
+  model,
+  prompt,
+  tools,
+  toolApproval: toolApproval(sandbox, { policy }),
+});
+```
+
+With `nativeApproval: true`, an `ask` decision reaching `execute` counts as approved (audit reason `native-approval`); `deny` is still denied. Only set it when you pass `toolApproval`, or `ask` calls run with no one asked.
 
 ## Notes
 

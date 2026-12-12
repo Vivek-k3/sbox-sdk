@@ -47,11 +47,9 @@ ai({
 Or opt a category out explicitly, accepting that the model can then do it unprompted:
 
 ```ts
-policy: {
-  defaults: {
-    privileged: "allow";
-  }
-}
+const policy: SandboxPolicy = {
+  defaults: { privileged: "allow" },
+};
 ```
 
 ### Upgrading from 0.2.9 and earlier
@@ -72,6 +70,8 @@ const policy: SandboxPolicy = {
 };
 ```
 
+`maxTtlMs` is a **per-call** cap, not a lifetime limit: repeated `setTimeout` calls, each within the cap, can keep extending a sandbox. For a hard limit, use the provider's maximum sandbox lifetime.
+
 `sbox_snapshot` → `create` stays `mutating`. If snapshot storage cost matters to you, gate it with a rule: `rules: { sbox_snapshot: (i) => (i as { action: string }).action === "create" ? "ask" : "allow" }`.
 
 ## What a policy cannot do: `sbox_exec`
@@ -81,7 +81,7 @@ const policy: SandboxPolicy = {
 That means `destructive: "deny"` does **not** stop `sbox_exec` from deleting files inside the sandbox. The boundary for what code does in the sandbox is the sandbox itself:
 
 - the egress policy (start from `block-all`),
-- keeping secrets and credentials out of the sandbox,
+- no provider secrets inside the sandbox: never pass your provider API key, or any other credential, into the sandbox's environment or files,
 - a short TTL.
 
 If you need a human in the loop for commands, say so explicitly, for example `defaults: { mutating: "ask" }` or `rules: { sbox_exec: () => "ask" }`, or remove the tool with `forbid: ["sbox_exec"]`.
@@ -113,6 +113,9 @@ const policy: SandboxPolicy = {
   onApprovalRequest: async (req) => {
     return confirmWithHuman(`${req.title}, allow?`); // your UI / queue
   },
+  // Optional: deny if the approver has not answered in time. No default.
+  // An approver that throws or rejects is a denial too (reason "approver-error").
+  approvalTimeoutMs: 5 * 60 * 1000,
 
   // Observe every decision (logging, metrics, audit trails).
   audit: (rec) => log.info(rec),
@@ -150,11 +153,12 @@ audit: (rec) => {
   // rec.tool      "sbox_expose_port"
   // rec.risk      "safe" | "mutating" | "privileged" | "destructive"
   // rec.decision  "allow" | "deny"
-  // rec.reason    "policy-allow" | "policy-deny" | "approver-approved" | "approver-denied" | "no-approver"
+  // rec.reason    "policy-allow" | "policy-deny" | "approver-approved" | "approver-denied"
+  //               | "no-approver" | "approver-error" | "approver-timeout" | "native-approval"
 };
 ```
 
-`no-approver` is the fail-closed denial, so alert on it if you expect an approver to be wired up.
+`no-approver` is the fail-closed denial, so alert on it if you expect an approver to be wired up. `approver-error` means `onApprovalRequest` threw or rejected, and `approver-timeout` means it missed `approvalTimeoutMs`; both deny the call. `native-approval` means the framework's own gate approved it (AI SDK v7 `toolApproval` with `nativeApproval: true`).
 
 ## Risk classes
 

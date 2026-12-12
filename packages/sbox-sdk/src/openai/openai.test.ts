@@ -1,3 +1,5 @@
+import { Agent, Usage, run } from "@openai/agents";
+import type { Model } from "@openai/agents";
 import { describe, expect, it } from "vitest";
 
 import { ai } from "../ai/index.js";
@@ -120,6 +122,101 @@ describe("toOpenAITools approval (native needsApproval)", () => {
     expect(await (await sandbox.files.read("/work/keep.txt")).text()).toBe(
       "precious"
     );
+  });
+});
+
+describe("toOpenAITools with strict-mode nulls", () => {
+  // OpenAI strict mode makes optional fields required-but-nullable and sends
+  // null for the ones the model leaves out.
+  it("needsApproval does not throw on null optional fields", async () => {
+    const tools = toOpenAITools(await makeSandbox());
+    const asks = (name: string, input: unknown) =>
+      find(tools, name).needsApproval({}, input);
+    expect(
+      await asks("sbox_set_egress", {
+        cidrs: null,
+        domains: null,
+        mode: "block-all",
+      })
+    ).toBe(false);
+    expect(
+      await asks("sbox_set_egress", {
+        cidrs: null,
+        domains: null,
+        mode: "allow-all",
+      })
+    ).toBe(true);
+    expect(
+      await asks("sbox_lifecycle", { action: "getInfo", ttlMs: null })
+    ).toBe(false);
+    expect(
+      await asks("sbox_lifecycle", { action: "destroy", ttlMs: null })
+    ).toBe(true);
+  });
+
+  it("execute accepts null optional fields", async () => {
+    const tools = toOpenAITools(await makeSandbox());
+    const invoke = (name: string, input: unknown) =>
+      find(tools, name).invoke({}, JSON.stringify(input));
+    expect(
+      String(
+        await invoke("sbox_set_egress", {
+          cidrs: null,
+          domains: null,
+          mode: "block-all",
+        })
+      )
+    ).toMatch(/Egress policy set to block-all/);
+    expect(
+      String(await invoke("sbox_lifecycle", { action: "getInfo", ttlMs: null }))
+    ).toMatch(/state=/);
+    expect(
+      String(
+        await invoke("sbox_lifecycle", { action: "setTimeout", ttlMs: null })
+      )
+    ).toMatch(/'ttlMs' is required/);
+  });
+
+  it("a real Agent run with a fake model completes a nulls-bearing call", async () => {
+    const call = {
+      arguments: JSON.stringify({
+        cidrs: null,
+        domains: null,
+        mode: "block-all",
+      }),
+      callId: "call_1",
+      name: "sbox_set_egress",
+      status: "completed",
+      type: "function_call",
+    };
+    const done = {
+      content: [{ text: "done", type: "output_text" }],
+      role: "assistant",
+      status: "completed",
+      type: "message",
+    };
+    let turn = 0;
+    const model: Model = {
+      getResponse: async () => ({
+        output: [(turn++ === 0 ? call : done) as never],
+        usage: new Usage(),
+      }),
+      getStreamedResponse: () => {
+        throw new Error("not used");
+      },
+    };
+    const agent = new Agent({
+      model,
+      name: "nulls",
+      tools: toOpenAITools(await makeSandbox()),
+    });
+    const result = await run(agent, "block egress");
+    expect(result.interruptions ?? []).toHaveLength(0);
+    expect(result.finalOutput).toBe("done");
+    const outputs = result.newItems
+      .filter((i) => i.type === "tool_call_output_item")
+      .map((i) => String((i as { output: unknown }).output));
+    expect(outputs.join("\n")).toMatch(/Egress policy set to block-all/);
   });
 });
 

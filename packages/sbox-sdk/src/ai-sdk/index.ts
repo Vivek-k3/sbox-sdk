@@ -7,7 +7,8 @@
  * `SandboxPolicy` is enforced inside `execute` — `"deny"` short-circuits with a
  * message the model reads, and `"ask"` awaits `policy.onApprovalRequest`. With
  * no approver configured, `"ask"` is denied and the call never runs. For AI SDK v7,
- * `toolApproval()` builds the call-site approval map instead.
+ * `toolApproval()` builds the call-site approval map instead; build the tools
+ * with `nativeApproval: true` so `execute` trusts that gate.
  *
  * Peer dependency: `ai` (optional).
  */
@@ -28,7 +29,25 @@ import type {
 } from "../agent-tools/types.js";
 import type { Sandbox } from "../internal/types.js";
 
-export type AISDKToolOptions = ToolSetOptions;
+export interface AISDKToolOptions extends ToolSetOptions {
+  /**
+   * Set when you pass `toolApproval(...)` to `generateText` / `streamText`
+   * (AI SDK v7 call-site approval). The SDK then gates every `"ask"` call
+   * itself and only calls `execute` after a human approved it, so `execute`
+   * treats `"ask"` as approved instead of asking `onApprovalRequest` again.
+   * `"deny"` is still denied.
+   *
+   * Only set this together with `toolApproval`: without it, `"ask"` calls run
+   * with no one asked.
+   */
+  nativeApproval?: boolean;
+}
+
+/** Options for the `aiSdk()` framework adapter. */
+export interface AISDKAdapterOptions {
+  /** See {@link AISDKToolOptions.nativeApproval}. */
+  nativeApproval?: boolean;
+}
 
 /** The AI SDK tool map: `{ [toolName]: Tool }`. */
 export type AISDKToolSet = Record<string, Tool>;
@@ -53,15 +72,19 @@ export function toAISDKTools(
   opts: AISDKToolOptions = {}
 ): AISDKToolSet {
   const { specs, sandbox } = resolve(source, opts);
-  const { policy } = opts;
-  warnIfAskWithoutApprover(policy);
+  const { policy, nativeApproval = false } = opts;
+  if (!nativeApproval) {
+    warnIfAskWithoutApprover(policy);
+  }
   const tools: AISDKToolSet = {};
   for (const spec of specs) {
     tools[spec.name] = tool({
       description: spec.description,
       execute: async (input, options): Promise<string> => {
         const ctx: ToolRunContext = { sandbox, signal: options.abortSignal };
-        const denied = await enforcePolicy(spec, input, ctx, policy);
+        const denied = await enforcePolicy(spec, input, ctx, policy, {
+          hostApproved: nativeApproval,
+        });
         if (denied !== null) {
           return denied;
         }
@@ -85,10 +108,19 @@ export function toAISDKTools(
  * const sandbox = await client.create();
  * await generateText({ model, prompt, tools: sandbox.tools });
  * ```
+ *
+ * With AI SDK v7 call-site approval, use `aiSdk({ nativeApproval: true })` and
+ * pass `toolApproval(sandbox, { policy })` to `generateText`.
  */
-export function aiSdk(): FrameworkAdapter<AISDKToolSet> {
+export function aiSdk(
+  adapterOpts: AISDKAdapterOptions = {}
+): FrameworkAdapter<AISDKToolSet> {
   return {
-    build: (sandbox, opts) => toAISDKTools(sandbox, opts),
+    build: (sandbox, opts) =>
+      toAISDKTools(sandbox, {
+        ...opts,
+        nativeApproval: adapterOpts.nativeApproval,
+      }),
     name: "ai-sdk",
   };
 }
@@ -97,6 +129,11 @@ export function aiSdk(): FrameworkAdapter<AISDKToolSet> {
  * AI SDK v7 forward-compat: build the call-site `toolApproval` map
  * (`generateText({ tools, toolApproval })`) from the same policy. Each entry
  * returns `"user-approval"` when the policy says "ask", else `undefined`.
+ *
+ * Build the tools with `nativeApproval: true` (`toAISDKTools(sandbox, {
+ * policy, nativeApproval: true })` or `aiSdk({ nativeApproval: true })`), or
+ * their `execute` asks `policy.onApprovalRequest` again and, with none
+ * configured, denies the call the human just approved.
  */
 export function toolApproval(
   source: Sandbox | ToolSpec[],

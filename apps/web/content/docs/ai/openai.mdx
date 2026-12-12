@@ -69,6 +69,8 @@ while (result.interruptions?.length) {
 
 A `deny` decision is enforced inside the tool and returns a message the model reads.
 
+Approval relies entirely on the SDK's `needsApproval`; `policy.onApprovalRequest` is not called here. If your host uses the SDK's "always approve" (`approve(interruption, { alwaysApprove: true })`), it applies per tool name, not per input: approving `sbox_lifecycle` once also covers a later long `setTimeout` or a `destroy`.
+
 ## Notes
 
 - Peer range: `@openai/agents@>=0.12`.

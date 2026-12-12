@@ -34,4 +34,5 @@ export type {
   ApprovalRequest,
   AuditRecord,
   AuditReason,
+  EnforceOptions,
 } from "./policy.js";
