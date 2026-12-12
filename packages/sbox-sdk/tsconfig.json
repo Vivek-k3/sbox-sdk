@@ -15,6 +15,7 @@
   "exclude": [
     "dist",
     "src/**/*.test.ts",
+    "src/**/*.test-helper.ts",
     "src/**/*.test-d.ts",
     "src/live/**",
     "src/*/live.ts"

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { describeApprovalContract } from "../agent-tools/approval-contract.test-helper.js";
 import { ai } from "../ai/index.js";
 import { createSandboxClient } from "../internal/client.js";
 import type { Sandbox } from "../internal/types.js";
@@ -67,4 +68,9 @@ describe("ai({ framework: langchain() }) plugin", () => {
     expect(Array.isArray(sandbox.tools)).toBe(true);
     expect(sandbox.tools.map((t) => t.name)).toContain("sbox_exec");
   });
+});
+
+describeApprovalContract("toLangChainTools", (sandbox, policy) => {
+  const tools = toLangChainTools(sandbox, { policy });
+  return async (tool, input) => String(await find(tools, tool).invoke(input));
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { describeApprovalContract } from "../agent-tools/approval-contract.test-helper.js";
 import { ai } from "../ai/index.js";
 import { createSandboxClient } from "../internal/client.js";
 import type { Sandbox } from "../internal/types.js";
@@ -69,4 +70,10 @@ describe("ai({ framework: mastra() }) plugin", () => {
     expect(sandbox.tools.sbox_exec!.id).toBe("sbox_exec");
     expect(Object.keys(sandbox.tools)).toContain("sbox_fs_read");
   });
+});
+
+describeApprovalContract("toMastraTools", (sandbox, policy) => {
+  const tools = toMastraTools(sandbox, { policy });
+  return async (tool, input) =>
+    String(await tools[tool]!.execute!(input, {} as never));
 });

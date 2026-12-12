@@ -4,7 +4,8 @@
  * array for any LangChain agent / LangGraph `ToolNode`.
  *
  * Approval: enforced inside the tool function via the shared `enforcePolicy`
- * (`"deny"` short-circuits; `"ask"` awaits `policy.onApprovalRequest`). For
+ * (`"deny"` short-circuits; `"ask"` awaits `policy.onApprovalRequest`, and is
+ * denied when no approver is configured). For
  * graph-native human-in-the-loop, wrap the call in a LangGraph `interrupt()` —
  * a documented follow-up (kept out of v1 so the only peer is `@langchain/core`).
  *
@@ -13,7 +14,10 @@
 import { tool } from "@langchain/core/tools";
 import type { StructuredToolInterface } from "@langchain/core/tools";
 
-import { enforcePolicy } from "../agent-tools/policy.js";
+import {
+  enforcePolicy,
+  warnIfAskWithoutApprover,
+} from "../agent-tools/policy.js";
 import { createSandboxTools } from "../agent-tools/registry.js";
 import type {
   FrameworkAdapter,
@@ -49,6 +53,7 @@ export function toLangChainTools(
 ): LangChainToolSet {
   const { specs, sandbox } = resolve(source, opts);
   const { policy } = opts;
+  warnIfAskWithoutApprover(policy);
   return specs.map((spec) => {
     const run = async (input: unknown): Promise<string> => {
       const ctx: ToolRunContext = { sandbox };

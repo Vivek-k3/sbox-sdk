@@ -172,18 +172,46 @@ Full capability matrix: [www.sbox-sdk.dev/general/capabilities](https://www.sbox
 Turn any sandbox into a framework-shaped tool set with a risk/approval policy:
 
 ```ts
+import { createInterface } from "node:readline/promises";
+import { createSandboxClient } from "sbox-sdk";
 import { ai } from "sbox-sdk/ai";
 import { aiSdk } from "sbox-sdk/ai-sdk";
+import { e2b } from "sbox-sdk/e2b";
+
+// Minimal approver: print the request and read y/n from stdin.
+// Swap in your own UI or queue; anything that resolves to a boolean works.
+async function confirmWithHuman(question: string): Promise<boolean> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(`${question} [y/N] `);
+    return answer.trim().toLowerCase() === "y";
+  } finally {
+    rl.close();
+  }
+}
 
 const client = createSandboxClient({
-  provider: e2b(),
+  provider: e2b({ apiKey: process.env.E2B_API_KEY! }),
   plugins: [
-    ai({ framework: aiSdk(), policy: { defaults: { destructive: "ask" } } }),
+    ai({
+      framework: aiSdk(),
+      policy: {
+        // Destructive and isolation-weakening calls (delete, destroy, open the
+        // network, expose a port, long TTL) ask. With no approver they are
+        // denied and never run.
+        onApprovalRequest: async (req) => confirmWithHuman(req.title),
+      },
+    }),
   ],
 });
 const sandbox = await client.create();
 // sandbox.tools is typed for the Vercel AI SDK, capability-gated + policy-aware
 ```
+
+`ask` fails closed: without an `onApprovalRequest` the action is denied, not run.
+`sbox_exec` is not classified by command text, so the sandbox (egress policy, no
+secrets inside, short TTL) is the boundary for what code does there. See
+[Approval](https://www.sbox-sdk.dev/ai/approval).
 
 Adapters ship for the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic, and
 LangChain. See the [AI docs](https://www.sbox-sdk.dev/ai/overview).

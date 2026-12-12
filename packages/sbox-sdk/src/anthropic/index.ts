@@ -9,14 +9,18 @@
  *     `tool_use` block: `tool.run(tool.parse(block.input))` -> `tool_result`.
  *
  * Approval: Claude has no native HITL, so the shared `enforcePolicy` runs inside
- * `run` — `"deny"` short-circuits and `"ask"` awaits `policy.onApprovalRequest`
- * (when configured); both return a message Claude reads.
+ * `run`, `"deny"` short-circuits and `"ask"` awaits `policy.onApprovalRequest`.
+ * With no approver configured, `"ask"` is denied and the call never runs. Every
+ * denial returns a message Claude reads.
  *
  * Peer dependency: `@anthropic-ai/sdk` (optional).
  */
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 
-import { enforcePolicy } from "../agent-tools/policy.js";
+import {
+  enforcePolicy,
+  warnIfAskWithoutApprover,
+} from "../agent-tools/policy.js";
 import { createSandboxTools } from "../agent-tools/registry.js";
 import type {
   FrameworkAdapter,
@@ -53,6 +57,7 @@ export function toAnthropicTools(
 ): AnthropicToolSet {
   const { specs, sandbox } = resolve(source, opts);
   const { policy } = opts;
+  warnIfAskWithoutApprover(policy);
   return specs.map((spec) =>
     betaZodTool({
       description: spec.description,

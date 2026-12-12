@@ -7,6 +7,8 @@
 import { z } from "zod";
 
 import type { Sandbox } from "../internal/types.js";
+import { DEFAULT_MAX_TTL_MS } from "./policy.js";
+import type { SandboxPolicy } from "./policy.js";
 import { err, ok } from "./result.js";
 import type { ToolResult } from "./result.js";
 import type {
@@ -55,6 +57,26 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/**
+ * Drop top-level keys whose value is `null`, so they read as absent. OpenAI
+ * strict mode makes every optional field required-but-nullable and sends
+ * `null` for the ones the model leaves out (`{ mode: "block-all", domains:
+ * null, cidrs: null }`); zod's `.optional()` rejects `null`. No tool input
+ * gives `null` a meaning of its own, so treating it as "omitted" is lossless.
+ */
+function stripNullFields(raw: unknown): unknown {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return raw;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value !== null) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 function defineTool<S extends z.ZodType>(def: {
   name: ToolName;
   title: string;
@@ -63,12 +85,25 @@ function defineTool<S extends z.ZodType>(def: {
   outputSchema?: z.ZodType;
   risk: Risk;
   annotations: ToolAnnotations;
-  riskFor?: (input: z.infer<S>) => Risk;
+  riskFor?: (input: z.infer<S>, policy?: SandboxPolicy) => Risk;
   run: (input: z.infer<S>, ctx: ToolRunContext) => Promise<ToolResult>;
 }): ToolSpec {
   const parse = (raw: unknown): z.infer<S> =>
-    def.inputSchema.parse(raw) as z.infer<S>;
+    def.inputSchema.parse(stripNullFields(raw)) as z.infer<S>;
   const { riskFor } = def;
+  // Never throws: risk is consulted by adapters' approval hooks (OpenAI
+  // `needsApproval`), where a throw aborts the whole run. Input that does not
+  // parse falls back to the base risk; `execute` rejects it anyway, so it
+  // never runs.
+  const safeRiskFor = (raw: unknown, policy?: SandboxPolicy): Risk => {
+    let input: z.infer<S>;
+    try {
+      input = parse(raw);
+    } catch {
+      return def.risk;
+    }
+    return riskFor ? riskFor(input, policy) : def.risk;
+  };
   return {
     annotations: def.annotations,
     description: def.description,
@@ -89,7 +124,7 @@ function defineTool<S extends z.ZodType>(def: {
     name: def.name,
     outputSchema: def.outputSchema,
     risk: def.risk,
-    riskFor: riskFor ? (raw: unknown): Risk => riskFor(parse(raw)) : undefined,
+    riskFor: riskFor ? safeRiskFor : undefined,
     title: def.title,
   };
 }
@@ -116,6 +151,13 @@ const buildExec = (sandbox: Sandbox): ToolSpec =>
         .describe("Abort the command after this many milliseconds"),
     }),
     name: "sbox_exec",
+    // Deliberately `mutating`, not classified by command text. A shell command
+    // can do anything the sandbox allows, and no pattern list can tell a
+    // destructive one from a harmless one (`rm -rf`, `find -delete`, a script,
+    // an encoded payload). `destructive: "deny"` therefore does NOT restrict
+    // what `sbox_exec` runs. The boundary is the sandbox: egress policy, no
+    // secrets inside it, and its TTL. Gate exec with `policy.rules.sbox_exec`
+    // or `defaults.mutating` if you need a human in the loop for it.
     risk: "mutating",
     run: async ({ command, cwd, timeoutMs }, ctx) => {
       const res = await sandbox.commands.run(command, {
@@ -279,7 +321,9 @@ const buildExposePort = (sandbox: Sandbox): ToolSpec =>
         .describe("If true, require an access token instead of being public"),
     }),
     name: "sbox_expose_port",
-    risk: "mutating",
+    // Publishes a URL for something running in the sandbox, so it weakens
+    // isolation whether or not the model asks for `private`.
+    risk: "privileged",
     run: async ({ port, private: isPrivate }) => {
       if (!sandbox.ports) {
         return err("port exposure is not available");
@@ -370,12 +414,26 @@ const buildLifecycle = (sandbox: Sandbox): ToolSpec =>
     }),
     name: "sbox_lifecycle",
     risk: "mutating",
-    riskFor: ({ action }): Risk =>
-      action === "stop" || action === "destroy"
-        ? "destructive"
-        : action === "getInfo"
-          ? "safe"
-          : "mutating",
+    riskFor: ({ action, ttlMs }, policy): Risk => {
+      if (action === "stop" || action === "destroy") {
+        return "destructive";
+      }
+      if (action === "getInfo") {
+        return "safe";
+      }
+      // Extending the lifetime past the cap extends cost and persistence.
+      // A per-call cap, not a lifetime limit: repeated setTimeout calls, each
+      // within the cap, can keep extending a sandbox. Use the provider's max
+      // sandbox lifetime for a hard limit.
+      if (
+        action === "setTimeout" &&
+        ttlMs !== undefined &&
+        ttlMs > (policy?.limits?.maxTtlMs ?? DEFAULT_MAX_TTL_MS)
+      ) {
+        return "privileged";
+      }
+      return "mutating";
+    },
     run: async ({ action, ttlMs }) => {
       switch (action) {
         case "getInfo": {
@@ -430,7 +488,13 @@ const buildSetEgress = (sandbox: Sandbox): ToolSpec =>
       mode: z.enum(["allow-all", "block-all", "allow-list"]),
     }),
     name: "sbox_set_egress",
-    risk: "mutating",
+    // The sandbox exposes no way to read the current egress policy, so a
+    // loosening cannot be told from a tightening. Only `block-all` is always
+    // safe to apply; `allow-all` and `allow-list` can open the network, so they
+    // are `privileged`.
+    risk: "privileged",
+    riskFor: ({ mode }): Risk =>
+      mode === "block-all" ? "mutating" : "privileged",
     run: async ({ mode, domains, cidrs }) => {
       if (!sandbox.network) {
         return err("egress control is not supported");

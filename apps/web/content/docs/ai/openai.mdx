@@ -53,7 +53,7 @@ const tools = toOpenAITools(sandbox, { only: ["sbox_exec", "sbox_fs_read"] });
 
 ## Approval
 
-The OpenAI Agents SDK has **native human-in-the-loop**, so this adapter wires the [policy](/ai/approval) into `needsApproval`. An `ask` decision surfaces as a `tool_approval_requested` interruption on the `RunResult` — your host approves or rejects it, then re-runs:
+The OpenAI Agents SDK has **native human-in-the-loop**, so this adapter wires the [policy](/ai/approval) into `needsApproval`. An `ask` decision surfaces as a `tool_approval_requested` interruption on the `RunResult`, your host approves or rejects it, then re-runs. The call does not run until it is approved. `deny` is enforced inside `execute`:
 
 ```ts
 let result = await run(agent, prompt);
@@ -68,6 +68,8 @@ while (result.interruptions?.length) {
 ```
 
 A `deny` decision is enforced inside the tool and returns a message the model reads.
+
+Approval relies entirely on the SDK's `needsApproval`; `policy.onApprovalRequest` is not called here. If your host uses the SDK's "always approve" (`approve(interruption, { alwaysApprove: true })`), it applies per tool name, not per input: approving `sbox_lifecycle` once also covers a later long `setTimeout` or a `destroy`.
 
 ## Notes
 

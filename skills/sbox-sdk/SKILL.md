@@ -176,8 +176,14 @@ await generateText({ model, prompt, tools: sandbox.tools });
 - Framework adapters: `aiSdk()` (Vercel AI SDK), `mastra()`, `openaiAgents()`,
   `anthropic()` (Claude), `langchain()` — imported from `sbox-sdk/<framework>`.
 - One AI framework per client; the client throws if you pass two.
-- Gate dangerous tools with a policy: `ai({ framework, policy: { defaults: { destructive: "ask" }, onApprovalRequest } })`.
-  Destructive operations (delete, destroy) ask for approval by default.
+- Gate dangerous tools with a policy: `ai({ framework, policy: { onApprovalRequest } })`.
+  Destructive operations (delete, destroy) and privileged ones (loosening egress,
+  exposing a port, a TTL above `limits.maxTtlMs`) ask for approval by default.
+  `ask` fails closed: with no `onApprovalRequest` the action is denied and never
+  runs (OpenAI Agents uses its native approval interruption instead). Set a
+  category to `"allow"` in `policy.defaults` to opt out.
+- `sbox_exec` is not classified by command text; `destructive: "deny"` does not
+  stop it. The sandbox (egress policy, no secrets inside, short TTL) is the boundary.
 
 ## Reference documentation
 

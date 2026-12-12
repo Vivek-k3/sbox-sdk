@@ -58,14 +58,13 @@ const tools = toLangChainTools(sandbox, {
 
 ## Approval
 
-This adapter enforces the [policy](/ai/approval) inside the tool function via `policy.onApprovalRequest` — `deny` short-circuits, `ask` awaits your callback:
+This adapter enforces the [policy](/ai/approval) inside the tool function via `policy.onApprovalRequest`, `deny` short-circuits, `ask` awaits your callback and is denied (never run) when you don't provide one:
 
 ```ts
 plugins: [
   ai({
     framework: langchain(),
     policy: {
-      defaults: { destructive: "ask" },
       onApprovalRequest: async (req) => askUser(req.title),
     },
   }),
