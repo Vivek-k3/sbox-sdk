@@ -27,6 +27,7 @@ import type {
 } from "@blaxel/core";
 
 import {
+  assertPreviewFetchPath,
   AsyncQueue,
   defaultTemplateName,
   defineProvider,
@@ -1038,6 +1039,9 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
           path: string | undefined,
           init: RequestInit | undefined
         ): Promise<Response> {
+          // The upstream SDK joins `path` onto its own base URL; reject
+          // anything that could leave the preview origin before delegating.
+          assertPreviewFetchPath(path, PROVIDER);
           return inst.fetch(port, path, init);
         },
 

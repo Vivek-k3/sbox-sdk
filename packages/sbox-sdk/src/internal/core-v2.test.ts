@@ -4,7 +4,12 @@ import { memory } from "../memory/index.js";
 import { createSandboxClient } from "./client.js";
 import { NotSupportedError, SandboxError } from "./errors.js";
 import { createExecHandle } from "./exec.js";
-import { browserUrl, normalizePreview } from "./preview.js";
+import {
+  assertPreviewFetchPath,
+  browserUrl,
+  normalizePreview,
+  previewFetchUrl,
+} from "./preview.js";
 import { buildExecCommand } from "./shell.js";
 import { parseDockerfile, tarContext, templateCacheKey } from "./templates.js";
 import type { DriverExec, SandboxProvider } from "./types.js";
@@ -114,6 +119,44 @@ describe("previews", () => {
     const p = normalizePreview({ port: 80, url: "https://a.example.com/x" });
     expect(p.wsUrl).toBe("wss://a.example.com/x");
     expect(p.auth).toEqual({ type: "public" });
+  });
+
+  it("pins ports.fetch paths to the preview origin", () => {
+    const base = "https://3000-sb.memory.local";
+    expect(previewFetchUrl("/api/x?y=1", base).toString()).toBe(
+      "https://3000-sb.memory.local/api/x?y=1"
+    );
+    expect(previewFetchUrl(undefined, base).toString()).toBe(
+      "https://3000-sb.memory.local/"
+    );
+    // Encoded slashes are not decoded by the SDK: stays on the origin.
+    expect(previewFetchUrl("/%2F%2Fevil.example/x", base).origin).toBe(
+      "https://3000-sb.memory.local"
+    );
+    // `..` segments normalize but can never leave the origin.
+    expect(previewFetchUrl("/a/../../b", base).toString()).toBe(
+      "https://3000-sb.memory.local/b"
+    );
+    for (const bad of [
+      "//evil.example/x",
+      "https://evil.example/x",
+      "\\\\evil.example\\x",
+      "/a\\b",
+      "relative/path",
+      "/x\nHeader: y",
+    ]) {
+      expect(() => previewFetchUrl(bad, base)).toThrow(SandboxError);
+      try {
+        previewFetchUrl(bad, base);
+      } catch (e) {
+        expect((e as SandboxError).code).toBe("Validation");
+      }
+    }
+    // bare assert helper: undefined and "" are "no path", the rest must hold
+    expect(() => assertPreviewFetchPath(undefined)).not.toThrow();
+    expect(() => assertPreviewFetchPath("")).not.toThrow();
+    expect(() => assertPreviewFetchPath("/ok")).not.toThrow();
+    expect(() => assertPreviewFetchPath("//x")).toThrow(SandboxError);
   });
 
   it("bakes query tokens into browser URLs, refuses header-only auth", () => {
@@ -255,6 +298,45 @@ describe("client v2", () => {
     const listed = await sb.ports!.list();
     expect(listed[0]!.auth?.type).toBe("query");
     expect(calls[0]).toContain("sbox_token=");
+  });
+
+  it("ports.fetch rejects paths that would leave the preview origin", async () => {
+    const calls: { init?: RequestInit; url: string }[] = [];
+    const client = createSandboxClient({
+      fetch: (async (url: string, init?: RequestInit) => {
+        calls.push({ init, url: String(url) });
+        return new Response("ok");
+      }) as typeof fetch,
+      telemetry: false,
+    });
+    const sb = await client.create();
+    // A private preview (query-token auth) is used for the fallback fetch.
+    for (const bad of [
+      "//evil.example/x",
+      "https://evil.example/x",
+      "\\\\evil.example\\x",
+      "relative/path",
+    ]) {
+      await expect(sb.ports!.fetch(3000, bad)).rejects.toMatchObject({
+        code: "Validation",
+      });
+    }
+    // Nothing was fetched at all: no request — and no preview credential —
+    // ever left for a foreign origin.
+    expect(calls).toEqual([]);
+
+    // Same-origin paths still work, with the preview token attached.
+    await sb.ports!.fetch(3000, "/api/x?y=1");
+    const good = new URL(calls[0]!.url);
+    expect(good.origin).toBe(`https://3000-${sb.id}.memory.local`);
+    expect(good.pathname + good.search).toBe(
+      `/api/x?y=1&sbox_token=tok_${sb.id}_3000`
+    );
+    // Encoded slashes stay on the origin; the SDK does not decode them.
+    await sb.ports!.fetch(3000, "/%2F%2Fevil.example/x");
+    const enc = new URL(calls[1]!.url);
+    expect(enc.origin).toBe(good.origin);
+    expect(enc.pathname).toBe("/%2F%2Fevil.example/x");
   });
 
   it("gates resume on the pause or stop capability", async () => {

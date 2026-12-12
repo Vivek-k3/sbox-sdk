@@ -31,6 +31,7 @@ import {
   base64ToBytes,
   bytesToBase64,
   defineProvider,
+  previewFetchUrl,
   SandboxError,
   SBOX_NAME_KEY,
 } from "../adapter/index.js";
@@ -1164,7 +1165,11 @@ const factory = defineProvider<StyneCaps, StyneRaw, StyneOptions | undefined>(
           if (!domain) {
             throw fail("Provider", `Styne returned no port domain for ${id}`);
           }
-          const url = new URL(path ?? "/", `https://${port}-${id}.${domain}`);
+          const url = previewFetchUrl(
+            path,
+            `https://${port}-${id}.${domain}`,
+            P
+          );
           const headers = new Headers(init?.headers);
           const t = token();
           if (t) {

@@ -37,6 +37,7 @@ import {
   defineProvider,
   loadTemplateContext,
   numExit,
+  previewFetchUrl,
   SandboxError,
 } from "../adapter/index.js";
 import type {
@@ -963,8 +964,13 @@ export const e2b = defineProvider<E2BCaps, E2BSandbox, E2BOptions>(
           ctx: CallContext
         ): Promise<Response> {
           // Goes through E2B's edge proxy with the traffic token (if any);
-          // nothing is made public.
-          const url = new URL(path ?? "/", `https://${current.getHost(port)}`);
+          // nothing is made public. The URL is pinned to the preview origin
+          // before the token is attached.
+          const url = previewFetchUrl(
+            path,
+            `https://${current.getHost(port)}`,
+            "e2b"
+          );
           const headers = new Headers(init?.headers);
           const token = current.trafficAccessToken;
           if (token) {
