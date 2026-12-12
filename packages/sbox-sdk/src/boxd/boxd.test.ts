@@ -450,8 +450,16 @@ const fakeProxies = {
   async list(id: string) {
     return proxies.get(id) ?? [];
   },
-  async create(id: string, name: string, port: number) {
+  async create(
+    id: string,
+    name: string,
+    port: number,
+    opts?: { auth?: "on" | "off" | "inherit" }
+  ) {
     const m = get(id).data;
+    const authSetting = opts?.auth ?? "inherit";
+    const auth = authSetting === "on";
+    const authSource = authSetting === "inherit" ? "org" : "proxy";
     proxies.set(id, [
       ...(proxies.get(id) ?? []),
       {
@@ -462,9 +470,13 @@ const fakeProxies = {
         domain: m.access.domain,
         portMode: "locked",
         isDefault: false,
+        auth,
+        authSetting,
+        authSource,
+        authPreflight: false,
       },
     ]);
-    return { name, port };
+    return { name, port, auth, authSetting, authSource };
   },
   async delete(id: string, name: string) {
     proxies.set(

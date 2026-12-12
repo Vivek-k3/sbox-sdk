@@ -484,6 +484,13 @@ class FakeSandboxObj implements Pick<
         }
         return dec.decode(d);
       },
+      readRaw: async (path) => {
+        const d = box().fs.read(path);
+        if (!d) {
+          throw notFound(path);
+        }
+        return d;
+      },
       stat: async (path) => stat(path),
       watch: async (path) => {
         const fs = box().fs;

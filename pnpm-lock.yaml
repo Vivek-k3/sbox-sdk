@@ -183,8 +183,8 @@ importers:
         specifier: ^1.14.1
         version: 1.14.1
       '@boxd-sh/sdk':
-        specifier: 0.3.7
-        version: 0.3.7
+        specifier: 0.3.9
+        version: 0.3.9
       '@buddy-works/sandbox-sdk':
         specifier: 0.3.0
         version: 0.3.0
@@ -210,8 +210,8 @@ importers:
         specifier: ^0.3.0
         version: 0.3.80(@opentelemetry/api@1.9.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.2(@opentelemetry/api@1.9.0))(@opentelemetry/sdk-trace-base@1.30.1(@opentelemetry/api@1.9.0))(openai@6.45.0(@aws-sdk/credential-provider-node@3.972.98)(@smithy/signature-v4@5.7.5)(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.4.3))
       '@luxorai/sandbox':
-        specifier: ^1.7.0
-        version: 1.9.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+        specifier: ^1.12.0
+        version: 1.12.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@mastra/core':
         specifier: ^1.46.0
         version: 1.46.0(@bufbuild/protobuf@2.17.0)(@cfworker/json-schema@4.1.1)(@grpc/grpc-js@1.14.7)(ai@5.0.206(zod@4.4.3))(bufferutil@4.1.0)(express@5.2.1)(utf-8-validate@6.0.6)(zod@4.4.3)
@@ -252,8 +252,8 @@ importers:
         specifier: ^5.0.0
         version: 5.0.206(zod@4.4.3)
       disk:
-        specifier: ^1.15.1
-        version: 1.15.1(zod@4.4.3)
+        specifier: ^1.20.0
+        version: 1.20.0(zod@4.4.3)
       e2b:
         specifier: ^2.64.0
         version: 2.64.0
@@ -273,14 +273,14 @@ importers:
         specifier: '*'
         version: 0.0.20
       railway:
-        specifier: ^3.17.0
-        version: 3.17.0
+        specifier: ^3.22.0
+        version: 3.22.0
       tensorlake:
         specifier: ^0.5.165
         version: 0.5.165(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       together-sandbox:
-        specifier: ^4.1.1
-        version: 4.1.1(@hey-api/openapi-ts@0.99.0(typescript@5.9.2))
+        specifier: ^4.2.0
+        version: 4.2.0(@hey-api/openapi-ts@0.99.0(typescript@5.9.2))
       typescript:
         specifier: 5.9.2
         version: 5.9.2
@@ -382,13 +382,21 @@ packages:
       zod:
         optional: true
 
-  '@archildata/api-types@0.0.98':
-    resolution: {integrity: sha512-6IOTVZ9E6W8CSgjlBGH/GpKX+3rB2c9Jef8nAheOmDpnyAjPAn9HTl7r3SQ9MqeOAnldLPumtJWR7zE81GHn3A==}
+  '@archildata/api-types@0.0.111':
+    resolution: {integrity: sha512-IC+fp/hkUw7laWtnDmddp75ZShkBH1Lv+zfq1AFFDxIFJpAwEketDNxjGr4OVB2+mBa0ecJXC6e0O4ZOYnF7cA==}
     peerDependencies:
       '@bufbuild/protobuf': ^2.16.0
     peerDependenciesMeta:
       '@bufbuild/protobuf':
         optional: true
+
+  '@archildata/core@0.1.0':
+    resolution: {integrity: sha512-9EpNl38MGecyCWwXW4DIu8pYdsF3nQBqA8cVPt2AI9vVdAS9I2zSeI98UkVSmFdIGr1wqTJUBj5pFbxXeZRaww==}
+    engines: {node: '>= 18'}
+
+  '@archildata/git@0.1.0':
+    resolution: {integrity: sha512-buoYrpnjIeqbCpc3qQWvLvkF9icVoVIWkZ0wMrj2FHCqL/JuInZPzo8wZ2eqkj+JEzsk3A9sVigbUOIOIpYSrA==}
+    engines: {node: '>= 20'}
 
   '@aws-crypto/crc32@5.2.0':
     resolution: {integrity: sha512-nLbCWqQNgUiwwtFsen1AdzAtvuLRsQS8rYgMuxCrdKf9kOssamGLuPwyTY9wyYblNr9+1XM8v6zoDTPPSIeANg==}
@@ -610,8 +618,8 @@ packages:
   '@boatdev/sdk@1.14.1':
     resolution: {integrity: sha512-R2ntj3exjWcmlRH5lNcDyl0PTSFtV0rAarydEABh4/4fJQBeXby3offwjAkpdikBAyuSODWDhY5hGYtsQW12lg==}
 
-  '@boxd-sh/sdk@0.3.7':
-    resolution: {integrity: sha512-oMvJWJN92HEJ+VlDzOq81jw9l/gKiqS6wtqYZ8wOtS1WErd35Te/Ylpxtu40ibWIAzhVbWa7mDDdF4gX6NkdUw==}
+  '@boxd-sh/sdk@0.3.9':
+    resolution: {integrity: sha512-8FkMQJ0fssG4kOqzWGB5Mr83UUFWOd/8Mn8aUrRk0/K79jg39xIk7vO0oWQtEs1fvcs1BRXLR0BTLVmRPJywPA==}
     engines: {node: '>=20'}
 
   '@buddy-works/sandbox-sdk@0.3.0':
@@ -1356,8 +1364,8 @@ packages:
     resolution: {integrity: sha512-qC72D4+CDdjGqJvkFMMEAtancHUQ7/d/tAiHf64z8MopFDmcrtbcJuerDtFceuAfQJ2pDSfCKCtbqoGBNnwg0w==}
     engines: {node: '>=8'}
 
-  '@luxorai/sandbox@1.9.1':
-    resolution: {integrity: sha512-zqKyx3YupkoGlho8OrPOq3mpDIJ+N4mookDr0V/WWlGMOUR8trv7Wvlieb+w9ytDhrQ2jXBs+edilrym7illOQ==}
+  '@luxorai/sandbox@1.12.0':
+    resolution: {integrity: sha512-6VWePlj82WOW+s5P4pWn3wFTJNeAF5eLJALDqVthE+LhGMgT9rQETPYkFJrcyCV420kHqNYCmUH5AMhXHlG1Gg==}
     engines: {node: '>=22'}
 
   '@mastra/core@1.46.0':
@@ -4229,8 +4237,8 @@ packages:
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
 
-  disk@1.15.1:
-    resolution: {integrity: sha512-NOnvg6Ps5/uoyycApAKnvC8UotV0njzYNHdDC6HqRDPNGOTJpYESyEh6L5YqZLr2SZqjmezEymlsY6X1cVtunw==}
+  disk@1.20.0:
+    resolution: {integrity: sha512-vY/kYt4D47fvB91Pb82CXTC1hHHW+zUjEIBlDROFTzOPOGbMt4UyDzd06b58OQuklDRGqpzFAys8pOuFNaPtzw==}
     engines: {node: '>= 22.19.0'}
     hasBin: true
     peerDependencies:
@@ -5984,8 +5992,8 @@ packages:
       '@types/react-dom':
         optional: true
 
-  railway@3.17.0:
-    resolution: {integrity: sha512-bVyzBcLUJfKuSvYT+8MFg0p2AUzylSdjJoCWpx2uk05p6DoAnhrq0Xm4VIoJ+gZ7BGI8YddYlEpp4rgsZIr8Ww==}
+  railway@3.22.0:
+    resolution: {integrity: sha512-mKZBhtvr68B7lAhuRyP/PSOc1WfYk+I5RPB+4TU0rKsMyRgaQrGcJ0uotycTfzc7UgQrLfpyCeWUGi460HdnQg==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -6536,8 +6544,8 @@ packages:
     resolution: {integrity: sha512-azl+t0z7pw/z958Gy9svOTuzqIk6xq+NSheJzn5MMWtWTFywIacg2wUlzKFGtt3cthx0r2SxMK0yzJOR0IES7Q==}
     engines: {node: '>=14.0.0'}
 
-  together-sandbox@4.1.1:
-    resolution: {integrity: sha512-Jb5A8TvqTpZ/vFB3jMCQb4LhMYiiiqBU7XOt5HuuFTrtOvQPz1UfV4yLNE3C5Un7wfySKKAPxAavnMacpwGF/w==}
+  together-sandbox@4.2.0:
+    resolution: {integrity: sha512-5Qoi9friYDKtMSk/ADVB0ttcTkXwSN4GIkrvwKzyDIoXrOfKyYY82+chfARBroq5eOd8ysXfcH8K3ExDnI6ygg==}
 
   toidentifier@1.0.1:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
@@ -7096,9 +7104,15 @@ snapshots:
     optionalDependencies:
       zod: 4.4.3
 
-  '@archildata/api-types@0.0.98(@bufbuild/protobuf@2.17.0)':
+  '@archildata/api-types@0.0.111(@bufbuild/protobuf@2.17.0)':
     optionalDependencies:
       '@bufbuild/protobuf': 2.17.0
+
+  '@archildata/core@0.1.0': {}
+
+  '@archildata/git@0.1.0':
+    dependencies:
+      '@archildata/core': 0.1.0
 
   '@aws-crypto/crc32@5.2.0':
     dependencies:
@@ -7582,7 +7596,7 @@ snapshots:
 
   '@boatdev/sdk@1.14.1': {}
 
-  '@boxd-sh/sdk@0.3.7':
+  '@boxd-sh/sdk@0.3.9':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
       '@grpc/grpc-js': 1.14.7
@@ -8221,7 +8235,7 @@ snapshots:
     dependencies:
       '@lukeed/csprng': 1.1.0
 
-  '@luxorai/sandbox@1.9.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
+  '@luxorai/sandbox@1.12.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)':
     dependencies:
       '@bufbuild/protobuf': 2.12.1
       '@connectrpc/connect': 2.1.2(@bufbuild/protobuf@2.12.1)
@@ -11313,9 +11327,11 @@ snapshots:
     dependencies:
       dequal: 2.0.3
 
-  disk@1.15.1(zod@4.4.3):
+  disk@1.20.0(zod@4.4.3):
     dependencies:
-      '@archildata/api-types': 0.0.98(@bufbuild/protobuf@2.17.0)
+      '@archildata/api-types': 0.0.111(@bufbuild/protobuf@2.17.0)
+      '@archildata/core': 0.1.0
+      '@archildata/git': 0.1.0
       '@bufbuild/protobuf': 2.17.0
       undici: 8.13.1
     optionalDependencies:
@@ -13511,7 +13527,7 @@ snapshots:
       '@types/react': 19.2.17
       '@types/react-dom': 19.2.3(@types/react@19.2.17)
 
-  railway@3.17.0:
+  railway@3.22.0:
     dependencies:
       '@graphql-typed-document-node/core': 3.2.0(graphql@16.14.2)
       graphql: 16.14.2
@@ -14214,12 +14230,12 @@ snapshots:
 
   tinyspy@4.0.4: {}
 
-  together-sandbox@4.1.1(@hey-api/openapi-ts@0.99.0(typescript@5.9.2)):
+  together-sandbox@4.2.0(@hey-api/openapi-ts@0.99.0(typescript@5.9.2)):
     dependencies:
       '@balena/dockerignore': 1.0.2
       '@hey-api/client-fetch': 0.13.1(@hey-api/openapi-ts@0.99.0(typescript@5.9.2))
       eventsource: 4.1.1
-      tar: 7.5.16
+      tar: 7.5.23
     transitivePeerDependencies:
       - '@hey-api/openapi-ts'
 

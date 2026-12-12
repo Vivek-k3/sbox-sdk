@@ -524,6 +524,12 @@ vi.mock("railway", async () => {
     get createdAt() {
       return this.#info.createdAt;
     }
+    get image() {
+      return null;
+    }
+    get failureReason() {
+      return null;
+    }
     get files() {
       return this.#files as unknown as RW.SandboxFiles;
     }
