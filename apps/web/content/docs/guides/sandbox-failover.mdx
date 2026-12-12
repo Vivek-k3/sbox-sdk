@@ -186,7 +186,7 @@ Things worth knowing:
 - **Call sites don't change.** `sandbox.files` and `sandbox.commands` are the same on both providers.
 - **Capabilities are the intersection.** The router only promises what every candidate can do. If you need something specific, require it, and candidates that lack it are dropped when the router is built:
 
-  ```ts
+  ```ts nocheck
   router({ candidates: [...], requires: ["snapshot"] }); // throws at startup if no candidate can snapshot
   ```
 
@@ -197,7 +197,7 @@ Things worth knowing:
 
 After `unhealthyAfter` consecutive failures (default 3), a route is demoted for `cooldownMs` (default 60 seconds). Demoted routes move to the back of the order, so you stop paying the timeout on every request. You can inspect the stats:
 
-```ts
+```ts nocheck
 console.table(await sandboxes.stats()); // name, latencyMs, successes, failures, unhealthy
 ```
 

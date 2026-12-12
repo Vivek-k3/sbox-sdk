@@ -33,7 +33,7 @@ Swap `e2b()` for `vercel()` and `sandbox.tools` re-shapes to the new provider's 
 
 An agent runs in exactly one framework — you hand `sandbox.tools` to a single `generateText(...)` or `new Agent({ tools })` call — so a single shape is correct. The client **throws** if you pass two AI-provider plugins:
 
-```ts
+```ts nocheck
 // ❌ throws: a client supports one AI-provider plugin
 createSandboxClient({
   provider: e2b(),
@@ -47,7 +47,7 @@ Need two framework shapes from one sandbox (libraries, benchmarks)? Use the stan
 
 The framework is fixed on the client, but a sandbox's trust posture often isn't — you may run trusted internal work in one sandbox and untrusted user code in another. Pass per-sandbox overrides as the second argument to `create`:
 
-```ts
+```ts nocheck
 const client = createSandboxClient({
   provider: e2b(),
   plugins: [ai({ framework: aiSdk(), policy: trustedDefaults })], // default policy

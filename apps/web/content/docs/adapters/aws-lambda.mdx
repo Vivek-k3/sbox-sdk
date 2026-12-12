@@ -119,7 +119,7 @@ Browsers can't send these headers on a WebSocket; AWS accepts the token as WebSo
 
 With `s3Bucket` and `buildRoleArn` set, `templates.build({ source: { dockerfile, context } })` zips the context with the `Dockerfile` at the root, uploads it to S3, calls `CreateMicrovmImage` with hooks enabled (`hooksPort`, default 9000), tags the image with the cache key, and polls `GetMicrovmImageVersion` plus the per-architecture builds (`ListMicrovmImageBuilds` / `GetMicrovmImageBuild`), streaming their states as build events.
 
-```ts
+```ts nocheck
 const tpl = await client.templates.build({
   source: {
     dockerfile: `FROM public.ecr.aws/lambda/microvms:al2023-minimal

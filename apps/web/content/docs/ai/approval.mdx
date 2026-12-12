@@ -21,7 +21,7 @@ So reads, writes, and command execution run freely, while irreversible actions p
 
 ## Configuring the policy
 
-```ts
+```ts nocheck
 import type { SandboxPolicy } from "sbox-sdk/agent-tools";
 
 const policy: SandboxPolicy = {
@@ -51,7 +51,7 @@ const policy: SandboxPolicy = {
 
 Pass it to a plugin, a standalone function, or a single `create` call:
 
-```ts
+```ts nocheck
 plugins: [ai({ framework: aiSdk(), policy })]; // client-wide default
 toAISDKTools(sandbox, { policy }); // standalone
 client.create(spec, { policy }); // this sandbox only

@@ -36,7 +36,7 @@ await sandbox.resume();
 
 ## Reconnect after an app restart
 
-```ts
+```ts nocheck
 // persist sandbox.id somewhere, then later:
 const sandbox = await client.connect(savedId, { resume: true });
 ```
@@ -45,7 +45,7 @@ const sandbox = await client.connect(savedId, { resume: true });
 
 ## Get or create by name
 
-```ts
+```ts nocheck
 const desk = await client.getOrCreate({
   name: "user-42-desktop",
   template: ref,

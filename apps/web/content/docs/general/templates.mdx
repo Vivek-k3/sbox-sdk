@@ -69,7 +69,7 @@ type TemplateBuildEvent =
 
 ## Managing templates
 
-```ts
+```ts nocheck
 await client.templates!.get("desktop"); // TemplateRef | undefined (by id, alias or cache key)
 for await (const t of client.templates!.list()) console.log(t.id);
 await client.templates!.delete(ref);

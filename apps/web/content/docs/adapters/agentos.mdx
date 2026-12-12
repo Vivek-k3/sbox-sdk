@@ -114,7 +114,7 @@ Wildcards such as `*.github.com` match subdomains, not the apex. Loopback and li
 
 There are no previews. Servers in the guest listen on VM-local ports that are never bound on the host, and agentOS has no public URLs. Reach them through the escape hatch. agentOS routes host requests only to a listener in a process it spawned directly, so start the server with `raw().process.spawn()` rather than `commands.spawn()` (which runs it as a child of `sh -c`):
 
-```ts
+```ts nocheck
 const vm = sandbox.raw();
 const server = await vm.process.spawn("node", [
   "-e",

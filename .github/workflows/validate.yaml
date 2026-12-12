@@ -116,6 +116,33 @@ jobs:
       - name: Check linting and formatting
         run: pnpm check
 
+  # Type-check every ts/tsx code block in the docs and READMEs against the
+  # built SDK types. See scripts/README.md for the `nocheck` opt-out.
+  docs-snippets:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        run: pnpm --filter sbox-sdk build
+
+      - name: Type-check docs snippets
+        run: pnpm docs:check
+
   types:
     runs-on: ubuntu-latest
 
