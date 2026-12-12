@@ -260,7 +260,8 @@
     "test:watch": "vitest",
     "prepack": "pnpm run build",
     "test:live": "vitest run -c vitest.live.config.ts",
-    "gen:capabilities": "node scripts/gen-capabilities.mjs"
+    "gen:capabilities": "node scripts/gen-capabilities.mjs",
+    "gen:sdk-versions": "node scripts/gen-sdk-versions.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.69.0",
@@ -274,7 +275,7 @@
     "@boxd-sh/sdk": "0.3.7",
     "@buddy-works/sandbox-sdk": "0.3.0",
     "@cloudflare/sandbox": "^0.12.14",
-    "@codesandbox/sdk": "*",
+    "@codesandbox/sdk": "2.4.2",
     "@daytona/sdk": "^2.1.0",
     "@e2b/code-interpreter": "^2.9.1",
     "@fly/sprites": "^0.2.5",
@@ -286,7 +287,7 @@
     "@northflank/js-client": "^0.13.0",
     "@openai/agents": "^0.12.0",
     "@rivet-dev/agentos-core": "0.4.9",
-    "@runloop/api-client": "*",
+    "@runloop/api-client": "1.24.1",
     "@sbox-sdk/config": "workspace:*",
     "@superserve/sdk": "^0.13.0",
     "@types/node": "^25.9.1",
@@ -300,7 +301,7 @@
     "maritime-sdk": "0.13.0",
     "microsandbox": "0.8.3",
     "modal": "^0.11.2",
-    "morphcloud": "*",
+    "morphcloud": "0.0.20",
     "railway": "^3.17.0",
     "tensorlake": "^0.5.165",
     "together-sandbox": "^4.1.1",

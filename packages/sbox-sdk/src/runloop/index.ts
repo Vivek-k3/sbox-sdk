@@ -15,6 +15,7 @@
  *
  * Requires the optional peer dependency `@runloop/api-client`.
  */
+
 import type { Runloop } from "@runloop/api-client";
 
 import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
@@ -33,6 +34,7 @@ import type {
   SandboxState,
   SnapshotRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("@runloop/api-client");
 type RunloopClient = InstanceType<Mod["default"]>;
@@ -103,7 +105,10 @@ const PROVIDER = "runloop";
 
 let cached: Mod | null = null;
 async function loadRunloop(): Promise<Mod> {
-  cached ??= await import("@runloop/api-client");
+  cached ??= await loadProviderSdk(
+    "@runloop/api-client",
+    () => import("@runloop/api-client")
+  );
   return cached;
 }
 

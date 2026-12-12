@@ -11,6 +11,7 @@
  *
  * Requires the optional peer dependency `@beamcloud/beam-js` (>= 1.1).
  */
+
 import { AsyncQueue, defineProvider, SandboxError } from "../adapter/index.js";
 import type {
   CapabilityFlags,
@@ -35,8 +36,10 @@ import type {
   SnapshotRef,
   TemplateRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
-const importBeam = () => import("@beamcloud/beam-js");
+const importBeam = () =>
+  loadProviderSdk("@beamcloud/beam-js", () => import("@beamcloud/beam-js"));
 /**
  * The module as a dynamic import sees it. (beam-js ships CJS-style typings for
  * its ESM build, so `typeof import()` would mistype `default`; use the named

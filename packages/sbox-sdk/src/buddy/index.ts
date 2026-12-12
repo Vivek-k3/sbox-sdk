@@ -1,4 +1,5 @@
 /** Buddy.Works persistent VMs. The optional SDK requires Node ^20.19.0 or >=22.12.0. */
+
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
@@ -33,11 +34,16 @@ import type {
   TemplateRef,
   CallContext,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 import { bytes, commandRequest, userCommand } from "./command.js";
 
 type Mod = typeof import("@buddy-works/sandbox-sdk");
 let mod: Promise<Mod> | undefined;
-const load = () => (mod ??= import("@buddy-works/sandbox-sdk"));
+const load = () =>
+  (mod ??= loadProviderSdk(
+    "@buddy-works/sandbox-sdk",
+    () => import("@buddy-works/sandbox-sdk")
+  ));
 const PROVIDER = "buddy";
 type Data = BuddySandbox["data"];
 type Endpoint = NonNullable<Data["endpoints"]>[number];

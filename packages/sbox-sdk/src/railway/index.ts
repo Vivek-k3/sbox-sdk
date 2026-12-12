@@ -54,6 +54,7 @@ import type {
   SandboxState,
   SnapshotRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("railway");
 
@@ -317,7 +318,8 @@ export const railway = defineProvider<
   RailwayOptions
 >((opts = {}) => {
   let modPromise: Promise<Mod> | undefined;
-  const load = (): Promise<Mod> => (modPromise ??= import("railway"));
+  const load = (): Promise<Mod> =>
+    (modPromise ??= loadProviderSdk("railway", () => import("railway")));
 
   /** Connection + environment options shared by every SDK static. */
   const clientCfg = (): CheckpointOptions => {

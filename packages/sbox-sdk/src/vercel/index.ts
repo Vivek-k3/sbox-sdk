@@ -45,6 +45,7 @@ import type {
   SnapshotRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type VercelModule = typeof import("@vercel/sandbox");
 type CreateParams = NonNullable<
@@ -148,7 +149,10 @@ const LEGACY_RUNTIME_IMAGES: Readonly<Record<string, string>> = {
 
 let cached: VercelModule | null = null;
 async function loadVercel(): Promise<VercelModule> {
-  cached ??= await import("@vercel/sandbox");
+  cached ??= await loadProviderSdk(
+    "@vercel/sandbox",
+    () => import("@vercel/sandbox")
+  );
   return cached;
 }
 

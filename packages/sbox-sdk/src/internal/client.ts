@@ -21,6 +21,7 @@ import {
 import type { ProviderAttempt } from "./errors.js";
 import type { MergePlugins, SandboxPlugin } from "./plugin.js";
 import { buildSandbox } from "./sandbox.js";
+import { providerSdkTypeError } from "./sdk-versions.js";
 import { assertEnvKeys } from "./shell.js";
 import { checkSpec, createRetryAllowed } from "./spec-check.js";
 import type { TelemetryContext } from "./telemetry.js";
@@ -160,6 +161,12 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
   const normalize = (p: SandboxProvider, error: unknown): SandboxError => {
     if (error instanceof SandboxError) {
       return error;
+    }
+    // `new Mod.X()` on an SDK outside its tested range is a TypeError that
+    // names neither the package nor the range. Explain both instead.
+    const versionMismatch = providerSdkTypeError(p.name, error);
+    if (versionMismatch) {
+      return versionMismatch;
     }
     const mapped = p.mapError?.(error);
     if (mapped) {

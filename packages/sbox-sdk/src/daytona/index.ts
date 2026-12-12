@@ -64,6 +64,7 @@ import type {
   TemplateSpec,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 export interface DaytonaOptions {
   apiKey?: string;
@@ -158,11 +159,17 @@ type DaytonaVolume = Awaited<ReturnType<DaytonaV0Client["volume"]["create"]>>;
 let rootCached: RootModule | null = null;
 let v0Cached: V0Module | null = null;
 async function loadRoot(): Promise<RootModule> {
-  rootCached ??= await import("@daytona/sdk");
+  rootCached ??= await loadProviderSdk(
+    "@daytona/sdk",
+    () => import("@daytona/sdk")
+  );
   return rootCached;
 }
 async function loadV0(): Promise<V0Module> {
-  v0Cached ??= await import("@daytona/sdk/v0");
+  v0Cached ??= await loadProviderSdk(
+    "@daytona/sdk",
+    () => import("@daytona/sdk/v0")
+  );
   return v0Cached;
 }
 

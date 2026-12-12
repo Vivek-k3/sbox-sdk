@@ -28,6 +28,7 @@
  *
  * Requires the optional peer dependency `morphcloud`.
  */
+
 import {
   AsyncQueue,
   base64ToBytes,
@@ -55,6 +56,7 @@ import type {
   SshCredentials,
   TemplateRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("morphcloud");
 type MorphClient = InstanceType<Mod["MorphCloudClient"]>;
@@ -148,7 +150,7 @@ const WRITE_CHUNK = 48 * 1024;
 
 let cached: Mod | null = null;
 async function loadMorph(): Promise<Mod> {
-  cached ??= await import("morphcloud");
+  cached ??= await loadProviderSdk("morphcloud", () => import("morphcloud"));
   return cached;
 }
 

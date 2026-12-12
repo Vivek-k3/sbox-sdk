@@ -7,11 +7,13 @@
  * all provider SDKs. `caps` and `doctor` are fully offline; `exec` and `list`
  * talk to the real provider using credentials from the environment.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import type { CapabilityLevel } from "./internal/capabilities.js";
+import {
+  PROVIDER_SDKS,
+  TESTED_RANGES,
+  readInstalledSdkVersion,
+  satisfiesTestedRange,
+} from "./internal/sdk-versions.js";
 import type { SandboxProvider } from "./internal/types.js";
 
 type ProviderFactory = (opts?: Record<string, unknown>) => SandboxProvider;
@@ -21,8 +23,6 @@ interface ProviderMeta {
   caps: string;
   /** Exported provider-factory, e.g. `e2b`. */
   factory: string;
-  /** Vendor peer SDK to install, or `null` when the adapter is REST-only. */
-  pkg: string | null;
 }
 
 /**
@@ -142,101 +142,86 @@ function optionsFromEnv(id: string): Record<string, unknown> {
 
 /** Registry of the network-backed adapters the CLI can drive by id. */
 const PROVIDERS: Record<string, ProviderMeta> = {
-  archil: { caps: "ARCHIL_CAPS", factory: "archil", pkg: "disk" },
-  luxor: { caps: "LUXOR_CAPS", factory: "luxor", pkg: "@luxorai/sandbox" },
+  archil: { caps: "ARCHIL_CAPS", factory: "archil" },
+  luxor: { caps: "LUXOR_CAPS", factory: "luxor" },
   buddy: {
     caps: "BUDDY_CAPS",
     factory: "buddy",
-    pkg: "@buddy-works/sandbox-sdk",
   },
   baseten: {
     caps: "BASETEN_CAPS",
     factory: "baseten",
-    pkg: "@basetenlabs/sandbox",
   },
 
   instabox: {
     caps: "INSTABOX_CAPS",
     factory: "instabox",
-    pkg: "@insforge/instabox-sdk",
   },
-  e2b: { caps: "E2B_CAPS", factory: "e2b", pkg: "@e2b/code-interpreter" },
-  vercel: { caps: "VERCEL_CAPS", factory: "vercel", pkg: "@vercel/sandbox" },
+  e2b: { caps: "E2B_CAPS", factory: "e2b" },
+  vercel: { caps: "VERCEL_CAPS", factory: "vercel" },
   cloudflare: {
     caps: "CLOUDFLARE_CAPS",
     factory: "cloudflare",
-    pkg: "@cloudflare/sandbox",
   },
-  daytona: { caps: "DAYTONA_CAPS", factory: "daytona", pkg: "@daytona/sdk" },
-  modal: { caps: "MODAL_CAPS", factory: "modal", pkg: "modal" },
-  fly: { caps: "FLY_CAPS", factory: "fly", pkg: null },
+  daytona: { caps: "DAYTONA_CAPS", factory: "daytona" },
+  modal: { caps: "MODAL_CAPS", factory: "modal" },
+  fly: { caps: "FLY_CAPS", factory: "fly" },
   "aws-lambda": {
     caps: "AWS_LAMBDA_CAPS",
     factory: "awsLambda",
-    pkg: "@aws-sdk/client-lambda-microvms",
   },
   northflank: {
     caps: "NORTHFLANK_CAPS",
     factory: "northflank",
-    pkg: "@northflank/js-client",
   },
   runloop: {
     caps: "RUNLOOP_CAPS",
     factory: "runloop",
-    pkg: "@runloop/api-client",
   },
   codesandbox: {
     caps: "CODESANDBOX_CAPS",
     factory: "codesandbox",
-    pkg: "@codesandbox/sdk",
   },
-  morph: { caps: "MORPH_CAPS", factory: "morph", pkg: "morphcloud" },
-  blaxel: { caps: "BLAXEL_CAPS", factory: "blaxel", pkg: "@blaxel/core" },
-  beam: { caps: "BEAM_CAPS", factory: "beam", pkg: "@beamcloud/beam-js" },
-  railway: { caps: "RAILWAY_CAPS", factory: "railway", pkg: "railway" },
-  boat: { caps: "BOAT_CAPS", factory: "boat", pkg: "@boatdev/sdk" },
-  docker: { caps: "DOCKER_CAPS", factory: "docker", pkg: null },
+  morph: { caps: "MORPH_CAPS", factory: "morph" },
+  blaxel: { caps: "BLAXEL_CAPS", factory: "blaxel" },
+  beam: { caps: "BEAM_CAPS", factory: "beam" },
+  railway: { caps: "RAILWAY_CAPS", factory: "railway" },
+  boat: { caps: "BOAT_CAPS", factory: "boat" },
+  docker: { caps: "DOCKER_CAPS", factory: "docker" },
   agentos: {
     caps: "AGENTOS_CAPS",
     factory: "agentos",
-    pkg: "@rivet-dev/agentos-core",
   },
   microsandbox: {
     caps: "MICROSANDBOX_CAPS",
     factory: "microsandbox",
-    pkg: "microsandbox",
   },
   "microsandbox-cloud": {
     caps: "MICROSANDBOX_CLOUD_CAPS",
     factory: "microsandboxCloud",
-    pkg: "microsandbox",
   },
   superserve: {
     caps: "SUPERSERVE_CAPS",
     factory: "superserve",
-    pkg: "@superserve/sdk",
   },
   tensorlake: {
     caps: "TENSORLAKE_CAPS",
     factory: "tensorlake",
-    pkg: "tensorlake",
   },
-  sprites: { caps: "SPRITES_CAPS", factory: "sprites", pkg: "@fly/sprites" },
-  freestyle: { caps: "FREESTYLE_CAPS", factory: "freestyle", pkg: "freestyle" },
-  maritime: { caps: "MARITIME_CAPS", factory: "maritime", pkg: "maritime-sdk" },
-  boxd: { caps: "BOXD_CAPS", factory: "boxd", pkg: "@boxd-sh/sdk" },
+  sprites: { caps: "SPRITES_CAPS", factory: "sprites" },
+  freestyle: { caps: "FREESTYLE_CAPS", factory: "freestyle" },
+  maritime: { caps: "MARITIME_CAPS", factory: "maritime" },
+  boxd: { caps: "BOXD_CAPS", factory: "boxd" },
   together: {
     caps: "TOGETHER_CAPS",
     factory: "together",
-    pkg: "together-sandbox",
   },
   "upstash-box": {
     caps: "UPSTASH_BOX_CAPS",
     factory: "upstashBox",
-    pkg: "@upstash/box",
   },
-  styne: { caps: "STYNE_CAPS", factory: "styne", pkg: null },
-  agent37: { caps: "AGENT37_CAPS", factory: "agent37", pkg: null },
+  styne: { caps: "STYNE_CAPS", factory: "styne" },
+  agent37: { caps: "AGENT37_CAPS", factory: "agent37" },
 };
 
 const LEVEL_SYMBOL: Record<CapabilityLevel, string> = {
@@ -331,90 +316,28 @@ async function cmdCaps(id: string | undefined): Promise<number> {
   return 0;
 }
 
-// Bounds mirror the provider ranges previously enforced by optional npm peers.
-const SDK_VERSIONS: Record<string, [minimum: string, before?: string]> = {
-  "@aws-sdk/client-lambda-microvms": ["3.1100.0"],
-  "@basetenlabs/sandbox": ["0.5.0", "0.6.0"],
-  "@beamcloud/beam-js": ["1.1.0"],
-  "@blaxel/core": ["0.3.0"],
-  "@boatdev/sdk": ["1.14.1", "2.0.0"],
-  "@boxd-sh/sdk": ["0.3.7", "0.4.0"],
-  "@buddy-works/sandbox-sdk": ["0.3.0", "0.4.0"],
-  "@cloudflare/sandbox": ["0.12.14", "0.13.0"],
-  "@codesandbox/sdk": ["2.4.0", "3.0.0"],
-  "@daytona/sdk": ["2.0.0"],
-  "@e2b/code-interpreter": ["2.9.0"],
-  "@fly/sprites": ["0.2.5"],
-  "@insforge/instabox-sdk": ["0.11.0", "0.12.0"],
-  "@luxorai/sandbox": ["1.7.0", "2.0.0"],
-  "@northflank/js-client": ["0.13.0"],
-  "@rivet-dev/agentos-core": ["0.4.9", "0.5.0"],
-  "@runloop/api-client": ["1.24.0"],
-  "@superserve/sdk": ["0.13.0"],
-  "@upstash/box": ["0.8.0"],
-  "@vercel/sandbox": ["4.0.0"],
-  disk: ["1.15.1"],
-  freestyle: ["0.2.20"],
-  "maritime-sdk": ["0.13.0", "0.14.0"],
-  microsandbox: ["0.8.3", "0.9.0"],
-  modal: ["0.11.0"],
-  morphcloud: ["0.0.20"],
-  railway: ["3.4.0"],
-  tensorlake: ["0.5.0"],
-  "together-sandbox": ["4.0.0"],
-};
-
-function checkProviderSdk(pkg: string): boolean {
-  const bounds = SDK_VERSIONS[pkg];
-  if (!bounds) {
-    throw new Error(`Missing SDK version bounds for ${pkg}`);
+/**
+ * Compare an installed provider SDK against the range this package is tested
+ * with. Reads the version without loading the SDK, so `doctor` stays offline.
+ */
+async function checkProviderSdk(pkg: string): Promise<boolean> {
+  const range = TESTED_RANGES[pkg];
+  if (!range) {
+    throw new Error(`Missing tested range for ${pkg}`);
   }
-  const [minimum, before] = bounds;
-  const range = `>=${minimum}${before ? ` <${before}` : ""}`;
   const install = `npm install "${pkg}@${range}"`;
-  let entry: string;
-  try {
-    entry = fileURLToPath(import.meta.resolve(pkg));
-    if (!existsSync(entry)) {
-      throw new Error("missing entry");
-    }
-  } catch {
+  const version = await readInstalledSdkVersion(pkg);
+  if (version === undefined) {
     write(
-      `  ✖ provider SDK '${pkg}' is missing or unresolvable — run: ${install}`
+      `  ✖ provider SDK '${pkg}' is missing or its version cannot be read (tested: ${range}); run: ${install}`
     );
     return false;
   }
-  // Some SDKs hide package.json through exports or nest their entry in dist/.
-  for (let dir = dirname(entry); dirname(dir) !== dir; dir = dirname(dir)) {
-    const manifest = join(dir, "package.json");
-    if (!existsSync(manifest)) {
-      continue;
-    }
-    const { name, version } = JSON.parse(readFileSync(manifest, "utf-8"));
-    if (name !== pkg) {
-      continue;
-    }
-    if (typeof version !== "string") {
-      break;
-    }
-    const stable =
-      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.test(
-        version
-      );
-    const release = version.split("+")[0] ?? "";
-    const compare = (bound: string) =>
-      release.localeCompare(bound, "en", { numeric: true });
-    const supported =
-      stable && compare(minimum) >= 0 && (!before || compare(before) < 0);
-    write(
-      `  ${supported ? "✔" : "✖"} provider SDK '${pkg}' ${version} (supported: ${range})${supported ? "" : ` — run: ${install}`}`
-    );
-    return supported;
-  }
+  const supported = satisfiesTestedRange(version, range);
   write(
-    `  ✖ cannot determine installed version of '${pkg}' (supported: ${range})`
+    `  ${supported ? "✔" : "⚠"} provider SDK '${pkg}' ${version} (tested: ${range})${supported ? "" : `; run: ${install}`}`
   );
-  return false;
+  return supported;
 }
 
 async function cmdDoctor(id: string | undefined): Promise<number> {
@@ -435,8 +358,9 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
     if (!meta) {
       return unknownProvider(id);
     }
-    if (meta.pkg) {
-      const sdkOk = checkProviderSdk(meta.pkg);
+    const pkg = PROVIDER_SDKS[id];
+    if (pkg) {
+      const sdkOk = await checkProviderSdk(pkg);
       ok &&= sdkOk;
     } else {
       write(`  ✔ ${id} needs no extra SDK (uses the platform REST API)`);

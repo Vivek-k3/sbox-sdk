@@ -20,6 +20,7 @@
  * Node-only (the SDK uses Node streams and HTTP/2). Requires the optional peer
  * dependency `@northflank/js-client`.
  */
+
 import type {
   CreateServiceDeploymentData,
   ExecCommand,
@@ -53,6 +54,7 @@ import type {
   SnapshotRef,
   TemplateRef,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type NfModule = typeof import("@northflank/js-client");
 /** The typed Northflank API client (`new ApiClient(...)`). */
@@ -148,7 +150,10 @@ const META_PREFIX = "sbox:";
 
 let cached: NfModule | null = null;
 async function loadNorthflank(): Promise<NfModule> {
-  cached ??= await import("@northflank/js-client");
+  cached ??= await loadProviderSdk(
+    "@northflank/js-client",
+    () => import("@northflank/js-client")
+  );
   return cached;
 }
 

@@ -1,4 +1,5 @@
 /** Node-only boxd adapter. The gRPC SDK loads on first use, never on import. */
+
 import type {
   Boxd,
   Machine,
@@ -32,6 +33,7 @@ import type {
   TemplateSpec,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("@boxd-sh/sdk");
 export interface BoxdOptions {
@@ -486,7 +488,10 @@ export function boxd(
     const key = region ?? opts.region ?? "";
     let promise = clients.get(key);
     if (!promise) {
-      const mod: Promise<Mod> = import("@boxd-sh/sdk");
+      const mod: Promise<Mod> = loadProviderSdk(
+        "@boxd-sh/sdk",
+        () => import("@boxd-sh/sdk")
+      );
       promise = mod.then(
         (m) =>
           new m.Boxd({

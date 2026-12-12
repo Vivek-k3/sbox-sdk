@@ -66,6 +66,7 @@ import type {
   TemplateSpec,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 type Mod = typeof import("@superserve/sdk");
 
@@ -154,7 +155,10 @@ const COPY_CHUNK = 48 * 1024;
 
 let sdkPromise: Promise<Mod> | undefined;
 function loadSdk(): Promise<Mod> {
-  sdkPromise ??= import("@superserve/sdk");
+  sdkPromise ??= loadProviderSdk(
+    "@superserve/sdk",
+    () => import("@superserve/sdk")
+  );
   return sdkPromise;
 }
 

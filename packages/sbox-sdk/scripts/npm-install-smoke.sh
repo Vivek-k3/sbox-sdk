@@ -65,19 +65,21 @@ check_doctor() {
   local provider="$1" pkg="$2" version="$3" expected="$4" status=0 output
   local fixture="$WORK/plain/node_modules/$pkg"
   mkdir -p "$fixture/dist"
-  printf '{"name":"%s","version":"%s","exports":{"import":"./dist/index.js"}}' "$pkg" "$version" > "$fixture/package.json"
+  printf '{"name":"%s","version":"%s","main":"./dist/index.js","exports":{".":"./dist/index.js"}}' "$pkg" "$version" > "$fixture/package.json"
   echo 'throw new Error("doctor must not load the SDK")' > "$fixture/dist/index.js"
   output=$("$WORK/plain/node_modules/.bin/sbox" doctor "$provider") || status=$?
   echo "$output"
-  [[ "$status" == "$expected" && "$output" == *"$pkg' $version (supported:"* ]]
+  [[ "$status" == "$expected" && "$output" == *"$pkg' $version (tested:"* ]]
   if [[ "$expected" == 1 ]]; then
-    [[ "$output" == *"npm install "* ]]
+    [[ "$output" == *"⚠ provider SDK"* && "$output" == *"npm install "* ]]
+  else
+    [[ "$output" == *"✔ provider SDK"* ]]
   fi
 }
 check_doctor e2b @e2b/code-interpreter 1.9.0 1
-check_doctor e2b @e2b/code-interpreter 2.9.0 0
+check_doctor e2b @e2b/code-interpreter 2.9.1 0
 check_doctor vercel @vercel/sandbox 3.9.0 1
-check_doctor vercel @vercel/sandbox 4.0.0 0
+check_doctor vercel @vercel/sandbox 4.1.0 0
 
 scenario openai '
   const { createSandboxClient } = await import("sbox-sdk");

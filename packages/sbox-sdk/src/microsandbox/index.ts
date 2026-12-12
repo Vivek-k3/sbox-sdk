@@ -1,4 +1,5 @@
 /** Microsandbox 0.8.3: explicit retained contexts, with no ambient backend mutation. */
+
 import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 
@@ -31,6 +32,7 @@ import type {
   SnapshotRef,
   VolumeInfo,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 import { acquire, checkAbort, exec } from "./execution.js";
 import { attach, spawn } from "./jobs.js";
 
@@ -99,7 +101,11 @@ export type MicrosandboxCloudCaps = typeof MICROSANDBOX_CLOUD_CAPS;
 export type MicrosandboxRaw = NativeSandbox;
 type Mod = typeof import("microsandbox");
 let modulePromise: Promise<Mod> | undefined;
-const sdk = () => (modulePromise ??= import("microsandbox"));
+const sdk = () =>
+  (modulePromise ??= loadProviderSdk(
+    "microsandbox",
+    () => import("microsandbox")
+  ));
 const PROVIDER = "microsandbox";
 const SOURCE_LABEL = "sbox.source";
 

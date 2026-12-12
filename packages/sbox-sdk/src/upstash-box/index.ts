@@ -14,6 +14,7 @@
  * Requires the optional peer dependency `@upstash/box` (Node only: live
  * sessions set an auth header on the WebSocket handshake).
  */
+
 import type {
   BoxConfig,
   BoxConnectionOptions,
@@ -62,6 +63,7 @@ import type {
   SnapshotRef,
   SshCredentials,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 export interface UpstashBoxOptions {
   /** Use TTL-bound EphemeralBox instances with reduced capabilities. */
@@ -243,7 +245,7 @@ const MAX_LABELS = 5;
 type Mod = typeof import("@upstash/box");
 let cachedMod: Promise<Mod> | undefined;
 function loadBox(): Promise<Mod> {
-  cachedMod ??= import("@upstash/box");
+  cachedMod ??= loadProviderSdk("@upstash/box", () => import("@upstash/box"));
   return cachedMod;
 }
 

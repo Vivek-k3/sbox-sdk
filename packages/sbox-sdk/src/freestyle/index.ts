@@ -79,6 +79,7 @@ import type {
   TemplateRef,
   TemplateSpec,
 } from "../adapter/index.js";
+import { loadSdk as loadProviderSdk } from "../internal/sdk-versions.js";
 
 const NAME = "freestyle";
 
@@ -572,7 +573,10 @@ export function freestyle(
   const previewDomain = opts.previewDomain ?? "style.dev";
   let clientPromise: Promise<Freestyle> | undefined;
   const client = (): Promise<Freestyle> => {
-    clientPromise ??= import("freestyle").then(
+    clientPromise ??= loadProviderSdk(
+      "freestyle",
+      () => import("freestyle")
+    ).then(
       (m) =>
         new m.Freestyle({
           ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
