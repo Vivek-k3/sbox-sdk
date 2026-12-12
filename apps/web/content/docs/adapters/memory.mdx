@@ -57,16 +57,20 @@ const client = createSandboxClient({ provider: memory({ bareFs: true }) });
 
 - **Non-persistent.** State lives in the process. Two clients built from separate `memory()` calls don't share data. Not for production.
 - **Built-in mini-shell.** `commands.run` interprets a small set of POSIX commands (`echo`, `cat`, `ls`, `mkdir`, `rm`, `mv`, `stat`, `env`, …). It is not a full shell — there's no `&&`, pipes, or subshells.
+- **Network surfaces are test doubles.** Exposed ports return non-routable `.memory.local` URLs, private previews carry a query token, SSH returns loopback-looking fake credentials, and egress policy is recorded rather than enforced.
 - **The `raw()` escape hatch** is the backing in-memory store, so a test can read or reset it directly.
 
 ## Capabilities
 
-| Capability                                 |    Level    | Notes                                                   |
-| ------------------------------------------ | :---------: | ------------------------------------------------------- |
-| `list` / `stop` / `pause` / `setTimeout`   |   native    | `setTimeout` is a no-op (memory sandboxes never expire) |
-| `background` / `streaming` / `killProcess` |   native    |                                                         |
-| `filesUpload`                              |   native    | string / `Uint8Array` only — no stream upload           |
-| `exposePort`                               |  emulated   | returns a `127.0.0.1` preview URL                       |
-| `snapshot` / `fork`                        |   native    | in-process copies of the file map                       |
-| `codeInterpreter` / `statefulKernel`       | unsupported | `sandbox.code` is `undefined`                           |
-| `egressControl` / `ssh` / `proxiedFetch`   | unsupported |                                                         |
+| Capability                                                        |    Level    | Notes                                                                     |
+| ----------------------------------------------------------------- | :---------: | ------------------------------------------------------------------------- |
+| `list` / `stop` / `pause` / `setTimeout`                          |   native    | `setTimeout` records `maxAgeMs`; memory sandboxes never expire            |
+| `background` / `streaming` / `killProcess` / `stdin` / `pty`      |   native    | in-process process and terminal doubles                                   |
+| `filesUpload`                                                     |   native    | string / `Uint8Array` only — no stream upload                             |
+| `exposePort` / `privatePreview`                                   |   native    | non-routable `.memory.local` test URLs; private previews use query tokens |
+| `egressControl`                                                   |   native    | records the policy for tests; no real network enforcement                 |
+| `ssh`                                                             |   native    | loopback-looking fake credentials; no SSH daemon                          |
+| `snapshot` / `fork`                                               |   native    | in-process copies of the file map                                         |
+| `metrics` / `volumes` / `templateBuild`                           |   native    | in-process test doubles                                                   |
+| `codeInterpreter` / `statefulKernel`                              | unsupported | `sandbox.code` is `undefined`                                             |
+| `filesWatch` / `proxiedFetch` / `gpu` / `region` / `secretsVault` | unsupported |                                                                           |

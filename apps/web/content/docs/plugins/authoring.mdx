@@ -33,7 +33,7 @@ export function seedFiles(files: Record<string, string>): SandboxPlugin {
 
 ```ts
 const client = createSandboxClient({
-  provider: e2b(),
+  provider: e2b({}),
   plugins: [
     seedFiles({
       "/app/package.json": "{}",
@@ -62,7 +62,7 @@ function withMeta(meta: {
 }
 
 const client = createSandboxClient({
-  provider: e2b(),
+  provider: e2b({}),
   plugins: [withMeta({ project: "demo" })],
 });
 

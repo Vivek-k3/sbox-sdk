@@ -19,7 +19,7 @@ A `Sandbox` is what `client.create()` and `client.connect()` return. It groups e
 | `network`                                  | `NetworkAPI \| undefined`           | gated on `egressControl`                                          |
 | `getInfo` / `destroy`                      | `() => Promise<…>`                  | always                                                            |
 | `setTimeout` / `stop` / `pause` / `resume` | `(…) => Promise<void>`              | present, but throw `NotSupported` where the capability is missing |
-| `can`                                      | `<K>(cap: K) => this is Sandbox<…>` | runtime check + type guard                                        |
+| `can`                                      | `<K>(cap: K) => this is Sandbox<…>` | runtime check; type narrowing starts next release                 |
 | `raw`                                      | `() => Raw`                         | the native client, typed per adapter                              |
 
 ## Capability gating
@@ -32,10 +32,10 @@ if (sandbox.code) {
 }
 ```
 
-For dynamically-chosen providers, `can()` narrows at runtime and the type level:
+For dynamically-chosen providers, `can()` always confirms support at runtime. Pair it with the namespace check so TypeScript also narrows today; type narrowing from `can()` alone starts with the next release:
 
 ```ts
-if (sandbox.can("snapshot")) {
+if (sandbox.can("snapshot") && sandbox.snapshots) {
   await sandbox.snapshots.create({ name: "ckpt" });
 }
 ```

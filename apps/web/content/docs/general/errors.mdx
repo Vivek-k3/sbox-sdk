@@ -30,7 +30,7 @@ type SandboxErrorCode =
   | "Unauthorized" // bad or expired credentials
   | "Timeout" // op exceeded timeoutMs / TTL
   | "QuotaExceeded" // provider resource / billing limit
-  | "NotSupported" // capability gap — thrown BEFORE any network call
+  | "NotSupported" // unsupported option/method — thrown BEFORE any network call
   | "Conflict" // idempotency / state conflict
   | "ProviderNotFound" // unknown provider id
   | "Validation" // bad options
@@ -69,17 +69,17 @@ try {
 
 ## Specialized classes
 
-| Class                     | When                                                                                  |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| `NotSupportedError`       | A capability gap — thrown **synchronously, before any network call**. Adds `feature`. |
-| `ProviderNotFoundError`   | Unknown provider id.                                                                  |
-| `AllProvidersFailedError` | Every provider in a fallback chain failed; carries `attempts[]`.                      |
+| Class                     | When                                                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `NotSupportedError`       | An unsupported option or method — thrown **synchronously, before any network call**. Adds `feature`. |
+| `ProviderNotFoundError`   | Unknown provider id.                                                                                 |
+| `AllProvidersFailedError` | Every provider in a fallback chain failed; carries `attempts[]`.                                     |
 
 ## Rules worth knowing
 
 - `commands.run(...)` **never throws on a non-zero exit** — the exit code is data (`result.exitCode`), not an error.
 - `files.exists()` returns `false` only on `NotFound`; auth and timeout errors still throw.
-- `NotSupportedError` is thrown up front, before any network call, so an unsupported feature fails fast and cheap.
+- Unsupported options and methods that exist but cannot be implemented throw `NotSupportedError` up front, before any network call. Unsupported namespaces are `undefined` instead, so guard before use.
 
 ## Helpers
 

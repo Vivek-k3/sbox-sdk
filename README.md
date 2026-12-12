@@ -31,10 +31,25 @@ Bring your own provider keys; each provider bills you directly.
 
 ## Install
 
+For a fresh TypeScript project:
+
 ```bash
+npm init -y
+npm pkg set type=module
 npm install sbox-sdk
-# then install the provider SDK you use (an optional peer dependency):
+npm install -D typescript tsx @types/node
+```
+
+Then install the provider SDK you use (an optional peer dependency). For E2B:
+
+```bash
 npm install @e2b/code-interpreter
+```
+
+The examples use top-level `await`, so they need ESM: keep `"type": "module"` enabled or name the file `index.mts`. Save an example as `index.ts` and run it with:
+
+```bash
+npx tsx index.ts
 ```
 
 > **`npm install` fails with `ERESOLVE` on sbox-sdk 0.1.0–0.2.5.** Those
@@ -81,8 +96,15 @@ Zero config? `createSandboxClient()` defaults to a built-in in-memory provider,
 which is useful for tests and local dev:
 
 ```ts
-const sb = await createSandboxClient().create();
-await sb.commands.run("echo works offline");
+import { createSandboxClient } from "sbox-sdk";
+
+const client = createSandboxClient();
+const sandbox = await client.create();
+const result = await sandbox.commands.run("echo works offline");
+console.log(result.stdout);
+
+await sandbox.destroy();
+await client.dispose();
 ```
 
 ## Build a template from a Dockerfile
@@ -122,7 +144,8 @@ const client = createSandboxClient({
 
 Each provider declares a static **capability table**. Sub-APIs a provider can't
 do (`code`, `ports`, `snapshots`, `network`, `pty`, `ssh`, `templates`, `volumes`)
-are typed `undefined` (a compile error to call), and unsupported features throw
+are typed `undefined` (a compile error to call) and are absent at runtime, so
+guard before use. Unsupported options or methods that do exist throw
 `NotSupportedError` before any network call.
 
 ## Providers
@@ -171,12 +194,18 @@ Full capability matrix: [www.sbox-sdk.dev/general/capabilities](https://www.sbox
 
 Turn any sandbox into a framework-shaped tool set with a risk/approval policy:
 
+```bash
+npm install sbox-sdk ai @e2b/code-interpreter
+```
+
 ```ts
+import { createSandboxClient } from "sbox-sdk";
+import { e2b } from "sbox-sdk/e2b";
 import { ai } from "sbox-sdk/ai";
 import { aiSdk } from "sbox-sdk/ai-sdk";
 
 const client = createSandboxClient({
-  provider: e2b(),
+  provider: e2b({}),
   plugins: [
     ai({ framework: aiSdk(), policy: { defaults: { destructive: "ask" } } }),
   ],
@@ -184,6 +213,9 @@ const client = createSandboxClient({
 const sandbox = await client.create();
 // sandbox.tools is typed for the Vercel AI SDK, capability-gated + policy-aware
 ```
+
+Strict TypeScript projects may need `npm install -D @types/json-schema` or
+`skipLibCheck` because of the AI SDK dependency chain.
 
 Adapters ship for the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic, and
 LangChain. See the [AI docs](https://www.sbox-sdk.dev/ai/overview).
@@ -236,16 +268,38 @@ Full details: [www.sbox-sdk.dev/general/telemetry](https://www.sbox-sdk.dev/gene
 ## CLI
 
 The package ships a `sbox` bin. Credentials come from the environment
-(`E2B_API_KEY`, `DAYTONA_API_KEY`, …); `caps` and `doctor` run fully offline:
+(`E2B_API_KEY`, `DAYTONA_API_KEY`, …); `caps` and `doctor` run fully offline.
+With Docker running, this keyless local try needs no provider account:
+
+```bash
+npx sbox exec docker -- uname -a             # run one command in a fresh local Docker sandbox
+```
+
+Other checks and provider operations:
 
 ```bash
 npx sbox caps daytona                        # print a provider's capability matrix
 npx sbox doctor e2b                          # check node + the provider SDK
 npx sbox verify e2b                          # check credentials without creating anything
-npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native runtime required
-npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
 npx sbox list e2b                            # list live sandboxes
 npx sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
+```
+
+For the keyless local microsandbox microVM path (Node 22+), install the provider
+SDK and the native binding for your platform first. On Apple Silicon macOS:
+
+```bash
+npm install microsandbox@0.8.3
+npm install @superradcompany/microsandbox-darwin-arm64@0.8.3
+```
+
+Other published targets are `linux-x64-gnu`, `linux-arm64-gnu`,
+`win32-x64-msvc`, and `win32-arm64-msvc` with the same package prefix and
+version. See the [microsandbox adapter guide](https://www.sbox-sdk.dev/adapters/microsandbox)
+for runtime requirements, then run:
+
+```bash
+npx sbox exec microsandbox -- uname -a       # local libkrun microVM
 ```
 
 ## Monorepo layout

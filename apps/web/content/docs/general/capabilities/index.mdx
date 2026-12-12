@@ -9,7 +9,7 @@ Each provider declares a static `CapabilityMap` — one of three levels per feat
 
 - `native` — first-class support.
 - `emulated` — supported, but built from other primitives by the core or the adapter (e.g. exec-based filesystem ops, or [live streaming over a buffered exec](/api/commands#streaming-on-providers-with-buffered-exec)). It behaves like the native feature, but may cost more requests.
-- `unsupported` — not available; the sub-API is typed `undefined` and throws before any network call.
+- `unsupported` — not available; the sub-API is typed `undefined` and is absent at runtime, so guard before use.
 
 ## Three layers from one table
 
@@ -20,10 +20,20 @@ A single declaration drives all three of these:
 Sub-APIs gated on an `unsupported` capability are typed `undefined`. Calling them is a **compile error**, so whole classes of "this provider can't do that" never reach runtime.
 
 ```ts
+import { createSandboxClient } from "sbox-sdk";
+import { e2b } from "sbox-sdk/e2b";
+
+const client = createSandboxClient({ provider: e2b({}) });
+const sandbox = await client.create();
+
 // `code` only exists on providers with a code interpreter (e.g. E2B):
 if (sandbox.code) {
-  const exec = await sandbox.code.runCode("import numpy");
+  const exec = await sandbox.code.runCode("print(1 + 1)");
+  console.log(exec.logs.stdout);
 }
+
+await sandbox.destroy();
+await client.dispose();
 ```
 
 ### 2. Runtime read-model
@@ -37,15 +47,14 @@ sandbox.capabilities.flags.previewModel; // "subdomain" | "declaredPorts" | ...
 
 ### 3. Fail-fast enforcement
 
-Unsupported features throw `NotSupportedError` **synchronously, before any network call** — no wasted round trip, no ambiguous provider error.
+Unsupported namespaces are `undefined`; reaching for one without a guard is an ordinary undefined-property access, not an sbox error. Unsupported options, and methods that exist but cannot be implemented, throw `NotSupportedError` **synchronously, before any network call** — no wasted round trip, no ambiguous provider error.
 
 ## Dynamic narrowing with `can()`
 
-For code that picks a provider at runtime, `sandbox.can(cap)` is a type guard that narrows at both the runtime and type level:
+For code that picks a provider at runtime, `sandbox.can(cap)` always confirms support at runtime. Pair it with the namespace check so TypeScript also narrows today; type narrowing from `can()` alone starts with the next release:
 
 ```ts
-if (sandbox.can("snapshot")) {
-  // `sandbox.snapshots` is now non-undefined here.
+if (sandbox.can("snapshot") && sandbox.snapshots) {
   await sandbox.snapshots.create({ name: "ckpt" });
 }
 ```
