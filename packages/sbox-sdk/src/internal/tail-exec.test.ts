@@ -827,7 +827,14 @@ async function harness(
             "-w",
             "/w",
             guest,
+            // The container runs as root (the generated scripts and a few
+            // handlers, like busybox ping, need it), so everything it creates
+            // in the bind mount is root-owned. Hand it back to the host user
+            // before exiting, or the runner can neither scan nor delete it.
             "sh",
+            "-c",
+            'sh "$@"; rc=$?; chmod -R a+rwX /w 2>/dev/null; exit $rc',
+            "harness",
             "/w/harness.sh",
             "/w/launch.sh",
             "/w/kill.sh",
@@ -837,7 +844,12 @@ async function harness(
           ]);
     return parseHarness(stdout);
   } finally {
-    rmSync(mount, { force: true, recursive: true });
+    // Best effort: a leftover scratch dir must never fail a test.
+    try {
+      rmSync(mount, { force: true, recursive: true });
+    } catch {
+      // Root-owned leftovers from a container; the OS temp reaper gets them.
+    }
   }
 }
 
