@@ -48,6 +48,40 @@ npm install @e2b/code-interpreter
 
 ## Quickstart
 
+In an empty directory:
+
+```bash
+npx sbox-sdk init
+npx tsx sandbox.ts
+```
+
+`init` asks which provider to use (Enter takes `memory`, which needs no account
+or key), writes `sandbox.ts`, `package.json` and, for providers that need a key,
+`.env.example`, then offers to run the install. The second command prints:
+
+```text
+hello from sbox-sdk
+```
+
+For a cloud provider, name it. `init` adds that provider's SDK to the install
+command and lists the exact env var names its adapter reads:
+
+```bash
+npx sbox-sdk init e2b
+cp .env.example .env        # then set E2B_API_KEY
+npx tsx --env-file=.env sandbox.ts
+npx sbox-sdk doctor e2b     # checks Node, the provider SDK and your keys
+```
+
+`init` never writes a key and never overwrites a file without `--force`. It also
+adds `.env` to `.gitignore` (appending, never overwriting). sbox never loads a
+`.env` on its own, so for `doctor` or `verify` export the variables or use
+`node --env-file=.env node_modules/sbox-sdk/dist/cli.js doctor e2b`. For CI,
+use `npx sbox-sdk init e2b --yes --install`. All options are in the
+[installation docs](https://www.sbox-sdk.dev/installation).
+
+### By hand
+
 ```ts
 import { createSandboxClient } from "sbox-sdk";
 import { e2b } from "sbox-sdk/e2b";
