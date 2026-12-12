@@ -1,0 +1,20 @@
+---
+title: Examples
+description: Runnable examples in the repo. Each runs offline with no keys, and switches to a real provider with one environment variable.
+---
+
+The repo has runnable examples under [`examples/`](https://github.com/vivek-k3/sbox-sdk/tree/main/examples). Each one runs offline by default on local providers (`memory()`, `failing()`, or `docker()` when a daemon is running), and has a vitest suite that runs it in CI.
+
+```bash
+git clone https://github.com/vivek-k3/sbox-sdk && cd sbox-sdk
+pnpm install && pnpm --filter sbox-sdk build
+cd examples/coding-agent && pnpm start
+```
+
+| Example                                                                                  | What it shows                                                                                                                                                                   | Real provider                                                                |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [`coding-agent`](https://github.com/vivek-k3/sbox-sdk/tree/main/examples/coding-agent)   | A Vercel AI SDK agent that writes and runs code through `sbox-sdk/ai` + `sbox-sdk/ai-sdk` tools, with an approval policy that stops `rm -rf`. Offline it uses a scripted model. | `OPENAI_API_KEY=...` or `ANTHROPIC_API_KEY=...`, plus `SBOX_PROVIDER=docker` |
+| [`failover`](https://github.com/vivek-k3/sbox-sdk/tree/main/examples/failover)           | `router()` with `failover: "safe"`: route events, which errors move to the backup, why a timeout without an `idempotencyKey` does not.                                          | `PRIMARY=e2b BACKUP=daytona`                                                 |
+| [`provider-swap`](https://github.com/vivek-k3/sbox-sdk/tree/main/examples/provider-swap) | One script on every local provider, with the results side by side.                                                                                                              | `SBOX_PROVIDER=e2b`                                                          |
+
+For a real provider, install its SDK (for example `pnpm add @e2b/code-interpreter`) and set its key (`E2B_API_KEY`). See [Retries & fallback](/retries) for the client-level fallback the `failover` example builds on.

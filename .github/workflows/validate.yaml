@@ -89,7 +89,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run tests
-        run: pnpm --filter sbox-sdk test
+        run: pnpm test
 
   check:
     runs-on: ubuntu-latest

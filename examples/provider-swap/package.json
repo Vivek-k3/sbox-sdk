@@ -1,0 +1,23 @@
+{
+  "name": "sbox-example-provider-swap",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx swap.ts",
+    "test": "vitest run",
+    "types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "sbox-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@sbox-sdk/config": "workspace:*",
+    "@types/node": "^25.9.1",
+    "tsx": "^4.20.0",
+    "typescript": "5.9.2",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": ">=20.11.0"
+  }
+}

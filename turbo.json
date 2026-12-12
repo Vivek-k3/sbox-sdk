@@ -14,7 +14,7 @@
       "dependsOn": ["^check-types"]
     },
     "types": {
-      "dependsOn": ["^types"]
+      "dependsOn": ["^build", "^types"]
     },
     "test": {
       "dependsOn": ["^build"]
