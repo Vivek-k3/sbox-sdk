@@ -15,7 +15,7 @@ description: What changed between sbox-sdk 0.2.x and 0.3, and how to update.
 | `sandbox.can()`                        | Did not reliably narrow gated namespaces                           | Narrows them; impossible branches can become `never`                                      |
 | Template build context                 | Exact-name `.dockerignore` handling                                | Real glob semantics, and secret-shaped paths always excluded                              |
 | Cloudflare                             | `@cloudflare/sandbox` 0.12 types and Worker export                 | `@cloudflare/sandbox` 1.0 types and Worker exports; `cloudflareV0()` keeps the 0.12 types |
-| `ports.fetch()` path                   | Any string, including absolute URLs, was joined onto the preview  | Must be a relative path starting with a single `/`; credentials never leave the preview   |
+| `ports.fetch()` path                   | Any string, including absolute URLs, was joined onto the preview   | Must be a relative path starting with a single `/`; credentials never leave the preview   |
 | `kill(id, sig)` on Freestyle and Fly   | `SIGINT`, `SIGQUIT` and `SIGHUP` were sent as `SIGKILL` at once    | Delivers `sig`, then `SIGKILL` after about 2 s; exit event may carry `escalated: true`    |
 
 {/* requires #96 */}
@@ -529,6 +529,7 @@ import type { Sandbox } from "sbox-sdk";
 
 async function health(sandbox: Sandbox, previewUrl: string) {
   // Worked in 0.2.x because the URL replaced the preview base.
+  if (!sandbox.ports) throw new Error("ports not supported");
   return sandbox.ports.fetch(3000, `${previewUrl}/health`);
 }
 ```
@@ -539,6 +540,7 @@ async function health(sandbox: Sandbox, previewUrl: string) {
 import type { Sandbox } from "sbox-sdk";
 
 async function health(sandbox: Sandbox) {
+  if (!sandbox.ports) throw new Error("ports not supported");
   return sandbox.ports.fetch(3000, "/health?verbose=1");
 }
 ```
@@ -549,7 +551,7 @@ If your app forwards a user-supplied path, validate it yourself or let the `Vali
 
 ## `kill()` on Freestyle and Fly delivers your signal first
 
-Freestyle and Fly stream output by tailing files inside the sandbox. On these providers, `commands.kill(id, sig)` and `handle.kill(sig)` now deliver `sig` first. If the process is still alive after about 2 s, it is killed with `SIGKILL`.
+Freestyle and Fly stream output by tailing files inside the sandbox. On these providers, `commands.kill(id, sig)` and the `kill(sig)` on a handle now deliver `sig` first. If the process is still alive after about 2 s, it is killed with `SIGKILL`.
 
 In 0.2.x, `SIGINT`, `SIGQUIT` and `SIGHUP` were sent as `SIGKILL` immediately. Now a program that installs its own handler, such as `process.on("SIGINT")`, receives the real signal and exits with its own status. A program that cannot receive it, such as a plain `sleep`, is escalated.
 
@@ -563,9 +565,9 @@ Stop signals (`SIGSTOP`, `SIGTSTP`, `SIGTTIN`, `SIGTTOU`) are rejected with a `S
 import type { Sandbox } from "sbox-sdk";
 
 async function stop(sandbox: Sandbox) {
-  const proc = await sandbox.commands.spawn("sleep 30");
-  await proc.kill("SIGINT"); // 0.2.x: sent as SIGKILL immediately
-  return proc.wait();
+  const run = sandbox.commands.run("sleep 30");
+  await run.kill("SIGINT"); // 0.2.x: sent as SIGKILL immediately
+  return run;
 }
 ```
 
@@ -575,9 +577,9 @@ async function stop(sandbox: Sandbox) {
 import type { Sandbox } from "sbox-sdk";
 
 async function stop(sandbox: Sandbox) {
-  const proc = await sandbox.commands.spawn("sleep 30");
-  await proc.kill("SIGINT"); // SIGINT first, SIGKILL after about 2 s
-  for await (const event of proc) {
+  const run = sandbox.commands.run("sleep 30");
+  await run.kill("SIGINT"); // SIGINT first, SIGKILL after about 2 s
+  for await (const event of run) {
     if (event.type === "exit" && event.escalated) {
       console.log(`needed SIGKILL after ${event.signal}`);
     }
