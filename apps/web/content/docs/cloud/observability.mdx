@@ -1,0 +1,123 @@
+---
+title: Fleet and activity
+description: See every sandbox your workspace runs on Sandbox Cloud, stop one from the dashboard, and read or export the gateway activity log.
+---
+
+<Callout type="info" title="Rolling out">
+  The Sandboxes and Activity pages are not live yet. This page describes how
+  they work when they ship.
+</Callout>
+
+Sandbox Cloud adds two pages to each workspace. **Sandboxes** shows every sandbox the gateway ran. **Activity** shows every operation the gateway handled. Both sit in the workspace sidebar, next to Overview and Usage.
+
+Any workspace member can open both pages. Only owners and admins can stop a sandbox.
+
+## Sandboxes
+
+The Sandboxes page lists every sandbox your workspace ran through the gateway, across all projects. Running sandboxes come first. The rest are newest first.
+
+| Column    | What it shows                                |
+| --------- | -------------------------------------------- |
+| Sandbox   | The sandbox id. It links to the detail page. |
+| Provider  | The provider and the route that served it.   |
+| Project   | The project of the API key that created it.  |
+| Key       | The API key name.                            |
+| Customer  | The `customerId` it was tagged with, if any. |
+| Status    | Running, or how and when it ended.           |
+| Started   | When it was created.                         |
+| Age       | How long it has run, or how long it ran.     |
+| Est. cost | Estimated spend for this sandbox.            |
+
+Est. cost uses the same estimate that budgets use. See [How spend estimates work](/cloud/spend-estimates). A sandbox on an unpriced route counts $0. The list shows a dash for it, and the detail page shows "Unpriced".
+
+### Status
+
+| Status              | Meaning                                                                         |
+| ------------------- | ------------------------------------------------------------------------------- |
+| Running             | The sandbox is up.                                                              |
+| Ended               | It ended some other way, such as a destroy through the gateway.                 |
+| Stopped             | Someone stopped it from the dashboard.                                          |
+| Stopped by hard cap | A hard cap destroyed it. Shown under All and Ended.                             |
+| Reaped              | The orphan reaper destroyed it, either when idle or at the end of its lifetime. |
+| Lost                | sbox could not find it at the provider.                                         |
+
+A sandbox can also carry a **Blocked** flag. That means the gateway blocked the response that created it, so your code never received its id. Destroy it if nothing uses it.
+
+### Filters
+
+Use the status tabs (All, Running, Ended, Stopped, Reaped, Lost) and the **Provider**, **Project** and **Customer** filters. The Ended tab shows every ended sandbox, however it ended. Every view is a plain link, so you can share it.
+
+### Sandbox detail
+
+Select a sandbox id to open its page.
+
+- **Details.** Provider, project, API key, customer, when it started, the last gateway call, when and why it ended, and its estimated cost and hourly rate.
+- **Routing.** The routes the create tried before one worked, each with its error code. This shows failover at work. It only exists for sandboxes created after this feature rolls out, and it holds error codes only, never provider messages.
+- **Events.** Every call the gateway made to this sandbox, oldest first: the operation, whether it worked, latency, exit code and error code. The page shows the latest 200 events within your plan's window.
+
+Command text and command output are never stored, so they are not on this page.
+
+### Stop a sandbox
+
+Owners and admins see a **Stop** button on a running sandbox. A confirm dialog asks "Stop this sandbox?" and then sbox destroys it at its provider right away, the same way the orphan reaper does. Anything running in it is lost. This cannot be undone.
+
+If sbox cannot reach the provider, or no longer has the credential that created the sandbox, the dashboard says so and the sandbox keeps running. The stop is recorded with the person who did it.
+
+Members can view the page but do not see the button.
+
+## Activity
+
+The Activity page lists every operation the gateway handled for your workspace, newest first.
+
+| Column     | What it shows                                                                    |
+| ---------- | -------------------------------------------------------------------------------- |
+| Time (UTC) | When it happened.                                                                |
+| Operation  | Create, Command, Read file, Write file, RPC or Destroy. It links to the sandbox. |
+| Provider   | The provider and route.                                                          |
+| Project    | The project.                                                                     |
+| Key        | The API key.                                                                     |
+| Customer   | The `customerId`, if any.                                                        |
+| Result     | OK with the exit code, or the error code.                                        |
+| Latency    | How long the call took.                                                          |
+
+Events from before this feature rolled out have no key recorded. They show a dash in the Key column and do not match a key filter.
+
+### Filters
+
+- **Time range.** 1h, 24h, 7d or 30d.
+- **Operation.** One of the operations above.
+- **Result.** OK or Errors. Select an error code in the table to show only that error.
+- **Provider.** Matches your workspace's routes for that provider, including routes whose credential you deleted.
+- **API key.** Includes revoked keys.
+- **Customer.** A `customerId`.
+
+Filters live in the URL, so you can share a view.
+
+### Export to CSV
+
+**Export CSV** downloads the rows that match your current filters and time range. Any member can export.
+
+- Newest rows first, up to 50,000 rows.
+- Columns: `time`, `op`, `provider`, `route`, `project`, `key`, `customer`, `sandbox`, `ok`, `error`, `ms`, `exit_code`.
+- The file name is `sbox-<workspace>-activity-<from>-to-<to>.csv`.
+- Fields that start like a spreadsheet formula are escaped, so opening the file does not run them.
+
+### What is stored
+
+The log holds the operation, where it ran, the result, latency and exit code. It never holds command text or command output.
+
+## Retention
+
+Your plan sets how far back the Sandboxes events and the Activity page go.
+
+| Plan | Window  |
+| ---- | ------- |
+| Free | 7 days  |
+| Pro  | 30 days |
+
+On Free, the 1h, 24h and 7d ranges work. The 30d range shows as "30d · Pro" and links to billing. A custom range is cut to your window at both ends, and the page says so when it does.
+
+## Related
+
+- [Budgets](/cloud/budgets) explains caps, alerts and hard caps. A sandbox stopped by a hard cap is recorded as stopped by the cap.
+- [How spend estimates work](/cloud/spend-estimates)
