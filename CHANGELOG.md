@@ -8,6 +8,8 @@ minor versions may contain breaking changes.
 ## Unreleased
 
 - Fixed `sandbox.can("<cap>")` not narrowing the gated namespace in TypeScript: inside the guard `snapshots`/`code`/`ports`/`network`/`ssh`/`pty` are now the real API type instead of `T | undefined`, for both the zero-config client and typed providers.
+- Note: inside `if (sandbox.can("<cap>"))` on a sandbox whose caps type marks that capability `"unsupported"` as a literal, the sandbox is now `never` (the branch can't run). Code in such dead branches that compiled before may now error; remove the branch.
+- Missing-peer errors end with `— run: npm install <package>`, only when Node itself failed to resolve the package on this host (`ERR_MODULE_NOT_FOUND`/`MODULE_NOT_FOUND`); a subpath is reduced to its package.
 - Fixed `e2b()` and every adapter whose implementation defaults `opts` (`(opts = {})`) failing to type-check with no arguments; required-`opts` adapters are unchanged.
 - A missing optional peer (`Cannot find package '@e2b/code-interpreter'`) now ends with `— run: npm install <package>`, matching `sbox doctor`'s hint, instead of leaving a bare Node loader error.
 - `sbox` CLI: added the `memory` provider (`sbox caps memory`, `sbox exec memory -- <cmd>` work with zero config), and the unknown-provider message points at `memory`/`docker` for keyless local tries.

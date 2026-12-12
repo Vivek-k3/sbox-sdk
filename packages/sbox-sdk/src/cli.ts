@@ -354,9 +354,9 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
     if (!meta) {
       return unknownProvider(id);
     }
+    let installed = true;
     if (meta.pkg) {
       const req = createRequire(import.meta.url);
-      let installed = true;
       try {
         req.resolve(meta.pkg);
       } catch {
@@ -377,7 +377,8 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
         })`
       );
     }
-    if (meta.doctor) {
+    // The native-binding hook would only repeat the missing-SDK line above.
+    if (meta.doctor && installed) {
       const mod = await importProvider(id);
       const check = mod[meta.doctor] as
         | (() => { ok: true } | { ok: false; message: string })

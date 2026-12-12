@@ -173,7 +173,8 @@ export function createSandboxClient(options?: ClientOptions): SandboxClient {
     return new SandboxError(
       "Provider",
       withPeerInstallHint(
-        error instanceof Error ? error.message : String(error)
+        error instanceof Error ? error.message : String(error),
+        error
       ),
       { cause: error, provider: p.name, retryable: false }
     );

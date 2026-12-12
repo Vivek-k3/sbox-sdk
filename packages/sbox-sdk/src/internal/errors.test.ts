@@ -13,9 +13,13 @@ import type { SandboxProvider } from "./types.js";
 const MISSING_PEER =
   "Cannot find package '@e2b/code-interpreter' imported from /repo/node_modules/sbox-sdk/dist/e2b/index.js";
 
+/** An error shaped like Node's own module-resolution failure. */
+const notFound = (message: string, code = "ERR_MODULE_NOT_FOUND"): Error =>
+  Object.assign(new Error(message), { code });
+
 describe("SandboxError.wrap", () => {
   it("appends an install hint to a missing-optional-peer error", () => {
-    const err = SandboxError.wrap(new Error(MISSING_PEER), "e2b");
+    const err = SandboxError.wrap(notFound(MISSING_PEER), "e2b");
     expect(err.code).toBe("Provider");
     expect(err.message).toBe(
       `[sbox] [e2b] ${MISSING_PEER} — run: npm install @e2b/code-interpreter`
@@ -24,7 +28,7 @@ describe("SandboxError.wrap", () => {
 
   it("hints for CJS 'Cannot find module' package errors too", () => {
     const err = SandboxError.wrap(
-      new Error("Cannot find module 'dockerode'"),
+      notFound("Cannot find module 'dockerode'", "MODULE_NOT_FOUND"),
       "docker"
     );
     expect(err.message).toContain("— run: npm install dockerode");
@@ -33,11 +37,41 @@ describe("SandboxError.wrap", () => {
   it("does not hint for relative or absolute specifiers", () => {
     for (const spec of ["./nope.js", "../lib/x", "/usr/lib/nope"]) {
       const err = SandboxError.wrap(
-        new Error(`Cannot find module '${spec}'`),
+        notFound(`Cannot find module '${spec}'`, "MODULE_NOT_FOUND"),
         "x"
       );
       expect(err.message).not.toContain("npm install");
     }
+  });
+
+  it("does not hint when the words come from somewhere else", () => {
+    // A Dockerfile build log or guest stderr, not a failure on this host.
+    const err = SandboxError.wrap(
+      new Error("Step 4/9: npm ci\nCannot find module 'express'"),
+      "docker"
+    );
+    expect(err.message).not.toContain("npm install express");
+  });
+
+  it("reduces a subpath to its package", () => {
+    const plain = SandboxError.wrap(
+      notFound("Cannot find module 'pkg/sub'", "MODULE_NOT_FOUND"),
+      "x"
+    );
+    expect(plain.message).toMatch(/— run: npm install pkg$/);
+    const scoped = SandboxError.wrap(
+      notFound("Cannot find module '@scope/pkg/sub/deep'", "MODULE_NOT_FOUND"),
+      "x"
+    );
+    expect(scoped.message).toMatch(/— run: npm install @scope\/pkg$/);
+  });
+
+  it("hints for a real failed import on this host", async () => {
+    const cause = await import(
+      /* @vite-ignore */ `sbox-no-such-peer-${Date.now()}`
+    ).catch((e: unknown) => e);
+    const err = SandboxError.wrap(cause, "x");
+    expect(err.message).toMatch(/— run: npm install sbox-no-such-peer-\d+$/);
   });
 
   it("leaves unrelated errors untouched", () => {
@@ -49,7 +83,7 @@ describe("SandboxError.wrap", () => {
     const provider: SandboxProvider = {
       ...memory(),
       name: "e2b",
-      create: () => Promise.reject(new Error(MISSING_PEER)),
+      create: () => Promise.reject(notFound(MISSING_PEER)),
     };
     const client = createSandboxClient({ provider });
     await expect(client.create()).rejects.toThrowError(

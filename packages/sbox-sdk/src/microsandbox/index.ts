@@ -138,11 +138,26 @@ export function microsandboxPlatformPackage(): string | undefined {
 export function microsandboxSdkVersion(): string | undefined {
   try {
     const req = createRequire(import.meta.url);
-    const entry = req.resolve("microsandbox");
-    const pkg = JSON.parse(
-      readFileSync(join(dirname(entry), "../package.json"), "utf-8")
-    ) as { version?: unknown };
-    return typeof pkg.version === "string" ? pkg.version : undefined;
+    // `microsandbox/package.json` is not exported, so walk up from the entry
+    // to the manifest that names the package, whatever its layout.
+    let dir = dirname(req.resolve("microsandbox"));
+    for (;;) {
+      try {
+        const pkg = JSON.parse(
+          readFileSync(join(dir, "package.json"), "utf-8")
+        ) as { name?: unknown; version?: unknown };
+        if (pkg.name === "microsandbox") {
+          return typeof pkg.version === "string" ? pkg.version : undefined;
+        }
+      } catch {
+        // no manifest at this level; keep walking up
+      }
+      const parent = dirname(dir);
+      if (parent === dir) {
+        return undefined;
+      }
+      dir = parent;
+    }
   } catch {
     return undefined;
   }
