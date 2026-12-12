@@ -201,3 +201,59 @@ jobs:
 
       - name: Install the tarball with npm
         run: packages/sbox-sdk/scripts/npm-install-smoke.sh "$RUNNER_TEMP"/pack/sbox-sdk-*.tgz
+
+  # Trial run: does the SDK build, pass its tests and install from a tarball on
+  # Windows? Non-blocking until we know what the failures look like.
+  windows:
+    name: windows (trial)
+    runs-on: windows-latest
+    continue-on-error: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        run: pnpm --filter sbox-sdk build
+
+      - name: Run tests
+        run: pnpm --filter sbox-sdk test
+
+      - name: Smoke test the packed CLI
+        shell: bash
+        env:
+          SBOX_NO_BROWSER: "1"
+          DO_NOT_TRACK: "1"
+        run: |
+          set -euxo pipefail
+          PACK="$(mktemp -d)"
+          (cd packages/sbox-sdk && npm pack --pack-destination "$PACK")
+          TARBALL="$(ls "$PACK"/sbox-sdk-*.tgz)"
+          APP="$(mktemp -d)"
+          cd "$APP"
+          npm init -y
+          npm install --no-audit --no-fund tsx "$TARBALL"
+          npx sbox --help
+          npx sbox caps memory
+          cat > smoke.ts <<'TS'
+          import { createSandboxClient } from "sbox-sdk";
+          import { memory } from "sbox-sdk/memory";
+
+          const sandbox = await createSandboxClient({ provider: memory() }).create();
+          const res = await sandbox.commands.run("echo hi");
+          if (res.exitCode !== 0) throw new Error(`exec failed: ${res.exitCode}`);
+          console.log("memory provider ok:", res.stdout.trim());
+          TS
+          npx tsx smoke.ts
