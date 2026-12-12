@@ -11,6 +11,7 @@ import type { LegalSlug } from "@/lib/legal";
 import {
   isLegalDraft,
   legalSource,
+  liveLegalDocs,
   liveLegalFooterLinks,
 } from "@/lib/legal-status";
 import { SITE_NAME } from "@/lib/site";
@@ -148,6 +149,26 @@ const LINKS = [
   ["Security", "/security"],
 ] as const;
 
+/**
+ * The footer's Legal and Policies columns, listing only published pages.
+ * A draft is reachable by URL for review but is never linked from the
+ * footer; a column with no published page is left out.
+ */
+const footerColumns = (): [string, [string, string][]][] => {
+  const live = new Set(liveLegalDocs().map((d) => d.slug));
+  const links = (
+    docs: readonly (typeof LEGAL_DOCS)[number][]
+  ): [string, string][] =>
+    docs
+      .filter((d) => live.has(d.slug))
+      .map((d): [string, string] => [d.nav, `/${d.slug}`]);
+  const cols: [string, [string, string][]][] = [
+    ["Legal", links(LEGAL_DOCS.slice(0, 3))],
+    ["Policies", links(LEGAL_DOCS.slice(3))],
+  ];
+  return cols.filter(([, l]) => l.length > 0);
+};
+
 export const LegalPage = async ({ slug }: { slug: LegalSlug }) => {
   const doc = legalDoc(slug);
   const { body, draft } = await render(slug);
@@ -206,20 +227,7 @@ export const LegalPage = async ({ slug }: { slug: LegalSlug }) => {
       <Foot
         blurb="One TypeScript API for every sandbox provider, and one key for all of them with sbox cloud."
         cols={[
-          [
-            "Legal",
-            LEGAL_DOCS.slice(0, 3).map((d): [string, string] => [
-              d.nav,
-              `/${d.slug}`,
-            ]),
-          ],
-          [
-            "Policies",
-            LEGAL_DOCS.slice(3).map((d): [string, string] => [
-              d.nav,
-              `/${d.slug}`,
-            ]),
-          ],
+          ...footerColumns(),
           [
             "Contact",
             [
