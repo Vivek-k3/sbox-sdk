@@ -663,7 +663,7 @@ describe("styne adapter (offline)", () => {
     });
     const failed = report.checks.filter((c) => !c.ok);
     expect(failed).toEqual([]);
-    expect(report.checks.length).toBe(39);
+    expect(report.checks.length).toBe(43);
   }, 60_000);
 
   it("maps a rich spec onto the create request", async () => {

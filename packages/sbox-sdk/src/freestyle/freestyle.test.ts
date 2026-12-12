@@ -924,6 +924,8 @@ beforeEach(() => state.reset());
 const SPAWN_CHECKS = [
   "exec: spawn background process",
   "exec: kill process by id",
+  "exec: kill() ends a TERM-ignoring process (SIGKILL fallback)",
+  "exec: kill() right after spawn takes effect",
 ];
 
 describe("freestyle adapter (offline conformance)", () => {

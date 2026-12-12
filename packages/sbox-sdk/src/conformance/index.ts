@@ -22,11 +22,26 @@ import { browserUrl } from "../internal/preview.js";
 import { DRIVER_HANDLE } from "../internal/sandbox.js";
 import type {
   DriverHandle,
+  Process,
   Sandbox,
   SandboxProvider,
   SandboxSpec,
   TemplateSpec,
 } from "../internal/types.js";
+import {
+  countProcessesCommand,
+  DETECT_SERVER_RUNTIME,
+  HAS_PROC,
+  KILL_ESCALATION_BUDGET_MS,
+  nodeServerScript,
+  OFF_ORIGIN_PATH,
+  OFF_ORIGIN_URL,
+  PORT_MARKER,
+  plainSleepArgv,
+  pythonServerScript,
+  SERVER_PORT,
+  termIgnoringArgv,
+} from "./probes.js";
 
 export interface ConformanceCheck {
   name: string;
@@ -34,6 +49,13 @@ export interface ConformanceCheck {
   error?: string;
   /** Wall time for the check, ms. */
   ms?: number;
+  /**
+   * Set when the check did not run: why. A skipped check has `ok: true`, so
+   * it never fails a report, but the reason stays visible in the output.
+   */
+  skipped?: string;
+  /** Extra measured detail on a passing check (e.g. "gone after 1200 ms"). */
+  note?: string;
 }
 
 export interface ConformanceReport {
@@ -55,6 +77,11 @@ export interface ConformanceOptions {
   template?: TemplateSpec;
   /** Writable scratch dir inside the sandbox. Default "/tmp". */
   workdir?: string;
+  /**
+   * How long `kill()` may take to end a TERM-ignoring process (the SIGKILL
+   * fallback) in the live `kill` checks. Default 10 s.
+   */
+  killEscalationMs?: number;
   /** Called after each check (progress reporting for live runs). */
   onCheck?: (check: ConformanceCheck) => void;
 }
@@ -63,6 +90,69 @@ function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) {
     throw new Error(msg);
   }
+}
+
+/** Thrown inside a check body when it turns out not to apply here. */
+class SkipCheckError extends Error {
+  override name = "SkipCheckError";
+}
+
+const sleepMs = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/** True when `p.wait()` settled (resolved or rejected) within `ms`. */
+async function settledWithin(p: Process, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p.wait().then(
+        () => true,
+        () => true
+      ),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * After a `kill()`: wait until `p` has settled AND (when the sandbox has
+ * `/proc`) no process carrying `token` is left, all within `budgetMs` of
+ * `startedAt`. The `/proc` scan is the independent check: `wait()` settling
+ * proves the SDK stopped tracking the process, not that it died. Returns a
+ * note with the measured time.
+ */
+async function expectGone(
+  s: Sandbox,
+  p: Process,
+  token: string,
+  startedAt: number,
+  budgetMs: number
+): Promise<string> {
+  const settled = await settledWithin(p, budgetMs);
+  assert(settled, `wait() still pending ${budgetMs}ms after kill`);
+  const hasProc = (await s.commands.run(HAS_PROC)).stdout.trim() === "1";
+  if (!hasProc) {
+    return `wait() settled after ${Date.now() - startedAt}ms (no /proc to confirm the process is gone)`;
+  }
+  const deadline = startedAt + budgetMs;
+  let left = -1;
+  for (;;) {
+    const r = await s.commands.run(countProcessesCommand(token));
+    left = Number.parseInt(r.stdout.trim(), 10);
+    if (left === 0 || Date.now() >= deadline) {
+      break;
+    }
+    await sleepMs(500);
+  }
+  assert(
+    left === 0,
+    `${left} process(es) still alive ${Date.now() - startedAt}ms after kill (budget ${budgetMs}ms)`
+  );
+  return `gone ${Date.now() - startedAt}ms after kill`;
 }
 
 /** Driver methods each capability promises. */
@@ -185,7 +275,7 @@ export async function runConformance(
 
   const check = async (
     name: string,
-    fn: () => Promise<void>
+    fn: () => Promise<unknown>
   ): Promise<void> => {
     if (skip.has(name)) {
       return;
@@ -193,16 +283,39 @@ export async function runConformance(
     const started = Date.now();
     let result: ConformanceCheck;
     try {
-      await fn();
-      result = { ms: Date.now() - started, name, ok: true };
-    } catch (error) {
+      const note = await fn();
       result = {
-        error: error instanceof Error ? error.message : String(error),
         ms: Date.now() - started,
         name,
-        ok: false,
+        ...(typeof note === "string" && note ? { note } : {}),
+        ok: true,
       };
+    } catch (error) {
+      result =
+        error instanceof SkipCheckError
+          ? {
+              ms: Date.now() - started,
+              name,
+              ok: true,
+              skipped: error.message,
+            }
+          : {
+              error: error instanceof Error ? error.message : String(error),
+              ms: Date.now() - started,
+              name,
+              ok: false,
+            };
     }
+    checks.push(result);
+    options.onCheck?.(result);
+  };
+
+  /** Record a check that cannot apply to this provider, with the reason. */
+  const skipped = (name: string, reason: string): void => {
+    if (skip.has(name)) {
+      return;
+    }
+    const result: ConformanceCheck = { name, ok: true, skipped: reason };
     checks.push(result);
     options.onCheck?.(result);
   };
@@ -438,6 +551,61 @@ export async function runConformance(
     });
   }
 
+  if (options.live) {
+    const termName =
+      "exec: kill() ends a TERM-ignoring process (SIGKILL fallback)";
+    const immediateName = "exec: kill() right after spawn takes effect";
+    if (has("background") && has("killProcess")) {
+      const budget = options.killEscalationMs ?? KILL_ESCALATION_BUDGET_MS;
+      await check(termName, async () => {
+        const token = `sbox-kill-${runId}-term`;
+        const p = await s.commands.spawn(termIgnoringArgv(token));
+        try {
+          // Let the shell install its trap, and prove the probe is live: a
+          // process that already exited would "pass" without testing anything.
+          await sleepMs(1000);
+          assert(
+            !(await settledWithin(p, 0)),
+            "probe process exited before kill() (the sandbox shell must support `trap`)"
+          );
+          const startedAt = Date.now();
+          await s.commands.kill(p.id);
+          return await expectGone(s, p, token, startedAt, budget);
+        } finally {
+          await s.commands.kill(p.id, "KILL").catch(() => undefined);
+        }
+      });
+      await check(immediateName, async () => {
+        const token = `sbox-kill-${runId}-now`;
+        const p = await s.commands.spawn(plainSleepArgv(token));
+        try {
+          const startedAt = Date.now();
+          // No wait between spawn() and kill(): the process may not even have
+          // a pid yet on providers that tail output.
+          await s.commands.kill(p.id);
+          const note = await expectGone(s, p, token, startedAt, budget);
+          const r = await p.wait().catch(() => undefined);
+          assert(
+            r === undefined || r.exitCode !== 0,
+            `non-zero exit after kill (got ${r?.exitCode})`
+          );
+          return note;
+        } finally {
+          await s.commands.kill(p.id, "KILL").catch(() => undefined);
+        }
+      });
+    } else {
+      const reason = `provider does not declare ${[
+        has("background") ? "" : "background",
+        has("killProcess") ? "" : "killProcess",
+      ]
+        .filter(Boolean)
+        .join(" + ")} (cannot spawn and kill by id)`;
+      skipped(termName, reason);
+      skipped(immediateName, reason);
+    }
+  }
+
   // ---- files -------------------------------------------------------------
   await check("files: write/read text round-trip", async () => {
     await s.files.write(`${wd}/conf.txt`, "hello world");
@@ -553,6 +721,113 @@ export async function runConformance(
         assert(url.startsWith("ws"), "browserUrl usable for WebSocket");
       }
     });
+  }
+
+  if (options.live) {
+    const roundTripName =
+      "ports: fetch round-trips through the preview (status + body marker)";
+    const redirectName =
+      "ports: fetch refuses a redirect off the preview origin";
+    const ports = has("exposePort") ? s.ports : undefined;
+    const portsSkipReason = ports
+      ? has("background")
+        ? undefined
+        : "provider declares background: unsupported (cannot run an in-sandbox server)"
+      : "provider declares exposePort: unsupported (no ports API)";
+    if (portsSkipReason || !ports) {
+      const reason = portsSkipReason ?? "no ports API";
+      skipped(roundTripName, reason);
+      skipped(redirectName, reason);
+    } else {
+      // Assigned inside check callbacks; the casts stop TS narrowing both to
+      // their initial literals.
+      let server = undefined as Process | undefined;
+      let serving = false as boolean;
+      await check(roundTripName, async () => {
+        const runtime = (
+          await s.commands.run(DETECT_SERVER_RUNTIME)
+        ).stdout.trim();
+        if (runtime !== "python3" && runtime !== "node") {
+          throw new SkipCheckError("no python3 or node in the sandbox image");
+        }
+        const script = `${wd}/sbox-conf-server.${runtime === "node" ? "js" : "py"}`;
+        await s.files.write(
+          script,
+          runtime === "node"
+            ? nodeServerScript(SERVER_PORT, runId)
+            : pythonServerScript(SERVER_PORT, runId)
+        );
+        server = await s.commands.spawn([runtime, script]);
+        await ports.expose(SERVER_PORT);
+        // The preview route can lag the server by a few seconds: retry.
+        const want = `${PORT_MARKER}:${runId} path=/echo?x=1`;
+        const deadline = Date.now() + 60_000;
+        let last = "no attempt made";
+        let body = "";
+        let status = 0;
+        while (Date.now() < deadline) {
+          try {
+            const res = await ports.fetch(SERVER_PORT, "/echo?x=1");
+            status = res.status;
+            body = await res.text();
+            if (status === 200 && body === want) {
+              break;
+            }
+            last = `status ${status}, body ${JSON.stringify(body.slice(0, 120))}`;
+          } catch (error) {
+            last = error instanceof Error ? error.message : String(error);
+          }
+          await sleepMs(1000);
+        }
+        assert(
+          status === 200,
+          `expected status 200 from the sandbox server (last: ${last})`
+        );
+        assert(
+          body === want,
+          `body marker (want ${JSON.stringify(want)}, got ${JSON.stringify(body.slice(0, 120))})`
+        );
+        serving = true;
+      });
+      if (serving) {
+        await check(redirectName, async () => {
+          const offOrigin = new URL(OFF_ORIGIN_URL).origin;
+          let res: Response;
+          try {
+            res = await ports.fetch(SERVER_PORT, OFF_ORIGIN_PATH);
+          } catch (error) {
+            if (error instanceof SandboxError) {
+              return `refused with SandboxError(${error.code})`;
+            }
+            throw new Error(
+              `the redirect was followed off the preview origin (${
+                error instanceof Error ? error.message : String(error)
+              })`,
+              { cause: error }
+            );
+          }
+          assert(
+            res.status >= 300 && res.status < 400,
+            `expected the 3xx handed back unfollowed, got status ${res.status}`
+          );
+          const location = res.headers.get("location") ?? "";
+          assert(
+            location !== "" && new URL(location).origin === offOrigin,
+            `redirect Location should point at ${offOrigin} (got ${JSON.stringify(location)})`
+          );
+          await res.body?.cancel().catch(() => undefined);
+          return `3xx returned unfollowed (status ${res.status})`;
+        });
+      } else {
+        skipped(
+          redirectName,
+          "needs the in-sandbox server from the round-trip check, which did not start (see that check)"
+        );
+      }
+      if (server) {
+        await s.commands.kill(server.id, "KILL").catch(() => undefined);
+      }
+    }
   }
 
   if (has("pty")) {

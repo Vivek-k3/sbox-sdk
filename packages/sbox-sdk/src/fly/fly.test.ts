@@ -367,11 +367,16 @@ describe("fly adapter (offline)", () => {
     // /exec, and spawn (no fallback) is covered on a real shell below.
     const report = await runConformance(make(fake), {
       live: true,
-      skip: ["exec: spawn background process", "exec: kill process by id"],
+      skip: [
+        "exec: spawn background process",
+        "exec: kill process by id",
+        "exec: kill() ends a TERM-ignoring process (SIGKILL fallback)",
+        "exec: kill() right after spawn takes effect",
+      ],
     });
     const failed = report.checks.filter((c) => !c.ok);
     expect(failed).toEqual([]);
-    expect(report.checks.length).toBe(31);
+    expect(report.checks.length).toBe(33);
   }, 60_000);
 
   it("maps a rich spec onto the create request", async () => {

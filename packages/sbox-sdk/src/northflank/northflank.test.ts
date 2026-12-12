@@ -563,7 +563,7 @@ describe("northflank adapter (offline)", () => {
     });
     const failed = report.checks.filter((c) => !c.ok);
     expect(failed).toEqual([]);
-    expect(report.checks.length).toBe(36);
+    expect(report.checks.length).toBe(40);
   }, 60_000);
 
   it("maps a rich spec onto create.service.deployment", async () => {
