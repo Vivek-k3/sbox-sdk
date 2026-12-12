@@ -68,6 +68,17 @@ const FACTORY_NAMES = {
   "upstash-box": "upstashBox",
 };
 
+// Live conformance records (src/live/verified.json), embedded per adapter so
+// the docs matrix shows "verified live" from the same data the SDK tests check.
+const { verified } = JSON.parse(
+  await readFile(join(here, "..", "src", "live", "verified.json"), "utf-8")
+);
+for (const id of Object.keys(verified)) {
+  if (!ADAPTERS.includes(id)) {
+    throw new Error(`src/live/verified.json names unknown adapter '${id}'`);
+  }
+}
+
 // Silence one-time deprecation warnings from factories.
 const { warn } = console;
 console.warn = () => {
@@ -106,6 +117,7 @@ for (const id of ADAPTERS) {
       templateSources: provider.flags.templateSources ?? [],
     },
     name: provider.name,
+    verified: verified[id] ?? null,
   };
 }
 console.warn = warn;

@@ -1,0 +1,53 @@
+{
+  "$comment": "Live conformance records. Edit by hand after a real `pnpm --filter sbox-sdk test:live` run, then run `pnpm --filter sbox-sdk build && pnpm --filter sbox-sdk gen:capabilities`. A provider belongs here only if its last run had no failed checks. Keys are adapter ids (the `sbox-sdk/<id>` subpaths). `date` is the run date (YYYY-MM-DD) and `sdkVersion` the package version the run started from; both are null when no dated record exists.",
+  "verified": {
+    "agentos": {
+      "date": null,
+      "sdkVersion": null,
+      "passed": null,
+      "skipped": null,
+      "failed": null,
+      "notes": "Passed live in an earlier run, as the README has stated. Not re-run on 2026-12-12, so there is no dated record or check count."
+    },
+    "daytona": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 36,
+      "skipped": 4,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7. The 4 skipped checks are account-gated on the test account: fork and pause answer 422 for the default sandbox, a sandbox snapshot took longer than 5 minutes, and template builds answer 403 for that API key. Set DAYTONA_LIVE_ALL=1 to run them. Not re-run after the last runner-only changes in PR #73."
+    },
+    "docker": {
+      "date": null,
+      "sdkVersion": null,
+      "passed": null,
+      "skipped": null,
+      "failed": null,
+      "notes": "Passed live in an earlier run, as the README has stated. Only OrbStack was tested. Not re-run on 2026-12-12, so there is no dated record or check count."
+    },
+    "e2b": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 41,
+      "skipped": 0,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7."
+    },
+    "modal": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 37,
+      "skipped": 0,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7. Not re-run after the last runner-only changes in PR #73. The live config creates the sandbox with an allow-all network policy so egress can change at runtime."
+    },
+    "vercel": {
+      "date": "2026-12-12",
+      "sdkVersion": "0.2.7",
+      "passed": 39,
+      "skipped": 0,
+      "failed": 0,
+      "notes": "Run on the PR #73 branch, which has fixes on top of 0.2.7."
+    }
+  }
+}

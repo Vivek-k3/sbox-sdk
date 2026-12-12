@@ -1,0 +1,108 @@
+---
+title: Live verification
+description: What the live conformance suite checks, which adapters have passed it against a real account, and how to run it with your own keys.
+---
+
+Every adapter passes the shared [conformance suite](/general/capabilities) offline, against a fake of its provider's SDK. That proves the adapter maps calls correctly. It does not prove the real service behaves the same way. The **live** run uses the same suite against the real API with a real account.
+
+An adapter is marked **verified live** only when a live run finished with no failed checks. The mark shows the run date and sits in the [capability matrix](/general/capabilities/graph), on the adapter's page and in the README provider table. Adapters without a record show nothing.
+
+## Current records
+
+| Adapter       | Last run   | SDK version | Passed | Skipped | Failed |
+| ------------- | ---------- | ----------- | ------ | ------- | ------ |
+| E2B           | 2026-12-12 | 0.2.7       | 41     | 0       | 0      |
+| Daytona       | 2026-12-12 | 0.2.7       | 36     | 4       | 0      |
+| Modal         | 2026-12-12 | 0.2.7       | 37     | 0       | 0      |
+| Vercel        | 2026-12-12 | 0.2.7       | 39     | 0       | 0      |
+| Docker        | earlier    | not dated   | n/a    | n/a     | n/a    |
+| Rivet agentOS | earlier    | not dated   | n/a    | n/a     | n/a    |
+
+- The four cloud runs of 2026-12-12 started from the 0.2.7 package plus the fixes in [PR #73](https://github.com/Vivek-k3/sbox-sdk/pull/73).
+- Docker and agentOS passed the live suite in earlier runs. Those runs were not recorded with a date or check count, and they were not repeated on 2026-12-12.
+- The counts differ because the suite only runs the checks for capabilities an adapter declares.
+- Every other adapter has no live record yet. That means the suite has not been run against it, not that it fails.
+
+The records live in `packages/sbox-sdk/src/live/verified.json`. A unit test checks that each entry names a real adapter and that no entry has a failed check.
+
+## What the suite checks
+
+`runConformance` runs one battery against a real sandbox. Checks for a capability the adapter does not declare are skipped, and the suite also checks that the declared levels match what the provider does.
+
+| Group     | What it checks                                                                                                                            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| contract  | Declared capability levels, driver methods and gated sub-APIs agree with each other                                                       |
+| verify    | `client.verify()` checks the credentials without creating anything                                                                        |
+| lifecycle | Create, `getInfo`, connect by id, pause and resume, destroy                                                                               |
+| exec      | Exit codes, separate stdout and stderr, argv quoting, streaming, cwd, env, stdin, timeouts, `kill()`, background processes and kill by id |
+| files     | Text and binary round trips (including a 5 MB file), streams, list, mkdir, rename, remove, missing-file errors                            |
+| ports     | Exposed URLs, and private previews that carry their auth                                                                                  |
+| pty       | An interactive terminal with echo and an exit code                                                                                        |
+| network   | Changing the egress policy on a running sandbox                                                                                           |
+| snapshots | Creating a snapshot and restoring from it                                                                                                 |
+| fork      | A clone sees the parent's files                                                                                                           |
+| templates | Building a small template, hitting the cache, booting from it                                                                             |
+| client    | `list()` honors the capability and filters, and a destroyed sandbox is no longer listed as running                                        |
+
+Live runs add checks that offline runs skip. `kill()` must stop the command itself, which is checked with a marker file. After `destroy()`, the sandbox must leave the provider's list, and the suite re-lists for up to 15 seconds because some providers lag. Each check has a time limit (3 minutes, or 10 for template builds), so one hung call fails one check instead of the whole run.
+
+## Run it with your own keys
+
+The live suite lives in the SDK package and only runs providers whose credentials are in your environment. From a clone of the repository:
+
+```bash
+pnpm install
+export E2B_API_KEY=...                          # set the variables for the providers you want
+pnpm --filter sbox-sdk test:live                # every provider with credentials set
+SBOX_LIVE=e2b,modal pnpm --filter sbox-sdk test:live   # only these
+```
+
+A provider with missing variables is reported as missing and skipped. The output prints one line per check:
+
+```text
+[e2b] ok   lifecycle: create (812ms)
+[e2b] FAIL exec: kill() ends a running command (3004ms): kill took effect
+```
+
+The run fails if any check fails. A provider with skipped checks still passes, and the skips are listed in the config.
+
+### Environment variables
+
+Names come from each adapter's `src/<provider>/live.ts`. The `env` list there is what must be set for the provider to run. Other adapters have the same file with their own list.
+
+### E2B
+
+Required: `E2B_API_KEY`. Optional: `E2B_DOMAIN` for a self-hosted domain. The template check does a small real build in your team. The template stays private and is reused by cache key.
+
+### Daytona
+
+Required: `DAYTONA_API_KEY`. Optional: `DAYTONA_TARGET`. Four checks are skipped by default because they did not run on the test account: fork, pause and resume, snapshot create and template build. Set `DAYTONA_LIVE_ALL=1` to run them on an account that allows them.
+
+### Modal
+
+Required: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Optional: `MODAL_APP_NAME` (default `sbox-sdk-live`) and `MODAL_ENVIRONMENT`. The live config creates sandboxes with an allow-all network policy, which Modal needs before egress can change at runtime.
+
+### Vercel
+
+Set either `VERCEL_TOKEN`, `VERCEL_TEAM_ID` and `VERCEL_PROJECT_ID`, or `VERCEL_OIDC_TOKEN` (from `vercel env pull`). The suite runs when one of these sets is complete.
+
+### Docker
+
+No credentials. A Docker Engine API socket must be reachable. The run builds a template image and removes the containers, snapshots and image it created.
+
+### agentOS
+
+No credentials. It needs Node 22 or newer on macOS, or on Linux with glibc, on x64 or arm64.
+
+## Cost and cleanup
+
+<Callout type="warn">
+  A live run creates real sandboxes on your account, and your provider bills you
+  for them. Use a test account or project, and check the provider's dashboard
+  afterwards.
+</Callout>
+
+- The suite creates small sandboxes with the adapter's defaults, and destroys each one, including the children made for fork, template and `getOrCreate` checks. Sandboxes are tagged `sbox-conformance=<run id>` so you can find leftovers.
+- If a run is killed or loses its connection, a sandbox can be left running. List and delete anything with the tag.
+- Some checks leave things behind on purpose. E2B keeps the template it builds. Snapshots and template builds take time and may cost more than a plain sandbox. Vercel stops the source sandbox briefly to take a snapshot for fork.
+- sbox does not pay for your run. The keys, sandboxes and bill are yours.

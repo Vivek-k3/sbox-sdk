@@ -5,6 +5,7 @@ import { Fragment, useRef, useState } from "react";
 
 import {
   CAPABILITY_GROUPS,
+  describeLiveVerification,
   nativeCount,
   PROVIDERS,
   SIZE_PRESETS,
@@ -113,6 +114,23 @@ const limitRow = (
 });
 
 const GROUPS: Group[] = [
+  {
+    group: "live conformance",
+    rows: [
+      {
+        cell: (p) =>
+          p.verified
+            ? {
+                detail: describeLiveVerification(p.verified),
+                text: p.verified.date ?? "earlier",
+                tone: "text",
+              }
+            : { detail: "no live run recorded", tone: "none" },
+        key: "verifiedLive",
+        label: "verified live",
+      },
+    ],
+  },
   ...CAPABILITY_GROUPS.map((g) => ({
     group: g.group,
     rows: g.caps.map(
@@ -384,6 +402,10 @@ export const CapabilityMatrix = () => {
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="text-[11px] text-destructive">✕</span> rejected
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="text-[10px]">date</span> last live conformance run
+          with no failed checks
         </span>
       </div>
     </div>
