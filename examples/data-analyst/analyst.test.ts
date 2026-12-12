@@ -1,8 +1,9 @@
 /**
  * Runs the example end to end (the same `tsx agent.ts` a reader runs) with
- * the scripted model and the local provider, so it needs no key, no network
- * and no Docker. The summary is checked against numbers worked out by hand
- * from `sales.csv`, so a wrong script or a broken tool fails here.
+ * the scripted model and the offline provider (`memory()` plus the emulated
+ * `node summarize.mjs`), so it needs no key, no network and no Docker. The
+ * summary is checked against numbers worked out by hand from `sales.csv`, so
+ * a wrong script or a broken tool fails here.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -55,5 +56,11 @@ describe("data-analyst example", () => {
       totalUnits: 101,
     });
     expect(text).toContain("read summary.json back");
+  });
+
+  it("refuses a real model with no SBOX_PROVIDER", async () => {
+    await expect(
+      run(() => null, { ...OFFLINE, OPENAI_API_KEY: "sk-fake" })
+    ).rejects.toThrow(/SBOX_PROVIDER/u);
   });
 });

@@ -33,19 +33,22 @@ task: Build a tiny web app in /tmp/app: a Node server (no dependencies) on port 
   call      sbox_expose_port 3000
   result    Exposed port 3000 at https://3000-mem_1.memory.local
 
-agent: Wrote the app to /tmp/app and started it on port 3000 (see the exit code above). Preview: https://3000-mem_1.memory.local
-preview URL: https://3000-mem_1.memory.local
+agent: Wrote the app to /tmp/app, but the server did not start (see the non-zero exit above; the offline sandbox has no node). The URL shape is real; nothing listens behind it: https://3000-mem_1.memory.local
+preview URL: https://3000-mem_1.memory.local (offline: nothing listens behind this URL; set SBOX_PROVIDER=e2b for a real one)
 ```
 
 ## Offline, the URL is a stand-in
 
 `memory()` supports ports, so `sbox_expose_port` returns a preview-shaped URL.
 But the in-memory shell cannot run `node`, which is the `[exit 127]` above, so
-nothing listens behind that URL. The file, exec, approval and port flow is the
-real one. For a URL you can open, use a provider with real ports:
+nothing listens behind that URL; the agent's answer and the `offline:` label
+on the preview line both say so. The file, exec, approval and port flow is the
+real one. For a URL you can open, install a provider's SDK, set its key, and
+point `SBOX_PROVIDER` at it:
 
 ```bash
-OPENAI_API_KEY=... SBOX_PROVIDER=e2b pnpm start       # or daytona
+pnpm add @e2b/code-interpreter                              # the provider's own SDK
+OPENAI_API_KEY=... SBOX_PROVIDER=e2b E2B_API_KEY=... pnpm start   # or daytona
 ```
 
 ## A provider with no ports
@@ -69,21 +72,29 @@ Publishing a port puts the sandbox on the internet, so the policy asks first:
 ```ts
 const policy: SandboxPolicy = {
   onApprovalRequest: (req) => {
-    console.log(`approval ${req.tool}`);
-    return true; // demo only: a real app asks a person here
+    const input = req.input as { port?: number };
+    const allow = req.tool === "sbox_expose_port" && input.port === PORT;
+    console.log(`approval ${req.tool} -> ${allow ? "approved" : "denied"}`);
+    return allow;
   },
   rules: { sbox_expose_port: () => "ask" },
 };
 ```
 
-The approver here logs and approves, which is only fine for a demo. A real app
-should show the request to a human (a prompt, a Slack button, a review queue)
-and return their answer. With a fail-closed policy, an `"ask"` with no approver
-is a denial, and a denied call returns a message to the model instead of
-running. The explicit `rules` entry matters because the tool's default risk
-depends on your SDK version; a policy that classes `sbox_expose_port` as
-`privileged` asks for it by default, and the rule gives the same result on
-either.
+The approver here says yes only to the app's own port and denies anything
+else, which is still a demo shortcut. A real app should show the request to a
+human (a prompt, a Slack button, a review queue) and return their answer.
+With a fail-closed policy, an `"ask"` with no approver is a denial, and a
+denied call returns a message to the model instead of running; the test
+covers that path with a model that asks for the wrong port.
+
+The tool input also takes `private: true`, which exposes the port behind an
+access token instead of making the URL public; the approver sees the flag in
+`req.input` and can refuse public previews.
+
+The explicit `rules` entry matters because the tool's default risk depends on
+your SDK version: once sbox-sdk's privileged risk class lands, it asks by
+default, and the rule keeps the example the same on older versions.
 
 ## Files
 

@@ -12,13 +12,14 @@ pnpm start
 ```
 
 No LLM key and no Docker needed: offline, a scripted model plays the agent and
-the sandbox is a local temp directory that runs real `node`.
+the sandbox is `memory()` plus a fake `node` that answers the one known
+`summarize.mjs` command, so nothing the model writes runs on your machine.
 
 ## Output
 
 ```text
 model: scripted (offline, no key)
-sandbox: local (temp dir)
+sandbox: memory (emulated node)
 task: summarize sales.csv
 
   call      sbox_fs_write sales.csv
@@ -28,10 +29,10 @@ task: summarize sales.csv
   call      sbox_exec node summarize.mjs sales.csv summary.json
   result    summarized 8 rows [exit 0]
   call      sbox_fs_read summary.json
-  result    {   "rows": 8,   "totalRevenue": 1451,   "totalUnits": 101,   "revenueByRegion": {     "north": 234,     "south": 407,     "east": 402.5,     "west": 407.5   },   "topProduct": {     "name": "gadget",     "revenue": 528   } }
+  result    {   "revenueByRegion": {     "north": 234,     "south": 407,     "east": 402.5,     "west": 407.5   },   "rows": 8,   "topProduct": {     "name": "gadget",     "revenue": 528   },   "totalRevenue": 1451,   "totalUnits": 101 }
 
 agent: Uploaded sales.csv, ran summarize.mjs and read summary.json back. The summary is above.
-summary.json: {"rows":8,"totalRevenue":1451,"totalUnits":101,"revenueByRegion":{"north":234,"south":407,"east":402.5,"west":407.5},"topProduct":{"name":"gadget","revenue":528}}
+summary.json: {"revenueByRegion":{"north":234,"south":407,"east":402.5,"west":407.5},"rows":8,"topProduct":{"name":"gadget","revenue":528},"totalRevenue":1451,"totalUnits":101}
 ```
 
 ## What it shows
@@ -46,17 +47,23 @@ summary.json: {"rows":8,"totalRevenue":1451,"totalUnits":101,"revenueByRegion":{
   validates each call against the tool schema, runs it in the sandbox, and
   feeds the result back. The test checks the numbers against totals worked out
   by hand from the CSV.
-- **A provider in about 100 lines.** [`local-provider.ts`](./local-provider.ts)
-  implements only the required driver methods from `sbox-sdk/adapter`. It runs
-  commands on your machine in a temp directory. It is not a sandbox: commands
-  run as you. Use it with the scripted model only, never with a real model.
+- **No host exec, ever.** [`offline-provider.ts`](./offline-provider.ts) wraps
+  `memory()` and answers exactly one command, `node summarize.mjs <in> <out>`:
+  instead of running the script it computes the same summary in-process from
+  the uploaded CSV and writes `summary.json` itself. Other commands fall
+  through to memory's mini shell, which is in-process too. A model-written
+  command can never reach a shell on your machine.
 
 ## Use a real model or a real sandbox
 
+A real model writes its own commands, so it REQUIRES a real sandbox: set
+`SBOX_PROVIDER` or the example refuses. Install the provider's SDK and set its
+key first:
+
 ```bash
-OPENAI_API_KEY=... pnpm start                         # gpt-5-mini
-ANTHROPIC_API_KEY=... pnpm start                      # claude-sonnet-5-5
-OPENAI_API_KEY=... SBOX_PROVIDER=e2b pnpm start       # a real sandbox
+pnpm add @e2b/code-interpreter                                # the provider's own SDK
+OPENAI_API_KEY=... SBOX_PROVIDER=e2b E2B_API_KEY=... pnpm start
+ANTHROPIC_API_KEY=... SBOX_PROVIDER=docker pnpm start         # docker needs no key
 ```
 
 A real model picks its own script, Python or Node, so use a sandbox image that
@@ -65,11 +72,11 @@ to write it (the task does).
 
 ## Files
 
-| File                | Role                                                 |
-| ------------------- | ---------------------------------------------------- |
-| `agent.ts`          | Model choice, tools, the agent loop. `pnpm start`    |
-| `sales.csv`         | The data the agent uploads                           |
-| `scripted-model.ts` | Offline `LanguageModelV2` that replays tool calls    |
-| `local-provider.ts` | Offline provider that runs commands in a temp dir    |
-| `load-provider.ts`  | Loads `sbox-sdk/<id>` for `SBOX_PROVIDER`            |
-| `analyst.test.ts`   | Vitest e2e: runs `pnpm start` and checks the summary |
+| File                  | Role                                                 |
+| --------------------- | ---------------------------------------------------- |
+| `agent.ts`            | Model choice, tools, the agent loop. `pnpm start`    |
+| `sales.csv`           | The data the agent uploads                           |
+| `scripted-model.ts`   | Offline `LanguageModelV2` that replays tool calls    |
+| `offline-provider.ts` | `memory()` plus a fake `node` for `summarize.mjs`    |
+| `load-provider.ts`    | Loads `sbox-sdk/<id>` for `SBOX_PROVIDER`            |
+| `analyst.test.ts`     | Vitest e2e: runs `pnpm start` and checks the summary |

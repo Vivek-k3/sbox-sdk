@@ -4,8 +4,8 @@
  * starts it in the background, exposes its port and hands back a preview URL.
  *
  * Exposing a port publishes something from the sandbox, so it goes through an
- * approval policy. Here the approver logs and says yes. A real app should ask
- * a human.
+ * approval policy. Here the approver logs and says yes only to the app's own
+ * port. A real app should ask a human.
  *
  * Offline by default: a scripted model (`./scripted-model.ts`) plays the agent
  * and the sandbox is `memory()`. memory has ports but cannot run `node`, so
@@ -50,25 +50,35 @@ const pickModel = (env: NodeJS.ProcessEnv): [LanguageModel, string] => {
 };
 
 /**
- * Approve every request, and say so. This is only fine for a demo: a preview
- * URL puts the sandbox on the internet, so a real app should ask a person (a
- * prompt, a Slack button, a review queue) and return their answer here.
+ * Demo approver: approve exposing exactly the app's port and log it; deny
+ * anything else. A preview URL puts the sandbox on the internet, so a real
+ * app should ask a person (a prompt, a Slack button, a review queue) and
+ * return their answer here. The tool's `private` input asks for a
+ * token-gated URL instead of a public one.
  */
 const approver = (log: Log, approved: string[]) => (req: ApprovalRequest) => {
-  log(`  approval  ${req.tool} ${JSON.stringify(req.input)} -> approved`);
-  approved.push(req.tool);
-  return true;
+  const input = req.input as { port?: number };
+  const allow = req.tool === "sbox_expose_port" && input.port === PORT;
+  log(
+    `  approval  ${req.tool} ${JSON.stringify(req.input)} -> ${allow ? "approved" : "denied"}`
+  );
+  if (allow) {
+    approved.push(req.tool);
+  }
+  return allow;
 };
 
 export const run = async (
   log: Log,
   env: NodeJS.ProcessEnv = process.env,
-  // Injected by the test to try a provider without ports.
-  providerOverride?: SandboxProvider
+  // Injected by the test: a provider without ports, or a model that asks
+  // for a port other than PORT.
+  overrides: { model?: LanguageModel; provider?: SandboxProvider } = {}
 ): Promise<{ approved: string[]; previewUrl?: string; text: string }> => {
-  const [model, modelName] = pickModel(env);
+  const [picked, modelName] = pickModel(env);
+  const model = overrides.model ?? picked;
   const provider: SandboxProvider =
-    providerOverride ??
+    overrides.provider ??
     (env.SBOX_PROVIDER ? await loadProvider(env.SBOX_PROVIDER) : memory());
   log(`model: ${modelName}`);
   log(`sandbox: ${env.SBOX_PROVIDER || "memory"}`);
@@ -77,9 +87,9 @@ export const run = async (
   const policy: SandboxPolicy = {
     onApprovalRequest: approver(log, approved),
     rules: {
-      // Always ask before publishing a port. A policy that treats
-      // `sbox_expose_port` as `privileged` does this by default; the rule
-      // keeps the example correct with either default.
+      // Always ask before publishing a port: once sbox-sdk's privileged
+      // risk class lands, it asks by default; this explicit rule keeps the
+      // example the same on older versions.
       sbox_expose_port: () => "ask",
     },
   };
@@ -136,7 +146,11 @@ export const run = async (
     const exposed = hasPorts ? await sandbox.ports?.list() : undefined;
     const previewUrl = exposed?.find((p) => p.port === PORT)?.url;
     if (previewUrl) {
-      log(`preview URL: ${previewUrl}`);
+      log(
+        env.SBOX_PROVIDER
+          ? `preview URL: ${previewUrl}`
+          : `preview URL: ${previewUrl} (offline: nothing listens behind this URL; set SBOX_PROVIDER=e2b for a real one)`
+      );
     } else if (hasPorts) {
       log("preview URL: none (the port was not exposed)");
     } else {

@@ -47,8 +47,8 @@ http
   .listen(${PORT}, "0.0.0.0", () => console.log("listening on ${PORT}"));
 `;
 
-/** One tool call per step, then a final answer. */
-const STEPS: Call[] = [
+/** One tool call per step, then a final answer. `port` is what it exposes. */
+const steps = (port: number): Call[] => [
   {
     input: { content: INDEX_HTML, path: `${APP_DIR}/index.html` },
     tool: "sbox_fs_write",
@@ -64,57 +64,69 @@ const STEPS: Call[] = [
     },
     tool: "sbox_exec",
   },
-  { input: { port: PORT }, tool: "sbox_expose_port" },
+  { input: { port }, tool: "sbox_expose_port" },
 ];
 
 const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
 
-export const scriptedModel = (): LanguageModelV2 => ({
-  doGenerate: ({ prompt, tools }) => {
-    const offered = new Set(
-      (tools ?? []).flatMap((t) => ("name" in t ? [t.name] : []))
-    );
-    // The step number is how many tool turns the model has already taken.
-    const step = prompt.filter((m) => m.role === "assistant").length;
-    const next = STEPS[step];
-    if (next && offered.has(next.tool)) {
+export const scriptedModel = (port = PORT): LanguageModelV2 => {
+  const script = steps(port);
+  return {
+    doGenerate: ({ prompt, tools }) => {
+      const offered = new Set(
+        (tools ?? []).flatMap((t) => ("name" in t ? [t.name] : []))
+      );
+      // The step number is how many tool turns the model has already taken.
+      const step = prompt.filter((m) => m.role === "assistant").length;
+      const next = script[step];
+      if (next && offered.has(next.tool)) {
+        return Promise.resolve({
+          content: [
+            {
+              input: JSON.stringify(next.input),
+              toolCallId: `call_${step + 1}`,
+              toolName: next.tool,
+              type: "tool-call",
+            },
+          ],
+          finishReason: "tool-calls",
+          usage,
+          warnings: [],
+        });
+      }
+      // Like a real model, read the tool results before answering: did the
+      // server start (exit 0), and did the expose return a URL?
+      const transcript = JSON.stringify(prompt);
+      const exits = [...transcript.matchAll(/\[exit (\d+)\]/gu)].map((m) =>
+        Number(m[1])
+      );
+      const last = JSON.stringify(prompt.at(-1)?.content ?? "");
+      const url = /https?:\/\/[^\s"\\]+/u.exec(last)?.[0];
+      let text: string;
+      if (url) {
+        text =
+          exits.at(-1) === 0
+            ? `Wrote the app to ${APP_DIR} and started it on port ${PORT}. Preview: ${url}`
+            : `Wrote the app to ${APP_DIR}, but the server did not start (see the non-zero exit above; the offline sandbox has no node). The URL shape is real; nothing listens behind it: ${url}`;
+      } else if (/denied/iu.test(last)) {
+        text =
+          "Exposing the port was not approved, so there is no preview URL.";
+      } else {
+        text = `Wrote the app to ${APP_DIR}, but this provider has no ports, so I cannot give a preview URL.`;
+      }
       return Promise.resolve({
-        content: [
-          {
-            input: JSON.stringify(next.input),
-            toolCallId: `call_${step + 1}`,
-            toolName: next.tool,
-            type: "tool-call",
-          },
-        ],
-        finishReason: "tool-calls",
+        content: [{ text, type: "text" }],
+        finishReason: "stop",
         usage,
         warnings: [],
       });
-    }
-    // Like a real model, read the last tool result before answering.
-    const last = JSON.stringify(prompt.at(-1)?.content ?? "");
-    const url = /https?:\/\/[^\s"\\]+/u.exec(last)?.[0];
-    let text: string;
-    if (url) {
-      text = `Wrote the app to ${APP_DIR} and started it on port ${PORT} (see the exit code above). Preview: ${url}`;
-    } else if (/denied/iu.test(last)) {
-      text = "Exposing the port was not approved, so there is no preview URL.";
-    } else {
-      text = `Wrote the app to ${APP_DIR} and started it on port ${PORT}, but this provider has no ports, so I cannot give a preview URL.`;
-    }
-    return Promise.resolve({
-      content: [{ text, type: "text" }],
-      finishReason: "stop",
-      usage,
-      warnings: [],
-    });
-  },
-  doStream: () => {
-    throw new Error("the scripted model only supports generateText");
-  },
-  modelId: "scripted",
-  provider: "offline",
-  specificationVersion: "v2",
-  supportedUrls: {},
-});
+    },
+    doStream: () => {
+      throw new Error("the scripted model only supports generateText");
+    },
+    modelId: "scripted",
+    provider: "offline",
+    specificationVersion: "v2",
+    supportedUrls: {},
+  };
+};

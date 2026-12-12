@@ -4,9 +4,13 @@
  * sandbox to summarize it, then reads the result file back.
  *
  * Offline by default: a scripted model (`./scripted-model.ts`) plays the agent
- * and the sandbox is a local temp directory (`./local-provider.ts`) that runs
- * real `node`. Set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for a real model,
- * and `SBOX_PROVIDER=e2b` (or `daytona`, `docker`, ...) for a real sandbox.
+ * and the sandbox is `memory()` plus a fake `node` for the one known
+ * `summarize.mjs` command (`./offline-provider.ts`), so a model-written
+ * command can never reach a host shell.
+ *
+ * A real model REQUIRES `SBOX_PROVIDER` (`e2b`, `daytona`, `docker`, ...):
+ * set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` without one and the example
+ * refuses, because model-written commands may only run inside a real sandbox.
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -21,7 +25,7 @@ import { ai } from "sbox-sdk/ai";
 import { aiSdk } from "sbox-sdk/ai-sdk";
 
 import { loadProvider } from "./load-provider.js";
-import { localProvider } from "./local-provider.js";
+import { offlineProvider } from "./offline-provider.js";
 import { scriptedModel } from "./scripted-model.js";
 
 type Log = (line: string) => void;
@@ -63,12 +67,21 @@ export const run = async (
   env: NodeJS.ProcessEnv = process.env
 ): Promise<{ summary: Summary; text: string }> => {
   const [model, modelName] = pickModel(env);
-  // Offline default is the local temp-dir provider, which runs real `node`.
+  // A real model writes its own commands; those may only run in a real
+  // sandbox, never on this machine. The offline provider is scripted-only.
+  if ((env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY) && !env.SBOX_PROVIDER) {
+    throw new Error(
+      "a real model needs a real sandbox: refusing to run without SBOX_PROVIDER " +
+        "(e.g. `pnpm add @e2b/code-interpreter`, then SBOX_PROVIDER=e2b " +
+        "E2B_API_KEY=...). The offline sandbox only emulates the scripted " +
+        "summarize.mjs command."
+    );
+  }
   const provider: SandboxProvider = env.SBOX_PROVIDER
     ? await loadProvider(env.SBOX_PROVIDER)
-    : localProvider();
+    : offlineProvider();
   log(`model: ${modelName}`);
-  log(`sandbox: ${env.SBOX_PROVIDER || "local (temp dir)"}`);
+  log(`sandbox: ${env.SBOX_PROVIDER || "memory (emulated node)"}`);
 
   const client = createSandboxClient({
     plugins: [

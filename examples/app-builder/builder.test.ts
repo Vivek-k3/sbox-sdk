@@ -13,6 +13,7 @@ import { memory } from "sbox-sdk/memory";
 import { describe, expect, it } from "vitest";
 
 import { run } from "./agent.js";
+import { scriptedModel } from "./scripted-model.js";
 
 const execFileAsync = promisify(execFile);
 const dir = import.meta.dirname;
@@ -46,7 +47,11 @@ describe("app-builder example", () => {
     expect(stdout).toContain(
       "result    Exposed port 3000 at https://3000-mem_1.memory.local"
     );
-    expect(stdout).toContain("preview URL: https://3000-mem_1.memory.local");
+    // Offline the URL is labelled as a stand-in, and the agent says so.
+    expect(stdout).toContain(
+      "preview URL: https://3000-mem_1.memory.local (offline: nothing listens behind this URL; set SBOX_PROVIDER=e2b for a real one)"
+    );
+    expect(stdout).toContain("the server did not start");
   }, 60_000);
 
   it("exports run() and asks the approver before exposing the port", async () => {
@@ -70,7 +75,7 @@ describe("app-builder example", () => {
     const { approved, previewUrl, text } = await run(
       (line) => lines.push(line),
       OFFLINE,
-      noPorts
+      { provider: noPorts }
     );
     expect(previewUrl).toBeUndefined();
     // The tool is never offered, so nothing asks for approval.
@@ -81,5 +86,21 @@ describe("app-builder example", () => {
       "preview URL: none. This provider has no ports; use one that does (e2b, daytona, ...)."
     );
     expect(text).toContain("this provider has no ports");
+  });
+
+  it("denies an expose request for any port but PORT", async () => {
+    const lines: string[] = [];
+    const { approved, previewUrl, text } = await run(
+      (line) => lines.push(line),
+      OFFLINE,
+      { model: scriptedModel(9999), provider: memory() }
+    );
+    // The approver said no, so the port was never exposed.
+    expect(lines.join("\n")).toContain(
+      'approval  sbox_expose_port {"port":9999} -> denied'
+    );
+    expect(approved).toEqual([]);
+    expect(previewUrl).toBeUndefined();
+    expect(text).toContain("not approved");
   });
 });
