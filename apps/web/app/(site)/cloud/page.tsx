@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { JsonLd } from "@/components/json-ld";
+import { liveLegalFooterLinks } from "@/lib/legal-status";
 import { CLOUD_NAME, SITE_URL } from "@/lib/site";
 
 import {
@@ -124,6 +125,7 @@ const Cloud = () => (
           ],
         ],
       ]}
+      legal={liveLegalFooterLinks()}
       wordmark="cloud"
     />
   </Page>

@@ -7,10 +7,20 @@ export const LEGAL_EFFECTIVE = "[EFFECTIVE DATE — owner to fill]";
 
 /**
  * Unfilled `[… — owner to fill]` placeholders and `[CONFIRM]` tags mark text
- * the owner or counsel still has to settle. A page that has any shows the
- * draft banner.
+ * the owner or counsel still has to settle.
  */
-export const LEGAL_PLACEHOLDER = /— owner to fill\]|\[CONFIRM\]/u;
+export const LEGAL_PLACEHOLDER = /owner to fill|\[CONFIRM\]/u;
+
+/**
+ * A page is a draft while its text (or its effective date) still has a
+ * placeholder. Drafts show the banner, are `noindex`, stay out of the sitemap
+ * and are not linked from site footers; they remain reachable by URL.
+ */
+export const isDraftSource = (
+  source: string,
+  effective: string = LEGAL_EFFECTIVE
+): boolean =>
+  LEGAL_PLACEHOLDER.test(source) || LEGAL_PLACEHOLDER.test(effective);
 
 export interface LegalDoc {
   slug: string;
@@ -87,7 +97,10 @@ export const legalDoc = (slug: LegalSlug): LegalDoc => {
   return doc;
 };
 
-/** The links every site footer carries. */
+/**
+ * The links a site footer carries once the page is out of draft. Pass them
+ * through `liveLegalFooterLinks` (server only) before rendering.
+ */
 export const LEGAL_FOOTER_LINKS = [
   ["Terms", "/terms"],
   ["Privacy", "/privacy"],

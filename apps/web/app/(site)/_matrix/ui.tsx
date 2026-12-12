@@ -5,8 +5,6 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { LEGAL_FOOTER_LINKS } from "@/lib/legal";
-
 /*
  * The frame around the displays: one ruled column, square corners, plus marks
  * where rules cross, and a strip of unlit dots between sections. Headlines
@@ -292,10 +290,13 @@ export const Nav = ({
 export const Foot = ({
   blurb,
   cols,
+  legal,
   wordmark,
 }: {
   blurb: string;
   cols: [string, [string, string][]][];
+  /** Footer links to legal pages that are out of draft; empty hides the row. */
+  legal: readonly (readonly [string, string])[];
   wordmark: string;
 }) => (
   <footer className="border-t border-[#1c1c20]">
@@ -328,16 +329,18 @@ export const Foot = ({
     </div>
     <div className="flex flex-wrap justify-between gap-3 border-t border-[#1c1c20] px-6 py-5 font-mono text-[12px] text-[#8a8a94]">
       <span>2026 sbox. MIT licensed.</span>
-      <nav aria-label="Legal" className="flex gap-2">
-        {LEGAL_FOOTER_LINKS.map(([l, h], i) => (
-          <span className="flex gap-2" key={h}>
-            {i > 0 && <span aria-hidden>·</span>}
-            <a className="transition-colors hover:text-[#ededef]" href={h}>
-              {l}
-            </a>
-          </span>
-        ))}
-      </nav>
+      {legal.length > 0 && (
+        <nav aria-label="Legal" className="flex gap-2">
+          {legal.map(([l, h], i) => (
+            <span className="flex gap-2" key={h}>
+              {i > 0 && <span aria-hidden>·</span>}
+              <a className="transition-colors hover:text-[#ededef]" href={h}>
+                {l}
+              </a>
+            </span>
+          ))}
+        </nav>
+      )}
       <span>Provider names and logos belong to their owners.</span>
     </div>
     <p

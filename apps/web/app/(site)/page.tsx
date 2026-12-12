@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { JsonLd } from "@/components/json-ld";
+import { liveLegalFooterLinks } from "@/lib/legal-status";
 import { NPM_URL, REPO_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 import { getLatestVersion } from "@/lib/version";
 
@@ -133,6 +134,7 @@ const Home = () => (
           ],
         ],
       ]}
+      legal={liveLegalFooterLinks()}
       wordmark="sbox"
     />
   </Page>

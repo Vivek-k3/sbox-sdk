@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import type { Metadata } from "next";
 import type { ComponentProps, ReactNode } from "react";
@@ -9,13 +6,13 @@ import { remark } from "remark";
 import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 
-import {
-  LEGAL_DOCS,
-  LEGAL_EFFECTIVE,
-  LEGAL_PLACEHOLDER,
-  legalDoc,
-} from "@/lib/legal";
+import { LEGAL_DOCS, LEGAL_EFFECTIVE, legalDoc } from "@/lib/legal";
 import type { LegalSlug } from "@/lib/legal";
+import {
+  isLegalDraft,
+  legalSource,
+  liveLegalFooterLinks,
+} from "@/lib/legal-status";
 import { SITE_NAME } from "@/lib/site";
 
 import { Band, Foot, Label, Nav, Page, Title } from "../_matrix/ui";
@@ -115,10 +112,7 @@ const PROSE = {
 };
 
 const render = async (slug: LegalSlug) => {
-  const source = await readFile(
-    path.join(process.cwd(), "content/legal", `${slug}.md`),
-    "utf-8"
-  );
+  const source = legalSource(slug);
   const processor = remark().use(remarkGfm).use(remarkRehype);
   const tree = await processor.run(processor.parse(source));
   const body = toJsxRuntime(tree, {
@@ -127,9 +121,7 @@ const render = async (slug: LegalSlug) => {
     jsx,
     jsxs,
   });
-  const draft =
-    LEGAL_PLACEHOLDER.test(source) || LEGAL_PLACEHOLDER.test(LEGAL_EFFECTIVE);
-  return { body, draft };
+  return { body, draft: isLegalDraft(slug) };
 };
 
 export const legalMetadata = (slug: LegalSlug): Metadata => {
@@ -137,6 +129,8 @@ export const legalMetadata = (slug: LegalSlug): Metadata => {
   return {
     alternates: { canonical: `/${slug}` },
     description: doc.description,
+    // A draft is reachable by URL for review but must not be indexed.
+    ...(isLegalDraft(slug) ? { robots: { follow: false, index: false } } : {}),
     openGraph: {
       description: doc.description,
       siteName: SITE_NAME,
@@ -235,6 +229,7 @@ export const LegalPage = async ({ slug }: { slug: LegalSlug }) => {
             ],
           ],
         ]}
+        legal={liveLegalFooterLinks()}
         wordmark="sbox"
       />
     </Page>
