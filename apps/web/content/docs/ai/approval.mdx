@@ -33,8 +33,21 @@ A one-time console warning at tool-set creation tells you when `ask` is in effec
 Add an approver:
 
 ```ts
+import { createInterface } from "node:readline/promises";
 import { ai } from "sbox-sdk/ai";
 import { aiSdk } from "sbox-sdk/ai-sdk";
+
+// Minimal approver: print the request and read y/n from stdin.
+// Swap in your own UI or queue; anything that resolves to a boolean works.
+async function confirmWithHuman(question: string): Promise<boolean> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(`${question} [y/N] `);
+    return answer.trim().toLowerCase() === "y";
+  } finally {
+    rl.close();
+  }
+}
 
 ai({
   framework: aiSdk(),
