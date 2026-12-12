@@ -4,9 +4,9 @@
   "pages": [
     "index",
     "ai",
+    "mcp",
     "---Coming soon---",
     "middleware",
-    "lifecycle",
-    "mcp"
+    "lifecycle"
   ]
 }

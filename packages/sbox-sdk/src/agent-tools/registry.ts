@@ -48,6 +48,85 @@ const EXEC: ToolAnnotations = {
 };
 
 // --------------------------------------------------------------------------
+// shared tool metadata — sandbox-independent, so the MCP server (which
+// registers its tools before any sandbox exists) projects the very same
+// schemas and descriptions as the per-sandbox specs below.
+// --------------------------------------------------------------------------
+
+/** Annotation presets, by behaviour. */
+export const ANNOTATIONS = {
+  destructive: DESTRUCTIVE,
+  exec: EXEC,
+  mutating: MUTATING,
+  readOnly: READ_ONLY,
+} as const;
+
+/** Title, model-facing description and input schema of the shared tools. */
+export const TOOL_META = {
+  sbox_exec: {
+    annotations: EXEC,
+    description:
+      "Run a shell command in the sandbox and return its stdout, stderr, and exit code. Use for installing packages, running scripts, inspecting files, and general shell work.",
+    inputSchema: z.object({
+      command: z
+        .string()
+        .describe("The shell command to run, e.g. 'ls -la /app'"),
+      cwd: z.string().optional().describe("Working directory for the command"),
+      timeoutMs: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Abort the command after this many milliseconds"),
+    }),
+    title: "Run shell command",
+  },
+  sbox_expose_port: {
+    annotations: EXEC,
+    description:
+      "Expose a port running inside the sandbox and return a public preview URL the model (or user) can open.",
+    inputSchema: z.object({
+      port: z.number().int().positive().describe("The port number to expose"),
+      private: z
+        .boolean()
+        .optional()
+        .describe("If true, require an access token instead of being public"),
+    }),
+    title: "Expose port",
+  },
+  sbox_fs_list: {
+    annotations: READ_ONLY,
+    description:
+      "List the entries (files and directories) of a directory in the sandbox.",
+    inputSchema: z.object({
+      path: z.string().describe("Path of the directory to list"),
+    }),
+    title: "List directory",
+  },
+  sbox_fs_read: {
+    annotations: READ_ONLY,
+    description:
+      "Read and return the UTF-8 text contents of a file in the sandbox.",
+    inputSchema: z.object({
+      path: z
+        .string()
+        .describe("Absolute or relative path of the file to read"),
+    }),
+    title: "Read file",
+  },
+  sbox_fs_write: {
+    annotations: MUTATING,
+    description:
+      "Create or overwrite a file in the sandbox with the given UTF-8 text content.",
+    inputSchema: z.object({
+      content: z.string().describe("The full text content to write"),
+      path: z.string().describe("Path of the file to write"),
+    }),
+    title: "Write file",
+  },
+} as const;
+
+// --------------------------------------------------------------------------
 // authoring helper — gives type-safe execute, returns a homogeneous ToolSpec
 // --------------------------------------------------------------------------
 
@@ -100,21 +179,7 @@ function defineTool<S extends z.ZodType>(def: {
 
 const buildExec = (sandbox: Sandbox): ToolSpec =>
   defineTool({
-    annotations: EXEC,
-    description:
-      "Run a shell command in the sandbox and return its stdout, stderr, and exit code. Use for installing packages, running scripts, inspecting files, and general shell work.",
-    inputSchema: z.object({
-      command: z
-        .string()
-        .describe("The shell command to run, e.g. 'ls -la /app'"),
-      cwd: z.string().optional().describe("Working directory for the command"),
-      timeoutMs: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe("Abort the command after this many milliseconds"),
-    }),
+    ...TOOL_META.sbox_exec,
     name: "sbox_exec",
     risk: "mutating",
     run: async ({ command, cwd, timeoutMs }, ctx) => {
@@ -138,7 +203,6 @@ const buildExec = (sandbox: Sandbox): ToolSpec =>
         stdout: res.stdout,
       });
     },
-    title: "Run shell command",
   });
 
 const buildRunCode = (sandbox: Sandbox): ToolSpec =>
@@ -182,14 +246,7 @@ const buildRunCode = (sandbox: Sandbox): ToolSpec =>
 
 const buildFsRead = (sandbox: Sandbox): ToolSpec =>
   defineTool({
-    annotations: READ_ONLY,
-    description:
-      "Read and return the UTF-8 text contents of a file in the sandbox.",
-    inputSchema: z.object({
-      path: z
-        .string()
-        .describe("Absolute or relative path of the file to read"),
-    }),
+    ...TOOL_META.sbox_fs_read,
     name: "sbox_fs_read",
     risk: "safe",
     run: async ({ path }) => {
@@ -197,18 +254,11 @@ const buildFsRead = (sandbox: Sandbox): ToolSpec =>
       const content = await file.text();
       return ok(content, { content, path });
     },
-    title: "Read file",
   });
 
 const buildFsWrite = (sandbox: Sandbox): ToolSpec =>
   defineTool({
-    annotations: MUTATING,
-    description:
-      "Create or overwrite a file in the sandbox with the given UTF-8 text content.",
-    inputSchema: z.object({
-      content: z.string().describe("The full text content to write"),
-      path: z.string().describe("Path of the file to write"),
-    }),
+    ...TOOL_META.sbox_fs_write,
     name: "sbox_fs_write",
     risk: "mutating",
     run: async ({ path, content }) => {
@@ -218,17 +268,11 @@ const buildFsWrite = (sandbox: Sandbox): ToolSpec =>
         path,
       });
     },
-    title: "Write file",
   });
 
 const buildFsList = (sandbox: Sandbox): ToolSpec =>
   defineTool({
-    annotations: READ_ONLY,
-    description:
-      "List the entries (files and directories) of a directory in the sandbox.",
-    inputSchema: z.object({
-      path: z.string().describe("Path of the directory to list"),
-    }),
+    ...TOOL_META.sbox_fs_list,
     name: "sbox_fs_list",
     risk: "safe",
     run: async ({ path }) => {
@@ -242,7 +286,6 @@ const buildFsList = (sandbox: Sandbox): ToolSpec =>
           .join("\n") || "(empty)";
       return ok(text, { entries });
     },
-    title: "List directory",
   });
 
 const buildFsRemove = (sandbox: Sandbox): ToolSpec =>
@@ -268,16 +311,7 @@ const buildFsRemove = (sandbox: Sandbox): ToolSpec =>
 
 const buildExposePort = (sandbox: Sandbox): ToolSpec =>
   defineTool({
-    annotations: EXEC,
-    description:
-      "Expose a port running inside the sandbox and return a public preview URL the model (or user) can open.",
-    inputSchema: z.object({
-      port: z.number().int().positive().describe("The port number to expose"),
-      private: z
-        .boolean()
-        .optional()
-        .describe("If true, require an access token instead of being public"),
-    }),
+    ...TOOL_META.sbox_expose_port,
     name: "sbox_expose_port",
     risk: "mutating",
     run: async ({ port, private: isPrivate }) => {
@@ -287,7 +321,6 @@ const buildExposePort = (sandbox: Sandbox): ToolSpec =>
       const preview = await sandbox.ports.expose(port, { private: isPrivate });
       return ok(`Exposed port ${port} at ${preview.url}`, preview);
     },
-    title: "Expose port",
   });
 
 const buildSnapshot = (sandbox: Sandbox): ToolSpec =>

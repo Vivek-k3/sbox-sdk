@@ -5,7 +5,8 @@
  * Every command lazy-imports only the provider it touches (and the vendor SDK
  * only when a sandbox is actually created), so the published `bin` never bundles
  * all provider SDKs. `caps` and `doctor` are fully offline; `exec` and `list`
- * talk to the real provider using credentials from the environment.
+ * talk to the real provider using credentials from the environment. `mcp`
+ * serves the sandbox tools to MCP clients over stdio.
  */
 import { createRequire } from "node:module";
 
@@ -276,6 +277,10 @@ function printHelp(): void {
       "  sbox verify <provider>          check credentials without creating a sandbox",
       "  sbox templates build <provider> <dir> [--name <alias>] [--force]",
       "                                  build <dir>/Dockerfile as a reusable template",
+      "  sbox mcp [<provider>] [--keep-alive] [--allow-existing] [--tools a,b]",
+      "           [--allow-privileged] [--allow-destructive]",
+      "                                  serve sandbox tools to MCP clients over stdio",
+      "                                  (no provider + SBOX_API_KEY set: sbox cloud)",
       "",
       `Providers: ${Object.keys(PROVIDERS).join(", ")}`,
       "",
@@ -511,6 +516,182 @@ async function cmdTemplatesBuild(rest: string[]): Promise<number> {
   });
 }
 
+function truthy(value: string | undefined): boolean {
+  return value !== undefined && /^(1|true|yes)$/i.test(value);
+}
+
+/**
+ * The `npx -p` line that runs `sbox mcp` with sbox-sdk's optional peer
+ * dependencies resolved next to it — printed by every missing-dependency
+ * error so the suggested command works exactly as pasted.
+ */
+function mcpNpxCommand(
+  rest: readonly string[],
+  providerPkg?: string | null
+): string {
+  const pkgs = ["sbox-sdk", "@modelcontextprotocol/sdk", "zod"];
+  if (providerPkg) {
+    pkgs.push(providerPkg);
+  }
+  const args = rest.length > 0 ? ` ${rest.join(" ")}` : "";
+  return `npx -y ${pkgs.map((p) => `-p ${p}`).join(" ")} sbox mcp${args}`;
+}
+
+/** Whether `pkg` resolves next to this CLI's install (like `sbox doctor`). */
+function resolvableHere(pkg: string): boolean {
+  try {
+    createRequire(import.meta.url).resolve(pkg);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `sbox mcp [<provider>]` — an MCP server on stdio. The provider comes from the
+ * argument, else `SBOX_PROVIDER`, else sbox cloud when `SBOX_API_KEY` is set.
+ * Stdout carries the protocol, so every diagnostic goes to stderr.
+ */
+async function cmdMcp(rest: string[]): Promise<number> {
+  const env = process.env;
+  const { parseMcpArgs, secretEnvValues } = await import("./mcp/args.js");
+  let args: import("./mcp/args.js").McpArgs;
+  try {
+    args = parseMcpArgs(rest);
+  } catch (error) {
+    writeErr(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  const id =
+    args.provider ??
+    (env.SBOX_PROVIDER || (env.SBOX_API_KEY ? "cloud" : undefined));
+  if (!id) {
+    writeErr(
+      [
+        "sbox mcp: no provider. Either:",
+        "  - set SBOX_API_KEY to use sbox cloud, or",
+        "  - pass a provider (`sbox mcp e2b`) or set SBOX_PROVIDER, plus that provider's own credentials (e.g. E2B_API_KEY).",
+        `Providers: cloud, memory, ${Object.keys(PROVIDERS).join(", ")}`,
+      ].join("\n")
+    );
+    return 1;
+  }
+
+  let mcpModule: typeof import("./mcp/index.js");
+  let stdio: typeof import("@modelcontextprotocol/sdk/server/stdio.js");
+  try {
+    mcpModule = await import("./mcp/index.js");
+    stdio = await import("@modelcontextprotocol/sdk/server/stdio.js");
+  } catch (error) {
+    writeErr(
+      [
+        `sbox mcp: could not load @modelcontextprotocol/sdk or zod (${error instanceof Error ? error.message : String(error)}). They are optional peer dependencies of sbox-sdk — run the server so they resolve alongside it:`,
+        `  ${mcpNpxCommand(rest, PROVIDERS[id]?.pkg)}`,
+        "or install them next to sbox-sdk: npm install @modelcontextprotocol/sdk zod",
+      ].join("\n")
+    );
+    return 1;
+  }
+
+  const customerId = env.SBOX_CUSTOMER_ID || undefined;
+  // Scrub every credential-looking env value from tool output, not just the
+  // provider's own options — a stray AWS_SECRET_ACCESS_KEY in the server's
+  // environment must never reach an MCP client either.
+  const redact = secretEnvValues(env);
+  let provider: SandboxProvider;
+  if (id === "cloud") {
+    const { cloud } = await import("./cloud/index.js");
+    provider = await cloud({ customerId });
+  } else {
+    if (customerId) {
+      writeErr(
+        "sbox mcp: SBOX_CUSTOMER_ID only applies to sbox cloud; ignoring it"
+      );
+    }
+    if (id === "memory") {
+      const { memory } = await import("./memory/index.js");
+      provider = memory();
+    } else {
+      const meta = PROVIDERS[id];
+      if (!meta) {
+        return unknownProvider(id);
+      }
+      if (meta.pkg && !resolvableHere(meta.pkg)) {
+        writeErr(
+          [
+            `sbox mcp: the ${id} provider SDK '${meta.pkg}' is not installed. Add it to the npx packages:`,
+            `  ${mcpNpxCommand(rest, meta.pkg)}`,
+            `or install it next to sbox-sdk: npm install ${meta.pkg}`,
+          ].join("\n")
+        );
+        return 1;
+      }
+      const mod = await importProvider(id);
+      const factory = mod[meta.factory] as ProviderFactory | undefined;
+      if (!factory) {
+        writeErr(`sbox: '${id}' does not export ${meta.factory}`);
+        return 1;
+      }
+      provider = factory(optionsFromEnv(id));
+    }
+  }
+
+  const toolsArg = args.tools ?? env.SBOX_MCP_TOOLS;
+  const tools = toolsArg
+    ?.split(",")
+    .map((t) => t.trim())
+    .filter(Boolean) as import("./mcp/index.js").McpToolName[] | undefined;
+  const unknown = tools?.filter((t) => !mcpModule.MCP_TOOL_NAMES.includes(t));
+  if (unknown && unknown.length > 0) {
+    writeErr(
+      `sbox mcp: unknown tool(s) ${unknown.join(", ")}. Known: ${mcpModule.MCP_TOOL_NAMES.join(", ")}`
+    );
+    return 1;
+  }
+
+  const mcp = mcpModule.createMcpServer({
+    allow: {
+      destructive:
+        args.allowDestructive || truthy(env.SBOX_MCP_ALLOW_DESTRUCTIVE),
+      existingSandboxes:
+        args.allowExisting || truthy(env.SBOX_MCP_ALLOW_EXISTING),
+      privileged: args.allowPrivileged || truthy(env.SBOX_MCP_ALLOW_PRIVILEGED),
+    },
+    keepAlive: args.keepAlive || truthy(env.SBOX_MCP_KEEP_ALIVE),
+    provider,
+    redact,
+    tools,
+  });
+  await mcp.connect(new stdio.StdioServerTransport());
+  writeErr(
+    `sbox mcp: serving ${provider.name} over stdio (${mcp.tools.length} tools)`
+  );
+
+  return await new Promise<number>((resolve) => {
+    let stopping = false;
+    const stop = (): void => {
+      if (stopping) {
+        return;
+      }
+      stopping = true;
+      mcp
+        .close()
+        .then(() => resolve(0))
+        .catch((error: unknown) => {
+          writeErr(
+            `sbox mcp: cleanup failed: ${error instanceof Error ? error.message : String(error)}`
+          );
+          resolve(1);
+        });
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+    process.once("SIGHUP", stop);
+    process.stdin.once("end", stop);
+    process.stdin.once("close", stop);
+  });
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
 
@@ -540,6 +721,8 @@ async function main(argv: string[]): Promise<number> {
       return await cmdVerify(rest[0]);
     case "templates":
       return await cmdTemplatesBuild(rest);
+    case "mcp":
+      return await cmdMcp(rest);
     default:
       writeErr(`sbox: unknown command '${cmd}'. Try \`sbox help\`.`);
       return 1;
