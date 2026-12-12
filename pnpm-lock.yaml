@@ -157,13 +157,6 @@ importers:
   packages/config: {}
 
   packages/sbox-sdk:
-    dependencies:
-      '@modelcontextprotocol/sdk':
-        specifier: ^1.25.0
-        version: 1.32.2(@cfworker/json-schema@4.1.1)(zod@4.6.7)
-      zod:
-        specifier: ^3.25.0 || ^4.0.0
-        version: 4.6.7
     devDependencies:
       '@anthropic-ai/sdk':
         specifier: ^0.69.0
@@ -225,6 +218,9 @@ importers:
       '@microsandbox/remote':
         specifier: 0.8.3
         version: 0.8.3
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(@cfworker/json-schema@4.1.1)(zod@4.6.7)
       '@northflank/js-client':
         specifier: ^0.13.0
         version: 0.13.0
@@ -297,6 +293,9 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.6(@types/debug@4.1.13)(@types/node@25.9.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.4)(yaml@2.9.0)
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
 
 packages:
 

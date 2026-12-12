@@ -203,20 +203,22 @@ policy/timeout changes and secrets-vault lookups are unsupported.
 `sbox mcp` serves sandbox tools to Claude Code, Cursor, Codex and any other MCP
 client over stdio: create a sandbox, run commands, read and write files, run a
 dev server in the background, open a public preview URL. The session's sandboxes
-are destroyed when the client disconnects.
+are destroyed when the client disconnects. The extra `-p` flags pull in
+sbox-sdk's optional peer dependencies, so `npm i sbox-sdk` stays a single
+package.
 
 ```bash
 # no account needed — the memory provider is a fake shell + filesystem
 claude mcp add --transport stdio sbox -- \
-  npx -y -p sbox-sdk sbox mcp memory
+  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod sbox mcp memory
 
 # your own provider account: name it and pass its credentials
 claude mcp add --transport stdio --env E2B_API_KEY=e2b_... sbox -- \
-  npx -y -p sbox-sdk -p @e2b/code-interpreter sbox mcp e2b
+  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod -p @e2b/code-interpreter sbox mcp e2b
 
 # or sbox cloud: no provider argument, just SBOX_API_KEY (optional SBOX_CUSTOMER_ID)
 claude mcp add --transport stdio --env SBOX_API_KEY=sbox_... sbox -- \
-  npx -y -p sbox-sdk sbox mcp
+  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod sbox mcp
 ```
 
 Embed it in your own server with `createMcpServer({ provider })` from
@@ -264,14 +266,14 @@ The package ships a `sbox` bin. Credentials come from the environment
 (`E2B_API_KEY`, `DAYTONA_API_KEY`, …); `caps` and `doctor` run fully offline:
 
 ```bash
-npx sbox caps daytona                        # print a provider's capability matrix
-npx sbox doctor e2b                          # check node + the provider SDK
-npx sbox verify e2b                          # check credentials without creating anything
-npx sbox exec microsandbox -- uname -a       # local libkrun microVM; native runtime required
-npx sbox exec docker -- uname -a             # run one command in a fresh sandbox
-npx sbox list e2b                            # list live sandboxes
-npx sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
-npx sbox mcp e2b                             # MCP server over stdio
+npx -y -p sbox-sdk sbox caps daytona                                  # print a provider's capability matrix
+npx -y -p sbox-sdk -p @e2b/code-interpreter sbox doctor e2b           # check node + the provider SDK
+npx -y -p sbox-sdk -p @e2b/code-interpreter sbox verify e2b           # check credentials without creating anything
+npx -y -p sbox-sdk -p microsandbox sbox exec microsandbox -- uname -a # local libkrun microVM; native runtime required
+npx -y -p sbox-sdk sbox exec docker -- uname -a                       # run one command in a fresh sandbox
+npx -y -p sbox-sdk -p @e2b/code-interpreter sbox list e2b             # list live sandboxes
+npx -y -p sbox-sdk -p @daytona/sdk sbox templates build daytona ./desktop   # build ./desktop/Dockerfile as a template
+npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod -p @e2b/code-interpreter sbox mcp e2b   # MCP server over stdio
 ```
 
 ## License

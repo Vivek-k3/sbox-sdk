@@ -18,9 +18,10 @@
  * one MCP session can hold several sandboxes. Sandboxes the session creates are
  * destroyed when the server closes, unless `keepAlive` is set.
  *
- * `@modelcontextprotocol/sdk` and `zod` are regular dependencies of
- * `sbox-sdk`, so `npx -p sbox-sdk sbox mcp` works with nothing else
- * installed.
+ * `@modelcontextprotocol/sdk` and `zod` are optional peer dependencies of
+ * `sbox-sdk`, so `npm i sbox-sdk` stays a single package. Run the CLI
+ * through `npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod sbox mcp`
+ * or install the two next to `sbox-sdk`.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";

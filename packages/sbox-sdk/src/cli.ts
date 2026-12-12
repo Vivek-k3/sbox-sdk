@@ -521,6 +521,33 @@ function truthy(value: string | undefined): boolean {
 }
 
 /**
+ * The `npx -p` line that runs `sbox mcp` with sbox-sdk's optional peer
+ * dependencies resolved next to it — printed by every missing-dependency
+ * error so the suggested command works exactly as pasted.
+ */
+function mcpNpxCommand(
+  rest: readonly string[],
+  providerPkg?: string | null
+): string {
+  const pkgs = ["sbox-sdk", "@modelcontextprotocol/sdk", "zod"];
+  if (providerPkg) {
+    pkgs.push(providerPkg);
+  }
+  const args = rest.length > 0 ? ` ${rest.join(" ")}` : "";
+  return `npx -y ${pkgs.map((p) => `-p ${p}`).join(" ")} sbox mcp${args}`;
+}
+
+/** Whether `pkg` resolves next to this CLI's install (like `sbox doctor`). */
+function resolvableHere(pkg: string): boolean {
+  try {
+    createRequire(import.meta.url).resolve(pkg);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * `sbox mcp [<provider>]` — an MCP server on stdio. The provider comes from the
  * argument, else `SBOX_PROVIDER`, else sbox cloud when `SBOX_API_KEY` is set.
  * Stdout carries the protocol, so every diagnostic goes to stderr.
@@ -557,7 +584,11 @@ async function cmdMcp(rest: string[]): Promise<number> {
     stdio = await import("@modelcontextprotocol/sdk/server/stdio.js");
   } catch (error) {
     writeErr(
-      `sbox mcp: could not load the MCP SDK (${error instanceof Error ? error.message : String(error)}). It is a hard dependency of sbox-sdk — reinstall it: npm install sbox-sdk`
+      [
+        `sbox mcp: could not load @modelcontextprotocol/sdk or zod (${error instanceof Error ? error.message : String(error)}). They are optional peer dependencies of sbox-sdk — run the server so they resolve alongside it:`,
+        `  ${mcpNpxCommand(rest, PROVIDERS[id]?.pkg)}`,
+        "or install them next to sbox-sdk: npm install @modelcontextprotocol/sdk zod",
+      ].join("\n")
     );
     return 1;
   }
@@ -584,6 +615,16 @@ async function cmdMcp(rest: string[]): Promise<number> {
       const meta = PROVIDERS[id];
       if (!meta) {
         return unknownProvider(id);
+      }
+      if (meta.pkg && !resolvableHere(meta.pkg)) {
+        writeErr(
+          [
+            `sbox mcp: the ${id} provider SDK '${meta.pkg}' is not installed. Add it to the npx packages:`,
+            `  ${mcpNpxCommand(rest, meta.pkg)}`,
+            `or install it next to sbox-sdk: npm install ${meta.pkg}`,
+          ].join("\n")
+        );
+        return 1;
       }
       const mod = await importProvider(id);
       const factory = mod[meta.factory] as ProviderFactory | undefined;

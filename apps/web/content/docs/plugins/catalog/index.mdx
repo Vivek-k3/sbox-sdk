@@ -34,7 +34,7 @@ const client = createSandboxClient({
 [`sbox mcp`](/plugins/catalog/mcp) serves the sandbox tools to MCP clients such as Claude Code, Cursor and Codex, on any provider or on sbox cloud. It is a standalone server (`sbox-sdk/mcp`), not a client plugin.
 
 ```bash
-npx -y -p sbox-sdk sbox mcp memory
+npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod sbox mcp memory
 ```
 
 ## Coming soon
