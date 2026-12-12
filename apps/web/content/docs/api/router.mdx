@@ -1,0 +1,305 @@
+---
+title: router
+description: Route sandbox creates across several providers with a strategy, health tracking and failover that never orphans a VM.
+---
+
+`router()` from `sbox-sdk/router` picks a provider for each `create()` and moves to the next one when a create fails. The router is itself a provider, so it plugs into `createSandboxClient` like any adapter.
+
+For the client's own retries and `fallback`, see [Retries & fallback](/general/retries).
+
+```ts
+import { createSandboxClient } from "sbox-sdk";
+import { router } from "sbox-sdk/router";
+import { memory } from "sbox-sdk/testing";
+
+const client = createSandboxClient({
+  provider: router({
+    candidates: [
+      { name: "primary", provider: memory({ idPrefix: "p" }) },
+      { name: "backup", provider: memory({ idPrefix: "b" }) },
+    ],
+  }),
+});
+
+const sandbox = await client.create();
+console.log(sandbox.id); // "primary:p_1"
+```
+
+## How routing works
+
+- Routing happens at create time. A sandbox holds state, so it stays on the provider it was created on. There is no per-call routing.
+- Sandbox ids are prefixed with the route name, such as `primary:p_1`. `connect()` reads the prefix to find the provider.
+- Snapshot ids get the same prefix. A snapshot lives on one provider, so creating from a snapshot always uses that snapshot's route.
+- Template builds and volumes are provider-scoped. The router does not route them.
+- `getInfo()` adds `metadata["sbox.route"]` with the route name.
+
+## `router(options)`
+
+```ts
+function router<const Req extends CapabilityName = never>(
+  options: RouterOptions<Req>
+): RouterProvider<Req>;
+```
+
+| Option           | Type                                    | Default      | Description                                                                           |
+| ---------------- | --------------------------------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `candidates`     | `(SandboxProvider \| RouteCandidate)[]` | required     | The providers to route across, in declaration order.                                  |
+| `requires`       | `CapabilityName[]`                      | `[]`         | Capabilities every route must provide. Candidates lacking one are dropped.            |
+| `strategy`       | `RouteStrategy`                         | `"priority"` | How to order routes for a create. See [Strategies](#strategies).                      |
+| `failover`       | `"safe" \| "always" \| "never"`         | `"safe"`     | When to try the next route after a failed create. See [Failover](#failover).          |
+| `unhealthyAfter` | `number`                                | `3`          | Consecutive failures before a route is demoted.                                       |
+| `cooldownMs`     | `number`                                | `60000`      | How long a demoted route stays demoted.                                               |
+| `statsStore`     | `RouteStatsStore`                       | in memory    | Where health and latency stats live. See [Health and cooldown](#health-and-cooldown). |
+| `onRoute`        | `(event: RouteEvent) => void`           | none         | Observe routing decisions. See [Events](#events).                                     |
+
+### Candidates
+
+A candidate is a provider, or an object that wraps one:
+
+| Field         | Type              | Description                                                             |
+| ------------- | ----------------- | ----------------------------------------------------------------------- |
+| `provider`    | `SandboxProvider` | The adapter.                                                            |
+| `name`        | `string`          | Route key and id prefix. Defaults to `provider.name`. Must be unique.   |
+| `template`    | `string`          | Template used on this route when the spec does not set one.             |
+| `regions`     | `string[]`        | Regions this route serves. If set, a spec `region` must be in the list. |
+| `costPerHour` | `number`          | Price hint for the `"cheapest"` strategy. Any unit, used consistently.  |
+
+Two candidates from the same adapter need distinct `name` values. A name must not be empty and must not contain `:`.
+
+### Required capabilities
+
+The router promises only what every route can do. Its capability map is the per-capability minimum across the routes that satisfy `requires`. Ask for what you need and the router drops candidates that cannot provide it:
+
+```ts
+import { router } from "sbox-sdk/router";
+import { failing, memory } from "sbox-sdk/testing";
+
+const r = router({
+  candidates: [failing({ name: "weak" }), memory()],
+  requires: ["snapshot"],
+});
+
+console.log(r.routes); // ["memory"]
+console.log(r.capabilities.snapshot); // "native"
+```
+
+`templateBuild` and `volumes` cannot be required. Behavioural flags, `idempotency`, `specSupport` and `limits` are merged conservatively across routes. `sizes` is the union of the routes' presets, and `previewModel` comes from the first route.
+
+### The returned provider
+
+| Member    | Description                                                                    |
+| --------- | ------------------------------------------------------------------------------ |
+| `routes`  | Names of the routes that survived `requires`, in declaration order.            |
+| `stats()` | Returns `Promise<RouteInfo[]>` with live per-route latency, counts and health. |
+
+`sbox-sdk/router` also exports `routeOf(idOrSandbox)`, which splits an id or sandbox into `{ route, id }`, or returns `undefined` when there is no prefix:
+
+```ts
+import { routeOf } from "sbox-sdk/router";
+
+routeOf("primary:p_1"); // { route: "primary", id: "p_1" }
+routeOf(sandbox)?.route; // the route that serves this sandbox
+```
+
+## Strategies
+
+A strategy orders the eligible routes for one create. Eligible means the route serves the spec's `region`, if the spec sets one. The router tries them in that order.
+
+| Strategy        | Order                                                                                                    |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `"priority"`    | Declaration order. This is the default.                                                                  |
+| `"cheapest"`    | Lowest `costPerHour` first. Routes without a `costPerHour` go last.                                      |
+| `"fastest"`     | Lowest smoothed create latency first. Routes with no measurement yet go first, so each is measured once. |
+| `"round-robin"` | Rotates the starting route on every create.                                                              |
+| function        | Your own ordering. See below.                                                                            |
+
+Routes that are cooling down are moved to the end of whatever order the strategy gives. See [Health and cooldown](#health-and-cooldown).
+
+### Custom strategy
+
+A strategy function receives the eligible routes and the resolved spec. Return route names or `RouteInfo` objects, in the order to try:
+
+```ts
+import { router } from "sbox-sdk/router";
+import { memory } from "sbox-sdk/testing";
+
+const r = router({
+  candidates: [
+    { name: "a", provider: memory({ idPrefix: "a" }) },
+    { name: "b", provider: memory({ idPrefix: "b" }) },
+  ],
+  strategy: (routes) =>
+    routes.toSorted((x, y) => y.successes - x.successes).map((x) => x.name),
+});
+```
+
+Names the router does not know, or routes that are not eligible, are ignored. If nothing is left, the create throws a `Validation` error.
+
+Each `RouteInfo` has:
+
+| Field         | Description                                                   |
+| ------------- | ------------------------------------------------------------- |
+| `name`        | Route name.                                                   |
+| `provider`    | The provider's own name.                                      |
+| `costPerHour` | The candidate's price hint, if set.                           |
+| `regions`     | The candidate's regions, if set.                              |
+| `latencyMs`   | Smoothed create latency. `undefined` until the first success. |
+| `successes`   | Successful creates recorded.                                  |
+| `failures`    | Failed creates recorded.                                      |
+| `unhealthy`   | `true` while the route is cooling down.                       |
+
+## Failover
+
+`failover` decides when the router tries the next route after a failed create.
+
+| Mode       | Behaviour                                                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| `"safe"`   | Default. Fail over only when no VM could have been created, or when you passed an `idempotencyKey`. |
+| `"always"` | Fail over on any error. An ambiguous failure, such as a timeout, can leave an orphaned VM.          |
+| `"never"`  | Stop at the first error.                                                                            |
+
+An aborted create (`error.aborted`) never fails over, in any mode.
+
+### What "safe" means
+
+Some errors prove the provider rejected the create before it made a VM. In `"safe"` mode the router fails over on these error codes:
+
+- `Unauthorized`
+- `QuotaExceeded`
+- `NotSupported`
+- `Validation`
+- `ProviderNotFound`
+
+Other errors are ambiguous. A `Timeout` or `Provider` error can come from a request that reached the provider and made a VM. Failing over would create a second one, so `"safe"` mode stops and throws the error.
+
+```ts
+import { createSandboxClient, SandboxError } from "sbox-sdk";
+import { router } from "sbox-sdk/router";
+import { failing, memory } from "sbox-sdk/testing";
+
+const client = createSandboxClient({
+  provider: router({
+    candidates: [
+      {
+        name: "primary",
+        provider: failing({
+          name: "primary",
+          error: new SandboxError("Unauthorized", "bad key", {
+            provider: "primary",
+          }),
+        }),
+      },
+      { name: "backup", provider: memory({ idPrefix: "b" }) },
+    ],
+  }),
+});
+
+// Unauthorized proves no VM exists, so "safe" moves on to "backup".
+const sandbox = await client.create();
+console.log(sandbox.id); // "backup:b_1"
+```
+
+### `idempotencyKey`
+
+In `"safe"` mode, pass `idempotencyKey` on the create spec to allow failover on any error that wasn't an abort. With `failover: "never"` there is no failover at all. The key tells the router you can tolerate a retry of the same logical create:
+
+```ts
+await client.create({ idempotencyKey: "build-job-42" });
+```
+
+Only a key you set on the spec enables failover. The key that `createSandboxClient` generates for its own retries does not.
+
+Either key, yours or the client's, also keeps retries on one route. When a create fails with an ambiguous error and the router does not fail over, it remembers the route for that key (up to 1024 keys, per router instance). A later create with the same key goes straight to that route, so it cannot make a second VM somewhere else. A router that is rebuilt for each request does not see earlier attempts, and then retries follow the strategy again.
+
+The client's own `fallback` option, which is separate from the router, also needs an `idempotencyKey`. See [Retries & fallback](/general/retries).
+
+### Success is final
+
+Once a provider returns a handle, nothing after that fails over or counts as a failure. A later error on the sandbox goes to your code.
+
+## Health and cooldown
+
+The router records the outcome of every create attempt per route.
+
+- A failure adds to `failures` and `consecutiveFailures`. When `consecutiveFailures` reaches `unhealthyAfter`, the route is demoted for `cooldownMs`.
+- A success resets `consecutiveFailures`, clears the demotion, adds to `successes`, and updates `latencyMs`. Latency is smoothed: `0.7 × previous + 0.3 × new`.
+- A demoted route is moved to the end of the order. It is not removed, so it is still tried when every route before it fails.
+- When the cooldown ends, the route sorts normally again. Its consecutive failure count is kept, so one more failure demotes it again.
+
+Stats live in process memory by default. On serverless hosts each instance then has its own view. Pass a `statsStore` to share stats:
+
+```ts
+interface RouteStatsStore {
+  load(
+    routes: readonly string[]
+  ): MaybePromise<Readonly<Record<string, RouteStat | undefined>>>;
+  save(route: string, stat: RouteStat): MaybePromise<void>;
+}
+```
+
+`memoryStatsStore()` is the default implementation. Writes are read-modify-write, so concurrent updates can race. That is acceptable for a routing heuristic. A store that throws never fails a create. The router falls back to unranked health.
+
+`r.stats()` returns the current numbers:
+
+```ts
+for (const route of await r.stats()) {
+  console.log(route.name, route.latencyMs, route.failures, route.unhealthy);
+}
+```
+
+## Events
+
+Pass `onRoute` to observe routing. It is called synchronously, and an error it throws is ignored, so an observer cannot change routing.
+
+| Event      | Fields                                | When                                                                  |
+| ---------- | ------------------------------------- | --------------------------------------------------------------------- |
+| `selected` | `order: string[]`                     | Once per create, with the route order about to be tried.              |
+| `attempt`  | `route`                               | Before each route is tried.                                           |
+| `success`  | `route`, `ms`                         | A route created the sandbox. `ms` is the create time.                 |
+| `failure`  | `route`, `error`, `failover: boolean` | A route failed. `failover` says whether the next route will be tried. |
+
+```ts
+import { router } from "sbox-sdk/router";
+import { memory } from "sbox-sdk/testing";
+
+const r = router({
+  candidates: [{ name: "a", provider: memory() }],
+  onRoute: (event) => console.log(event.type, event),
+});
+```
+
+## Errors
+
+| When                                                             | Error                                                             |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `router()` is given a `requires` of `templateBuild` or `volumes` | `Validation`                                                      |
+| A route name is empty, contains `:`, or is used twice            | `Validation`                                                      |
+| No candidate provides every capability in `requires`             | `Validation`                                                      |
+| The spec's `region` is not served by any route                   | `Validation`                                                      |
+| A snapshot id names an unknown route                             | `NotFound`                                                        |
+| A snapshot's route does not serve the spec's `region`            | `Validation`                                                      |
+| A custom strategy returns no eligible routes                     | `Validation`                                                      |
+| `connect()` gets an id with no known route prefix                | `NotFound`                                                        |
+| A snapshot id from one route is used on another                  | `Validation`                                                      |
+| One route was tried and failed                                   | That route's `SandboxError`, unchanged                            |
+| Several routes were tried and all failed                         | `AllProvidersFailedError`, with `attempts: { provider, error }[]` |
+| `verify()` fails on any route                                    | `AllProvidersFailedError` listing the routes that failed          |
+
+The first three rows throw when `router()` is called. The rest throw from `create()`, `connect()`, a snapshot call or `verify()`. Provider errors are normalized to `SandboxError` before the router returns them.
+
+```ts
+import { AllProvidersFailedError } from "sbox-sdk";
+
+try {
+  await client.create({ idempotencyKey: "job-1" });
+} catch (e) {
+  if (e instanceof AllProvidersFailedError) {
+    for (const { provider, error } of e.attempts) {
+      console.error(provider, error);
+    }
+  }
+  throw e;
+}
+```
+
+See [Errors](/general/errors) for the full error model.
