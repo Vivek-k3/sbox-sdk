@@ -109,7 +109,7 @@ async function cmdCaps(id: string | undefined): Promise<number> {
     writeErr("sbox: caps needs a provider, e.g. `sbox caps e2b`");
     return 1;
   }
-  const meta = PROVIDERS[id];
+  const meta = Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : undefined;
   if (!meta) {
     return unknownProvider(id);
   }
@@ -180,7 +180,7 @@ async function cmdDoctor(id: string | undefined): Promise<number> {
   );
 
   if (id) {
-    const meta = PROVIDERS[id];
+    const meta = Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : undefined;
     if (!meta) {
       return unknownProvider(id);
     }
@@ -220,7 +220,7 @@ async function withProvider(
   id: string,
   fn: (provider: SandboxProvider) => Promise<number>
 ): Promise<number> {
-  const meta = PROVIDERS[id];
+  const meta = Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : undefined;
   if (!meta) {
     return unknownProvider(id);
   }
