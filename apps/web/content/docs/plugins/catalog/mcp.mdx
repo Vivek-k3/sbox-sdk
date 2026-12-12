@@ -176,6 +176,70 @@ With your own provider account, name the provider and pass its own credentials. 
   </Tab>
 </Tabs>
 
+## One-click install
+
+<Callout type="info" title="Rolling out">
+  These links go live when the MCP server ships in a release of `sbox-sdk` and
+  the hosted endpoint is deployed. Until then they install a server that does
+  not exist yet.
+</Callout>
+
+Each link adds the server named `sbox`. They set no key for you: Cursor reads `SBOX_API_KEY` from your environment, and in VS Code you replace `YOUR_SBOX_API_KEY` in the config it opens. Read the config the client shows before you accept it.
+
+- **Cursor:** [local server](cursor://anysphere.cursor-deeplink/mcp/install?name=sbox&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIi1wIiwic2JveC1zZGsiLCItcCIsIkBtb2RlbGNvbnRleHRwcm90b2NvbC9zZGsiLCItcCIsInpvZCIsInNib3giLCJtY3AiXSwiZW52Ijp7IlNCT1hfQVBJX0tFWSI6IiR7ZW52OlNCT1hfQVBJX0tFWX0ifX0%3D) or [hosted server](cursor://anysphere.cursor-deeplink/mcp/install?name=sbox&config=eyJ1cmwiOiJodHRwczovL2FwaS5zYm94LXNkay5kZXYvbWNwIiwiaGVhZGVycyI6eyJBdXRob3JpemF0aW9uIjoiQmVhcmVyICR7ZW52OlNCT1hfQVBJX0tFWX0ifX0%3D)
+- **VS Code:** [local server](vscode:mcp/install?%7B%22name%22%3A%22sbox%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22-p%22%2C%22sbox-sdk%22%2C%22-p%22%2C%22%40modelcontextprotocol%2Fsdk%22%2C%22-p%22%2C%22zod%22%2C%22sbox%22%2C%22mcp%22%5D%2C%22env%22%3A%7B%22SBOX_API_KEY%22%3A%22YOUR_SBOX_API_KEY%22%7D%7D) or [hosted server](vscode:mcp/install?%7B%22name%22%3A%22sbox%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapi.sbox-sdk.dev%2Fmcp%22%2C%22headers%22%3A%7B%22Authorization%22%3A%22Bearer%20YOUR_SBOX_API_KEY%22%7D%7D)
+
+Claude Code has no install link, so use the command. With `SBOX_API_KEY` exported:
+
+```bash
+# Local, over stdio
+claude mcp add --transport stdio --env SBOX_API_KEY="$SBOX_API_KEY" sbox -- \
+  npx -y -p sbox-sdk -p @modelcontextprotocol/sdk -p zod sbox mcp
+
+# Hosted
+claude mcp add --transport http sbox https://api.sbox-sdk.dev/mcp \
+  --header "Authorization: Bearer $SBOX_API_KEY"
+```
+
+## Hosted server
+
+<Callout type="info" title="Rolling out">
+  The hosted endpoint is not live yet. It is the same server as `sbox mcp`, run
+  by sbox cloud.
+</Callout>
+
+`https://api.sbox-sdk.dev/mcp` serves the same eleven tools over Streamable HTTP, so a client needs no Node install and no provider SDK. It authenticates with an sbox API key from the dashboard, sent as `Authorization: Bearer <key>`. OAuth sign-in is not supported yet.
+
+Calls go through your workspace's gateway like any other [sbox cloud](/cloud) request, so your routing, provider keys and spend caps apply. Sandboxes stay tied to the session that created them and are destroyed when it ends, or after an hour idle.
+
+<Tabs items={["Claude Code", "Cursor"]}>
+  <Tab value="Claude Code">
+    ```json title=".mcp.json"
+    {
+      "mcpServers": {
+        "sbox": {
+          "type": "http",
+          "url": "https://api.sbox-sdk.dev/mcp",
+          "headers": { "Authorization": "Bearer ${SBOX_API_KEY}" }
+        }
+      }
+    }
+    ```
+  </Tab>
+  <Tab value="Cursor">
+    ```json title=".cursor/mcp.json"
+    {
+      "mcpServers": {
+        "sbox": {
+          "url": "https://api.sbox-sdk.dev/mcp",
+          "headers": { "Authorization": "Bearer ${env:SBOX_API_KEY}" }
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
 ## Configuration
 
 Everything is read from the environment, so it fits any client's `env` block.

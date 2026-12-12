@@ -1,0 +1,97 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Vivek-k3/sbox-sdk",
+  "title": "sbox",
+  "description": "Create sandboxes, run commands and edit files on any sandbox provider, from your coding agent.",
+  "websiteUrl": "https://www.sbox-sdk.dev/plugins/catalog/mcp",
+  "repository": {
+    "url": "https://github.com/Vivek-k3/sbox-sdk",
+    "source": "github",
+    "subfolder": "packages/sbox-sdk"
+  },
+  "version": "0.2.9",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "sbox-sdk",
+      "version": "0.2.9",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "positional",
+          "valueHint": "provider",
+          "description": "Provider id (for example e2b or daytona). Leave empty to use sbox cloud with SBOX_API_KEY. `memory` runs an offline fake provider.",
+          "isRequired": false
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "SBOX_API_KEY",
+          "description": "sbox cloud API key. Set this, or name a provider and set that provider's own credentials (for example E2B_API_KEY).",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SBOX_PROVIDER",
+          "description": "Provider id, same as the positional argument. Needs that provider's own credential variables.",
+          "isRequired": false
+        },
+        {
+          "name": "SBOX_CUSTOMER_ID",
+          "description": "sbox cloud only: tag the session's sandboxes with your end customer's id.",
+          "isRequired": false
+        },
+        {
+          "name": "SBOX_MCP_TOOLS",
+          "description": "Comma-separated subset of tools to expose.",
+          "isRequired": false
+        },
+        {
+          "name": "SBOX_MCP_KEEP_ALIVE",
+          "description": "Set to 1 to leave sandboxes running when the session ends.",
+          "isRequired": false
+        },
+        {
+          "name": "SBOX_MCP_ALLOW_EXISTING",
+          "description": "Set to 1 to let the agent reach sandboxes it did not create, by id.",
+          "isRequired": false
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.sbox-sdk.dev/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Your sbox API key, sent as a Bearer token. Create one under API keys in the sbox cloud dashboard.",
+          "value": "Bearer {sbox_api_key}",
+          "isRequired": true,
+          "isSecret": true,
+          "variables": {
+            "sbox_api_key": {
+              "description": "sbox API key",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        },
+        {
+          "name": "sbox-customer",
+          "description": "Optional end customer id (up to 128 printable ASCII characters). Sandboxes the session creates are attributed to it.",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
