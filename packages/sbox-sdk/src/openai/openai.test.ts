@@ -62,6 +62,67 @@ describe("toOpenAITools", () => {
   });
 });
 
+describe("toOpenAITools approval (native needsApproval)", () => {
+  it("asks for destructive and privileged calls by default", async () => {
+    const tools = toOpenAITools(await makeSandbox());
+    expect(
+      await find(tools, "sbox_fs_remove").needsApproval({}, { path: "/x" })
+    ).toBe(true);
+    expect(
+      await find(tools, "sbox_expose_port").needsApproval({}, { port: 8080 })
+    ).toBe(true);
+    expect(
+      await find(tools, "sbox_set_egress").needsApproval(
+        {},
+        { mode: "allow-all" }
+      )
+    ).toBe(true);
+    expect(
+      await find(tools, "sbox_lifecycle").needsApproval(
+        {},
+        { action: "setTimeout", ttlMs: 365 * 24 * 60 * 60 * 1000 }
+      )
+    ).toBe(true);
+  });
+
+  it("does not ask for tightening egress, a short TTL, reads, or exec", async () => {
+    const tools = toOpenAITools(await makeSandbox());
+    const asks = (name: string, input: unknown) =>
+      find(tools, name).needsApproval({}, input);
+    expect(await asks("sbox_set_egress", { mode: "block-all" })).toBe(false);
+    expect(
+      await asks("sbox_lifecycle", { action: "setTimeout", ttlMs: 60_000 })
+    ).toBe(false);
+    expect(await asks("sbox_fs_read", { path: "/x" })).toBe(false);
+    expect(await asks("sbox_exec", { command: "ls" })).toBe(false);
+  });
+
+  it("deny mode refuses to run destructive and privileged calls", async () => {
+    const sandbox = await makeSandbox();
+    await sandbox.files.write("/work/keep.txt", "precious");
+    const tools = toOpenAITools(sandbox, {
+      policy: { defaults: { destructive: "deny", privileged: "deny" } },
+    });
+    const invoke = (name: string, input: unknown) =>
+      find(tools, name).invoke({}, JSON.stringify(input));
+
+    expect(
+      String(
+        await invoke("sbox_fs_remove", {
+          path: "/work/keep.txt",
+          recursive: null,
+        })
+      )
+    ).toMatch(/Denied by policy/);
+    expect(
+      String(await invoke("sbox_expose_port", { port: 8080, private: null }))
+    ).toMatch(/Denied by policy/);
+    expect(await (await sandbox.files.read("/work/keep.txt")).text()).toBe(
+      "precious"
+    );
+  });
+});
+
 describe("ai({ framework: openaiAgents() }) plugin", () => {
   it("shapes sandbox.tools as a tool array", async () => {
     const client = createSandboxClient({

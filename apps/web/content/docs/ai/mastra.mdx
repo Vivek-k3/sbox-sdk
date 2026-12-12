@@ -54,14 +54,13 @@ const tools = toMastraTools(sandbox, { only: ["sbox_exec", "sbox_fs_read"] });
 
 ## Approval
 
-Mastra has native suspend/resume, but for v1 this adapter enforces the [policy](/ai/approval) inside `execute` via `policy.onApprovalRequest`, consistent with the other adapters — `deny` short-circuits, `ask` awaits your callback:
+Mastra has native suspend/resume, but for v1 this adapter enforces the [policy](/ai/approval) inside `execute` via `policy.onApprovalRequest`, consistent with the other adapters, `deny` short-circuits, `ask` awaits your callback and is denied (never run) when you don't provide one:
 
 ```ts
 plugins: [
   ai({
     framework: mastra(),
     policy: {
-      defaults: { destructive: "ask" },
       onApprovalRequest: async (req) => askUser(req.title),
     },
   }),

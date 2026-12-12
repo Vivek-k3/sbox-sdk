@@ -48,7 +48,7 @@ One provider-neutral tool registry is projected into every framework. You never 
 
 - **[AI providers](/ai/providers)** — install an AI-provider [plugin](/plugins/overview) on the client and `sandbox.tools` is ready to use, typed for your framework.
 - **[Tools](/ai/tools)** — the 10 canonical tools, each mapped to the core `Sandbox` API and gated by the provider's capabilities.
-- **[Approval](/ai/approval)** — one `SandboxPolicy` decides `allow` / `ask` / `deny` per call; each framework maps `ask` to its native human-in-the-loop.
+- **[Approval](/ai/approval)**, one `SandboxPolicy` decides `allow` / `ask` / `deny` per call; each framework maps `ask` to its native human-in-the-loop, and an `ask` with no approver is denied.
 
 ## Two ways to use it
 
@@ -61,7 +61,7 @@ Every framework subpath ships both layers:
 import { toAISDKTools } from "sbox-sdk/ai-sdk";
 
 const tools = toAISDKTools(sandbox, {
-  policy: { defaults: { destructive: "ask" } },
+  policy: { onApprovalRequest: async (req) => askUser(req.title) },
 });
 ```
 

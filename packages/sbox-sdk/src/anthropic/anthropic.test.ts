@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { describeApprovalContract } from "../agent-tools/approval-contract.test-helper.js";
 import { ai } from "../ai/index.js";
 import { createSandboxClient } from "../internal/client.js";
 import type { Sandbox } from "../internal/types.js";
@@ -63,4 +64,9 @@ describe("ai({ framework: anthropic() }) plugin", () => {
     expect(Array.isArray(sandbox.tools)).toBe(true);
     expect(sandbox.tools.map((t) => t.name)).toContain("sbox_exec");
   });
+});
+
+describeApprovalContract("toAnthropicTools", (sandbox, policy) => {
+  const tools = toAnthropicTools(sandbox, { policy });
+  return async (tool, input) => String(await find(tools, tool).run(input));
 });

@@ -24,10 +24,14 @@ export {
   effectiveRisk,
   enforcePolicy,
   DEFAULT_DECISIONS,
+  DEFAULT_MAX_TTL_MS,
+  NO_APPROVER_MESSAGE,
 } from "./policy.js";
 export type {
   Decision,
   SandboxPolicy,
+  PolicyLimits,
   ApprovalRequest,
   AuditRecord,
+  AuditReason,
 } from "./policy.js";

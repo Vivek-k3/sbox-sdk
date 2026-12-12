@@ -53,7 +53,7 @@ const tools = toOpenAITools(sandbox, { only: ["sbox_exec", "sbox_fs_read"] });
 
 ## Approval
 
-The OpenAI Agents SDK has **native human-in-the-loop**, so this adapter wires the [policy](/ai/approval) into `needsApproval`. An `ask` decision surfaces as a `tool_approval_requested` interruption on the `RunResult` — your host approves or rejects it, then re-runs:
+The OpenAI Agents SDK has **native human-in-the-loop**, so this adapter wires the [policy](/ai/approval) into `needsApproval`. An `ask` decision surfaces as a `tool_approval_requested` interruption on the `RunResult`, your host approves or rejects it, then re-runs. The call does not run until it is approved. `deny` is enforced inside `execute`:
 
 ```ts
 let result = await run(agent, prompt);

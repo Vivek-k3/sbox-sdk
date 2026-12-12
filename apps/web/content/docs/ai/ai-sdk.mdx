@@ -59,14 +59,13 @@ const tools = {
 
 ## Approval
 
-The stable AI SDK (`ai@5`) has no `needsApproval` field on a tool, so this adapter enforces the [policy](/ai/approval) inside `execute`: a `deny` decision returns a message the model reads, and `ask` awaits `policy.onApprovalRequest` when you provide one.
+The stable AI SDK (`ai@5`) has no `needsApproval` field on a tool, so this adapter enforces the [policy](/ai/approval) inside `execute`: a `deny` decision returns a message the model reads, and `ask` awaits `policy.onApprovalRequest`. With no approver configured, `ask` is denied and the call never runs.
 
 ```ts
 plugins: [
   ai({
     framework: aiSdk(),
     policy: {
-      defaults: { destructive: "ask" },
       onApprovalRequest: async (req) => askUser(req.title),
     },
   }),

@@ -5,8 +5,8 @@
  *
  * Approval: stable `ai` v5 has no `needsApproval` field on a tool, so the
  * `SandboxPolicy` is enforced inside `execute` — `"deny"` short-circuits with a
- * message the model reads, and `"ask"` awaits `policy.onApprovalRequest` when
- * one is configured (otherwise it proceeds; HITL is opt-in). For AI SDK v7,
+ * message the model reads, and `"ask"` awaits `policy.onApprovalRequest`. With
+ * no approver configured, `"ask"` is denied and the call never runs. For AI SDK v7,
  * `toolApproval()` builds the call-site approval map instead.
  *
  * Peer dependency: `ai` (optional).
@@ -14,7 +14,11 @@
 import { tool } from "ai";
 import type { Tool } from "ai";
 
-import { decide, enforcePolicy } from "../agent-tools/policy.js";
+import {
+  decide,
+  enforcePolicy,
+  warnIfAskWithoutApprover,
+} from "../agent-tools/policy.js";
 import { createSandboxTools } from "../agent-tools/registry.js";
 import type {
   FrameworkAdapter,
@@ -50,6 +54,7 @@ export function toAISDKTools(
 ): AISDKToolSet {
   const { specs, sandbox } = resolve(source, opts);
   const { policy } = opts;
+  warnIfAskWithoutApprover(policy);
   const tools: AISDKToolSet = {};
   for (const spec of specs) {
     tools[spec.name] = tool({

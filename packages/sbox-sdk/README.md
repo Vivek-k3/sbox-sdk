@@ -178,12 +178,25 @@ import { aiSdk } from "sbox-sdk/ai-sdk";
 const client = createSandboxClient({
   provider: e2b(),
   plugins: [
-    ai({ framework: aiSdk(), policy: { defaults: { destructive: "ask" } } }),
+    ai({
+      framework: aiSdk(),
+      policy: {
+        // Destructive and isolation-weakening calls (delete, destroy, open the
+        // network, expose a port, long TTL) ask. With no approver they are
+        // denied and never run.
+        onApprovalRequest: async (req) => confirmWithHuman(req.title),
+      },
+    }),
   ],
 });
 const sandbox = await client.create();
 // sandbox.tools is typed for the Vercel AI SDK, capability-gated + policy-aware
 ```
+
+`ask` fails closed: without an `onApprovalRequest` the action is denied, not run.
+`sbox_exec` is not classified by command text, so the sandbox (egress policy, no
+secrets inside, short TTL) is the boundary for what code does there. See
+[Approval](https://www.sbox-sdk.dev/ai/approval).
 
 Adapters ship for the Vercel AI SDK, Mastra, OpenAI Agents, Anthropic, and
 LangChain. See the [AI docs](https://www.sbox-sdk.dev/ai/overview).

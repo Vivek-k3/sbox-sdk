@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { describeApprovalContract } from "../agent-tools/approval-contract.test-helper.js";
 import { ai } from "../ai/index.js";
 import { createSandboxClient } from "../internal/client.js";
 import type { Sandbox } from "../internal/types.js";
@@ -118,4 +119,10 @@ describe("toolApproval (AI SDK v7 forward-compat)", () => {
     expect(await map.sbox_fs_remove!({ path: "/x" })).toBe("user-approval"); // destructive -> ask
     expect(await map.sbox_fs_read!({ path: "/x" })).toBeUndefined(); // safe -> allow
   });
+});
+
+describeApprovalContract("toAISDKTools", (sandbox, policy) => {
+  const tools = toAISDKTools(sandbox, { policy });
+  return async (tool, input) =>
+    String(await tools[tool]!.execute!(input, callOpts));
 });
