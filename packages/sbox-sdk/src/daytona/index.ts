@@ -20,8 +20,10 @@ import type {
  * alpha and intentionally not used.
  *
  * - exec runs in a fresh Daytona *session* per command: real streaming with
- *   separate stdout/stderr, native exit codes, stdin, and a kill that works
- *   (deleting the session kills its process tree).
+ *   separate stdout/stderr, native exit codes, stdin, and a kill that works:
+ *   SIGTERM to the session's process groups, a 2 s grace, then SIGKILL, then
+ *   the session is deleted (deleting a session alone leaves its commands
+ *   running, so a TERM-ignoring process would survive).
  * - templates build Daytona **snapshots** (`Image.fromDockerfile` / a registry
  *   image → `daytona.snapshot.create`), named after the template so `lookup`
  *   finds them again.
@@ -528,6 +530,58 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+/**
+ * Grace between SIGTERM and SIGKILL when a session's command is killed. Matches
+ * the escalation in the core exec backstop and the tail-exec adapters (2 s).
+ */
+const KILL_GRACE_MS = 2000;
+const KILL_POLL_MS = 100;
+/** Deadline for the one-shot exec that delivers a signal. */
+const SIGNAL_EXEC_TIMEOUT_S = 10;
+const SESSION_ID_RE = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Shell script that signals every process group belonging to a Daytona
+ * session. Deleting a session does not stop its commands, and commands inside
+ * one session run serially, so the signal has to come from outside it.
+ *
+ * The daemon redirects each session command's stdout and stderr to
+ * `.../.daytona/sessions/<sessionId>/<cmdId>/output.log`, and every descendant
+ * inherits that. A process whose fd 1 or 2 points there belongs to the
+ * session; its group (field 5 of `/proc/<pid>/stat`) is then signalled as a
+ * whole, so a `sh -c '...; sleep'` wrapper and its children go together.
+ * Groups 0 and 1 (the daemon) are never touched, and nothing needs `ps`.
+ */
+function sessionSignalScript(
+  sessionId: string,
+  signal: "TERM" | "KILL"
+): string {
+  return [
+    `sid='${sessionId}'`,
+    'seen=" "',
+    "for pd in /proc/[0-9]*; do",
+    `  pid="\${pd#/proc/}"`,
+    '  [ "$pid" -gt 1 ] 2>/dev/null || continue',
+    '  [ "$pid" = "$$" ] && continue',
+    "  hit=",
+    "  for fd in 1 2; do",
+    '    case "$(readlink "$pd/fd/$fd" 2>/dev/null)" in',
+    '      */.daytona/sessions/"$sid"/*) hit=1 ;;',
+    "    esac",
+    "  done",
+    '  [ -n "$hit" ] || continue',
+    '  st="$(cat "$pd/stat" 2>/dev/null)" || continue',
+    `  set -- \${st##*) }`,
+    '  pg="$3"',
+    '  [ "$pg" -gt 1 ] 2>/dev/null || continue',
+    '  case "$seen" in *" $pg "*) continue ;; esac',
+    '  seen="$seen$pg "',
+    `  kill -s ${signal} -- "-$pg" 2>/dev/null`,
+    "done",
+    "exit 0",
+  ].join("\n");
+}
+
 // ---------------------------------------------------------------------------
 // provider
 // ---------------------------------------------------------------------------
@@ -678,6 +732,67 @@ export const daytona = defineProvider<
     const proc = sb.process;
     const { fs } = sb;
     const contexts = new Map<string, InterpreterContext>();
+    /** Sessions whose command is still being started, by session id. */
+    const starts = new Map<string, Promise<void>>();
+    /** Sessions with a kill in flight (checked by the starter before it execs). */
+    const killRequested = new Set<string>();
+
+    /** Deliver `signal` to the session's process groups (best effort). */
+    const signalSession = async (
+      sessionId: string,
+      signal: "TERM" | "KILL"
+    ): Promise<void> => {
+      if (!SESSION_ID_RE.test(sessionId)) {
+        return;
+      }
+      try {
+        await proc.executeCommand(
+          sessionSignalScript(sessionId, signal),
+          undefined,
+          undefined,
+          SIGNAL_EXEC_TIMEOUT_S
+        );
+      } catch {
+        // The sandbox may be stopping or the session already gone; the caller
+        // deletes the session regardless.
+      }
+    };
+
+    /** True once every command in the session has exited (or the session is gone). */
+    const sessionFinished = async (sessionId: string): Promise<boolean> => {
+      try {
+        const s = await proc.getSession(sessionId);
+        return s.commands.every((c) => typeof c.exitCode === "number");
+      } catch (error) {
+        return mapDaytonaError(error)?.code === "NotFound";
+      }
+    };
+
+    /**
+     * Stop a session's commands: SIGTERM the process groups, give them
+     * `KILL_GRACE_MS` to exit, SIGKILL whatever is left, then delete the
+     * session. Deleting alone does not stop a process that ignores TERM.
+     */
+    const terminateSession = async (sessionId: string): Promise<void> => {
+      // A kill right after spawn (by handle or by `commands.kill(id)`) can
+      // arrive before the command exists in the session. Flag the session so
+      // the starter skips the exec if it has not run it yet, and wait for the
+      // start to settle so the signals land on the real process.
+      killRequested.add(sessionId);
+      await starts.get(sessionId);
+      await signalSession(sessionId, "TERM");
+      const deadline = Date.now() + KILL_GRACE_MS;
+      let finished = false;
+      while (!finished && Date.now() < deadline) {
+        await sleep(KILL_POLL_MS);
+        finished = await sessionFinished(sessionId);
+      }
+      if (!finished) {
+        await signalSession(sessionId, "KILL");
+      }
+      await proc.deleteSession(sessionId).catch(() => {});
+      killRequested.delete(sessionId);
+    };
 
     /** Run `cmd` in its own session; streams logs, then reports the exit code. */
     const runInSession = (
@@ -699,6 +814,22 @@ export const daytona = defineProvider<
         rejectCmd = rej;
       });
       cmdIdP.catch(() => {});
+      if (!existing) {
+        // Settles once the command exists in the session, or never will.
+        const startedP = cmdIdP.then(
+          () => {},
+          () => {}
+        );
+        starts.set(sessionId, startedP);
+        void startedP.then(() => starts.delete(sessionId));
+      }
+      let termination: Promise<void> | undefined;
+      /** Kill the command (TERM, grace, KILL, delete); runs once. */
+      const terminate = (): Promise<void> => {
+        killed = true;
+        termination ??= terminateSession(sessionId);
+        return termination;
+      };
       const finish = (ev: OutputEvent | Error) => {
         if (settled) {
           return;
@@ -741,6 +872,14 @@ export const daytona = defineProvider<
           cmdId = existing.cmdId;
         } else {
           await proc.createSession(sessionId);
+          if (killed || killRequested.has(sessionId)) {
+            // Killed while the session was being created: nothing to stop.
+            killed = true;
+            rejectCmd(new Error("killed before start"));
+            finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
+            await dropSession();
+            return;
+          }
           const res = await proc.executeSessionCommand(sessionId, {
             command: cmd,
             runAsync: true,
@@ -790,7 +929,7 @@ export const daytona = defineProvider<
               timedOut: true,
             })
           );
-          void dropSession();
+          void terminate().catch(() => {});
         }, ms);
       }
 
@@ -798,8 +937,7 @@ export const daytona = defineProvider<
         [Symbol.asyncIterator]: () => queue.iterator(),
         id: sessionId,
         async kill() {
-          killed = true;
-          await dropSession();
+          await terminate();
           finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
         },
         pid: Promise.resolve(sessionId),
@@ -897,7 +1035,7 @@ export const daytona = defineProvider<
         );
       },
       async killProcess(processId) {
-        await proc.deleteSession(processId);
+        await terminateSession(processId);
       },
       async listProcesses(): Promise<ProcessInfo[]> {
         const sessions = await proc.listSessions();

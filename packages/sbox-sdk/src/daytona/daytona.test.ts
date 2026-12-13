@@ -182,6 +182,7 @@ interface FakeCmd {
 class FakeProcess implements Pick<
   Process,
   | "createSession"
+  | "executeCommand"
   | "executeSessionCommand"
   | "getSessionCommand"
   | "getSessionCommandLogs"
@@ -201,6 +202,9 @@ class FakeProcess implements Pick<
   }
 
   async createSession(sessionId: string): Promise<void> {
+    if (this.createDelayMs) {
+      await new Promise((r) => setTimeout(r, this.createDelayMs));
+    }
     if (this.sessions.has(sessionId)) {
       throw new FakeDaytonaError("session exists", 409);
     }
@@ -215,6 +219,7 @@ class FakeProcess implements Pick<
       throw notFound("session");
     }
     this.sb.assertStarted();
+    this.executed.push(req.command);
     const ac = new AbortController();
     const cmd: FakeCmd = {
       ac,
@@ -299,16 +304,53 @@ class FakeProcess implements Pick<
   async sendSessionCommandInput(): Promise<void> {
     /* the fake shell has no live stdin */
   }
+  /**
+   * One-shot exec. The only scripts the adapter sends are its session-signal
+   * scripts, which the fake models: they find the session by id and deliver
+   * TERM or KILL to its commands. Deleting a session does NOT stop commands
+   * (as on Daytona), so only a signal does; sessions in `ignoreTerm` shrug off
+   * TERM the way a `trap "" TERM` process does.
+   */
+  signals: { sessionId: string; signal: string; at: number }[] = [];
+  scripts: string[] = [];
+  ignoreTerm = false;
+  signalExecFails = false;
+  /** Delay `createSession`, to land a kill before the command is started. */
+  createDelayMs = 0;
+  /** Commands passed to `executeSessionCommand`. */
+  executed: string[] = [];
+  async executeCommand(command: string): ReturnType<Process["executeCommand"]> {
+    const sessionId = /sid='([^']+)'/.exec(command)?.[1];
+    const signal = /kill -s (TERM|KILL)/.exec(command)?.[1];
+    if (!sessionId || !signal) {
+      throw new FakeDaytonaError(`unexpected one-shot exec: ${command}`, 400);
+    }
+    this.scripts.push(command);
+    this.signals.push({ at: Date.now(), sessionId, signal });
+    if (this.signalExecFails) {
+      throw new FakeDaytonaError("exec failed", 500);
+    }
+    if (signal === "KILL" || !this.ignoreTerm) {
+      for (const c of this.sessions.get(sessionId) ?? []) {
+        c.ac.abort();
+      }
+    }
+    return { exitCode: 0, result: "" };
+  }
+  deleted: string[] = [];
   async deleteSession(sessionId: string): Promise<void> {
     const cmds = this.sessions.get(sessionId);
     if (!cmds) {
       throw notFound("session");
     }
-    for (const c of cmds) {
-      c.ac.abort();
-    }
+    this.deleted.push(sessionId);
     this.sessions.delete(sessionId);
+    this.deletedStillRunning.push(
+      ...cmds.filter((c) => !c.ac.signal.aborted).map((c) => c.id)
+    );
   }
+  /** Commands still running when their session was deleted (leaked). */
+  deletedStillRunning: string[] = [];
   async getSession(sessionId: string) {
     const cmds = this.sessions.get(sessionId);
     if (!cmds) {
@@ -1105,6 +1147,148 @@ describe("daytona: spec mapping", () => {
     const ref = await p.templates!.lookup(key, ctx);
     expect(ref?.id).toBe(`custom-${key.slice(0, 16)}`);
     expect(await p.templates!.lookup("cd".repeat(32), ctx)).toBeUndefined();
+  });
+});
+
+describe("daytona: kill escalation (TERM, grace, KILL)", () => {
+  const setup = async () => {
+    const client = createSandboxClient({
+      provider: daytona({ apiKey: "k" }),
+      telemetry: false,
+    });
+    const sb = await client.create();
+    const fake = [...world.sandboxes.values()][0]!.process;
+    return { fake, sb };
+  };
+  const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+
+  it("commands.kill(id) escalates to SIGKILL for a process that ignores TERM", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await sb.commands.kill(p.id);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM", "KILL"]);
+    expect(fake.signals.every((s) => s.sessionId === p.id)).toBe(true);
+    // The grace sits between the two signals (the core and tail-exec use 2 s).
+    expect(fake.signals[1]!.at - fake.signals[0]!.at).toBeGreaterThanOrEqual(
+      1900
+    );
+    expect(fake.deleted).toEqual([p.id]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    const r = await p.wait();
+    expect(r.exitCode).not.toBe(0);
+  }, 15_000);
+
+  it("a process that exits on TERM is not sent KILL, and kill returns quickly", async () => {
+    const { sb, fake } = await setup();
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    const t0 = Date.now();
+    await sb.commands.kill(p.id);
+    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM"]);
+    expect(fake.deleted).toEqual([p.id]);
+    expect(fake.deletedStillRunning).toEqual([]);
+  });
+
+  it("process.kill() escalates the same way and reports a kill", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await p.kill();
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM", "KILL"]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    const r = await p.wait();
+    expect(r.exitCode).toBe(137);
+  }, 15_000);
+
+  it("a kill right after spawn lands before the command is started (commands.kill)", async () => {
+    const { sb, fake } = await setup();
+    fake.createDelayMs = 150;
+    const p = await sb.commands.spawn("sleep 600");
+    // The session does not exist yet; this used to be a no-op delete.
+    await sb.commands.kill(p.id);
+    await settle(300);
+    expect(fake.executed).toEqual([]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(false);
+  });
+
+  it("a kill right after spawn lands before the command is started (process.kill)", async () => {
+    const { sb, fake } = await setup();
+    fake.createDelayMs = 150;
+    const p = await sb.commands.spawn("sleep 600");
+    await p.kill();
+    await settle(300);
+    expect(fake.executed).toEqual([]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(false);
+  });
+
+  it("a kill while executeSessionCommand is in flight waits for it, then signals it", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const exec = fake.executeSessionCommand.bind(fake);
+    fake.executeSessionCommand = async (
+      id: string,
+      req: Parameters<Process["executeSessionCommand"]>[1]
+    ) => {
+      await settle(150);
+      return exec(id, req);
+    };
+    const p = await sb.commands.spawn("sleep 600");
+    await settle(30); // createSession is done; the exec is still pending
+    await sb.commands.kill(p.id);
+    expect(fake.executed).toEqual(["sleep 600"]);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM", "KILL"]);
+    expect(fake.deletedStillRunning).toEqual([]);
+  }, 15_000);
+
+  it("a timeout kills the command with a signal, not just a session delete", async () => {
+    const { sb, fake } = await setup();
+    await expect(
+      sb.commands.run("sleep 600", { timeoutMs: 150 })
+    ).rejects.toMatchObject({ code: "Timeout" });
+    await settle(400);
+    expect(fake.signals.map((s) => s.signal)).toContain("TERM");
+    expect(fake.deletedStillRunning).toEqual([]);
+  });
+
+  it("still deletes the session when the signal exec fails", async () => {
+    const { sb, fake } = await setup();
+    fake.signalExecFails = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await expect(sb.commands.kill(p.id)).resolves.toBeUndefined();
+    expect(fake.deleted).toEqual([p.id]);
+    // TERM then KILL were both attempted; neither stopped it (the fake exec failed).
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM", "KILL"]);
+    for (const c of fake.sessions.get(p.id) ?? []) {
+      c.ac.abort();
+    }
+  }, 15_000);
+
+  it("signals the session's process groups by its output-log fds, never the daemon's", async () => {
+    const { sb, fake } = await setup();
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await sb.commands.kill(p.id);
+    const script = fake.scripts[0]!;
+    expect(script).toContain(`sid='${p.id}'`);
+    expect(script).toContain("/.daytona/sessions/");
+    expect(script).toContain("/proc/");
+    // pids and process groups 0 and 1 are skipped, and the group is signalled whole.
+    expect(script).toContain('[ "$pid" -gt 1 ]');
+    expect(script).toContain('[ "$pg" -gt 1 ]');
+    expect(script).toContain('kill -s TERM -- "-$pg"');
+  });
+
+  it("refuses to splice an unsafe session id into the signal script", async () => {
+    const { sb, fake } = await setup();
+    await expect(sb.commands.kill("x'; rm -rf / #")).resolves.toBeUndefined();
+    expect(fake.scripts).toEqual([]);
   });
 });
 

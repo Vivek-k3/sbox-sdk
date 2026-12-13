@@ -13,6 +13,7 @@ minor versions may contain breaking changes.
 - Fixed broken docs links, added a `/docs/*` redirect, and moved docs references to https://www.sbox-sdk.dev.
 - Added CONTRIBUTING, SECURITY, a code of conduct, issue and PR templates.
 - Fixed tail-streamed `kill()` (by run id, on the handle, and after `spawn()`) being silently dropped when it arrived before the in-sandbox wrapper had recorded its pid; it now waits for the wrapper to boot, then signals it.
+- Fixed Daytona `commands.kill(id)`, `process.kill()` and `timeoutMs` leaving a TERM-ignoring command running (found by the live conformance run: still alive 12 to 20 s after a kill). Deleting a Daytona session does not stop its commands, so the adapter now sends SIGTERM to the session's process groups, waits up to 2 s (the same grace as the core and tail-exec escalation), sends SIGKILL, then deletes the session. A kill issued right after `spawn()`, before the command exists in the session, now also takes effect.
 - Runloop and CodeSandbox deprecation notices now say the adapters "will be removed in a future minor release" instead of naming 0.2.0.
 
 ## 0.2.4 (2026-12-05)
