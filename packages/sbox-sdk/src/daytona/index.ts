@@ -536,48 +536,65 @@ const dec = new TextDecoder();
  */
 const KILL_GRACE_MS = 2000;
 const KILL_POLL_MS = 100;
-/** Deadline for the one-shot exec that delivers a signal. */
-const SIGNAL_EXEC_TIMEOUT_S = 10;
+/**
+ * Deadline for the one-shot exec that runs the whole TERM, grace, KILL
+ * escalation. It covers the grace plus a slow API round trip.
+ */
+const KILL_EXEC_TIMEOUT_S = 15;
 const SESSION_ID_RE = /^[A-Za-z0-9._-]+$/;
 
 /**
- * Shell script that signals every process group belonging to a Daytona
- * session. Deleting a session does not stop its commands, and commands inside
- * one session run serially, so the signal has to come from outside it.
+ * Shell script that stops every process of a Daytona session: SIGTERM to its
+ * process groups, up to `KILL_GRACE_MS` for them to go, then SIGKILL for what
+ * is left. Deleting a session does not stop its commands, and commands inside
+ * one session run serially, so the signals have to come from outside it. The
+ * whole escalation runs in one exec so a kill costs a single API round trip.
  *
  * The daemon redirects each session command's stdout and stderr to
  * `.../.daytona/sessions/<sessionId>/<cmdId>/output.log`, and every descendant
  * inherits that. A process whose fd 1 or 2 points there belongs to the
- * session; its group (field 5 of `/proc/<pid>/stat`) is then signalled as a
- * whole, so a `sh -c '...; sleep'` wrapper and its children go together.
- * Groups 0 and 1 (the daemon) are never touched, and nothing needs `ps`.
+ * session; its group (field 5 of `/proc/<pid>/stat`) is signalled as a whole,
+ * so a `sh -c '...; sleep'` wrapper and its children go together. Once nothing
+ * holds the log any more the session's commands are gone. Groups 0 and 1 (the
+ * daemon) are never touched, and nothing here needs `ps`.
  */
-function sessionSignalScript(
-  sessionId: string,
-  signal: "TERM" | "KILL"
-): string {
+function sessionKillScript(sessionId: string): string {
+  const polls = Math.ceil(KILL_GRACE_MS / KILL_POLL_MS);
   return [
     `sid='${sessionId}'`,
-    'seen=" "',
-    "for pd in /proc/[0-9]*; do",
-    `  pid="\${pd#/proc/}"`,
-    '  [ "$pid" -gt 1 ] 2>/dev/null || continue',
-    '  [ "$pid" = "$$" ] && continue',
-    "  hit=",
-    "  for fd in 1 2; do",
-    '    case "$(readlink "$pd/fd/$fd" 2>/dev/null)" in',
-    '      */.daytona/sessions/"$sid"/*) hit=1 ;;',
-    "    esac",
+    "scan() {",
+    '  pgs=" "',
+    "  for pd in /proc/[0-9]*; do",
+    `    pid="\${pd#/proc/}"`,
+    '    [ "$pid" -gt 1 ] 2>/dev/null || continue',
+    '    [ "$pid" = "$$" ] && continue',
+    "    hit=",
+    "    for fd in 1 2; do",
+    '      case "$(readlink "$pd/fd/$fd" 2>/dev/null)" in',
+    '        */.daytona/sessions/"$sid"/*) hit=1 ;;',
+    "      esac",
+    "    done",
+    '    [ -n "$hit" ] || continue',
+    '    st="$(cat "$pd/stat" 2>/dev/null)" || continue',
+    `    set -- \${st##*) }`,
+    '    pg="$3"',
+    '    [ "$pg" -gt 1 ] 2>/dev/null || continue',
+    '    case "$pgs" in *" $pg "*) continue ;; esac',
+    '    pgs="$pgs$pg "',
     "  done",
-    '  [ -n "$hit" ] || continue',
-    '  st="$(cat "$pd/stat" 2>/dev/null)" || continue',
-    `  set -- \${st##*) }`,
-    '  pg="$3"',
-    '  [ "$pg" -gt 1 ] 2>/dev/null || continue',
-    '  case "$seen" in *" $pg "*) continue ;; esac',
-    '  seen="$seen$pg "',
-    `  kill -s ${signal} -- "-$pg" 2>/dev/null`,
+    "}",
+    'send() { for pg in $pgs; do kill -s "$1" -- "-$pg" 2>/dev/null; done; }',
+    "scan",
+    '[ "$pgs" = " " ] && exit 0',
+    "send TERM",
+    "n=0",
+    `while [ "$n" -lt ${polls} ]; do`,
+    "  sleep 0.1 2>/dev/null || sleep 1",
+    "  scan",
+    '  [ "$pgs" = " " ] && exit 0',
+    "  n=$((n + 1))",
     "done",
+    "send KILL",
     "exit 0",
   ].join("\n");
 }
@@ -737,41 +754,10 @@ export const daytona = defineProvider<
     /** Sessions with a kill in flight (checked by the starter before it execs). */
     const killRequested = new Set<string>();
 
-    /** Deliver `signal` to the session's process groups (best effort). */
-    const signalSession = async (
-      sessionId: string,
-      signal: "TERM" | "KILL"
-    ): Promise<void> => {
-      if (!SESSION_ID_RE.test(sessionId)) {
-        return;
-      }
-      try {
-        await proc.executeCommand(
-          sessionSignalScript(sessionId, signal),
-          undefined,
-          undefined,
-          SIGNAL_EXEC_TIMEOUT_S
-        );
-      } catch {
-        // The sandbox may be stopping or the session already gone; the caller
-        // deletes the session regardless.
-      }
-    };
-
-    /** True once every command in the session has exited (or the session is gone). */
-    const sessionFinished = async (sessionId: string): Promise<boolean> => {
-      try {
-        const s = await proc.getSession(sessionId);
-        return s.commands.every((c) => typeof c.exitCode === "number");
-      } catch (error) {
-        return mapDaytonaError(error)?.code === "NotFound";
-      }
-    };
-
     /**
-     * Stop a session's commands: SIGTERM the process groups, give them
-     * `KILL_GRACE_MS` to exit, SIGKILL whatever is left, then delete the
-     * session. Deleting alone does not stop a process that ignores TERM.
+     * Stop a session's commands (SIGTERM, grace, SIGKILL; see
+     * `sessionKillScript`), then delete the session. Deleting alone does not
+     * stop a process that ignores TERM.
      */
     const terminateSession = async (sessionId: string): Promise<void> => {
       // A kill right after spawn (by handle or by `commands.kill(id)`) can
@@ -780,15 +766,18 @@ export const daytona = defineProvider<
       // start to settle so the signals land on the real process.
       killRequested.add(sessionId);
       await starts.get(sessionId);
-      await signalSession(sessionId, "TERM");
-      const deadline = Date.now() + KILL_GRACE_MS;
-      let finished = false;
-      while (!finished && Date.now() < deadline) {
-        await sleep(KILL_POLL_MS);
-        finished = await sessionFinished(sessionId);
-      }
-      if (!finished) {
-        await signalSession(sessionId, "KILL");
+      if (SESSION_ID_RE.test(sessionId)) {
+        try {
+          await proc.executeCommand(
+            sessionKillScript(sessionId),
+            undefined,
+            undefined,
+            KILL_EXEC_TIMEOUT_S
+          );
+        } catch {
+          // The sandbox may be stopping or the session already gone; the
+          // session is deleted regardless.
+        }
       }
       await proc.deleteSession(sessionId).catch(() => {});
       killRequested.delete(sessionId);
