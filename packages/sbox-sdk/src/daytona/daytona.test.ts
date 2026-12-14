@@ -5,7 +5,21 @@
  * runs real shell semantics through `MiniShell` over an in-memory filesystem.
  * The shared conformance suite then runs end-to-end through the adapter.
  */
-import { readFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type {
   CreateSandboxFromImageParams,
@@ -34,6 +48,7 @@ import {
   mapDaytonaState,
   nameFromIdempotencyKey,
   parseSshCommand,
+  sessionKillCommand,
 } from "./index.js";
 
 // ---------------------------------------------------------------------------
@@ -182,6 +197,7 @@ interface FakeCmd {
 class FakeProcess implements Pick<
   Process,
   | "createSession"
+  | "executeCommand"
   | "executeSessionCommand"
   | "getSessionCommand"
   | "getSessionCommandLogs"
@@ -201,6 +217,9 @@ class FakeProcess implements Pick<
   }
 
   async createSession(sessionId: string): Promise<void> {
+    if (this.createDelayMs) {
+      await new Promise((r) => setTimeout(r, this.createDelayMs));
+    }
     if (this.sessions.has(sessionId)) {
       throw new FakeDaytonaError("session exists", 409);
     }
@@ -210,11 +229,15 @@ class FakeProcess implements Pick<
     sessionId: string,
     req: Parameters<Process["executeSessionCommand"]>[1]
   ): ReturnType<Process["executeSessionCommand"]> {
+    if (this.executeDelayMs) {
+      await new Promise((r) => setTimeout(r, this.executeDelayMs));
+    }
     const cmds = this.sessions.get(sessionId);
     if (!cmds) {
       throw notFound("session");
     }
     this.sb.assertStarted();
+    this.executed.push(req.command);
     const ac = new AbortController();
     const cmd: FakeCmd = {
       ac,
@@ -299,16 +322,81 @@ class FakeProcess implements Pick<
   async sendSessionCommandInput(): Promise<void> {
     /* the fake shell has no live stdin */
   }
+  /**
+   * One-shot exec. The only command the adapter sends is its session-kill
+   * command, `sh -c '<script>'`. The fake does not run the script (the
+   * "real shells" tests below do); it unwraps it, finds the session by id and
+   * models the escalation: the requested signal, then KILL if the commands
+   * ignore TERM. With `ignoreTerm` the commands shrug off TERM the way a
+   * `trap "" TERM` process does.
+   */
+  signals: { sessionId: string; signal: string }[] = [];
+  /** The scripts inside the `sh -c` wrapper. */
+  scripts: string[] = [];
+  /** The raw one-shot commands. */
+  rawCommands: string[] = [];
+  ignoreTerm = false;
+  killExecFails = false;
+  /** Make `deleteSession` fail with this error. */
+  deleteError: Error | undefined;
+  /** Delay `createSession`, to land a kill before the command is started. */
+  createDelayMs = 0;
+  /** Delay `executeSessionCommand`, to make a start slower than the kill's wait. */
+  executeDelayMs = 0;
+  /** Commands passed to `executeSessionCommand`. */
+  executed: string[] = [];
+  async executeCommand(command: string): ReturnType<Process["executeCommand"]> {
+    this.rawCommands.push(command);
+    const wrapped = /^sh -c '([\s\S]*)'$/.exec(command);
+    const script = wrapped?.[1]?.replaceAll(`'\\''`, "'") ?? "";
+    const sessionId = /sid='([^']+)'/.exec(script)?.[1];
+    const signal = /sig='([A-Z0-9]+)'/.exec(script)?.[1];
+    if (!sessionId || !signal) {
+      throw new FakeDaytonaError(`unexpected one-shot exec: ${command}`, 400);
+    }
+    this.scripts.push(script);
+    if (this.killExecFails) {
+      throw new FakeDaytonaError("exec failed", 500);
+    }
+    const running = this.sessions.get(sessionId) ?? [];
+    this.signals.push({ sessionId, signal });
+    if (this.ignoreTerm && signal !== "KILL") {
+      this.signals.push({ sessionId, signal: "KILL" });
+    }
+    for (const c of running) {
+      c.ac.abort();
+    }
+    if (running.length === 0) {
+      return {
+        exitCode: 0,
+        result: `sbox-kill: no process holds session ${sessionId}\n`,
+      };
+    }
+    if (this.dropOnSignal) {
+      // The command ended on the signal and its handle dropped the session.
+      this.sessions.delete(sessionId);
+    }
+    return { exitCode: 0, result: `sbox-kill: ${signal} pgs=1 \n` };
+  }
+  /** Delete the session as the signal lands (the handle's own cleanup). */
+  dropOnSignal = false;
+  deleted: string[] = [];
   async deleteSession(sessionId: string): Promise<void> {
+    if (this.deleteError) {
+      throw this.deleteError;
+    }
     const cmds = this.sessions.get(sessionId);
     if (!cmds) {
       throw notFound("session");
     }
-    for (const c of cmds) {
-      c.ac.abort();
-    }
+    this.deleted.push(sessionId);
     this.sessions.delete(sessionId);
+    this.deletedStillRunning.push(
+      ...cmds.filter((c) => !c.ac.signal.aborted).map((c) => c.id)
+    );
   }
+  /** Commands still running when their session was deleted (leaked). */
+  deletedStillRunning: string[] = [];
   async getSession(sessionId: string) {
     const cmds = this.sessions.get(sessionId);
     if (!cmds) {
@@ -1107,6 +1195,661 @@ describe("daytona: spec mapping", () => {
     expect(await p.templates!.lookup("cd".repeat(32), ctx)).toBeUndefined();
   });
 });
+
+describe("daytona: kill escalation (TERM, grace, KILL)", () => {
+  const setup = async () => {
+    const client = createSandboxClient({
+      provider: daytona({ apiKey: "k" }),
+      telemetry: false,
+    });
+    const sb = await client.create();
+    const fake = [...world.sandboxes.values()][0]!.process;
+    return { fake, sb };
+  };
+  const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+
+  it("commands.kill(id) escalates to SIGKILL for a process that ignores TERM", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await sb.commands.kill(p.id);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM", "KILL"]);
+    expect(fake.signals.every((s) => s.sessionId === p.id)).toBe(true);
+    expect(fake.deleted).toEqual([p.id]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    const r = await p.wait();
+    expect(r.exitCode).not.toBe(0);
+  }, 15_000);
+
+  it("a process that exits on TERM is not sent KILL, and kill returns quickly", async () => {
+    const { sb, fake } = await setup();
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    const t0 = Date.now();
+    await sb.commands.kill(p.id);
+    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM"]);
+    expect(fake.deleted).toEqual([p.id]);
+    expect(fake.deletedStillRunning).toEqual([]);
+  });
+
+  it("process.kill() escalates the same way and reports a kill", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await p.kill();
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM", "KILL"]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    const r = await p.wait();
+    expect(r.exitCode).toBe(137);
+  }, 15_000);
+
+  it("a kill right after spawn lands before the command is started (commands.kill)", async () => {
+    const { sb, fake } = await setup();
+    fake.createDelayMs = 150;
+    const p = await sb.commands.spawn("sleep 600");
+    // The session does not exist yet; this used to be a no-op delete.
+    await sb.commands.kill(p.id);
+    await settle(300);
+    expect(fake.executed).toEqual([]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(false);
+  });
+
+  it("a kill right after spawn lands before the command is started (process.kill)", async () => {
+    const { sb, fake } = await setup();
+    fake.createDelayMs = 150;
+    const p = await sb.commands.spawn("sleep 600");
+    await p.kill();
+    await settle(300);
+    expect(fake.executed).toEqual([]);
+    expect(fake.deletedStillRunning).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(false);
+  });
+
+  it("a kill while executeSessionCommand is in flight waits for it, then signals it", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const exec = fake.executeSessionCommand.bind(fake);
+    fake.executeSessionCommand = async (
+      id: string,
+      req: Parameters<Process["executeSessionCommand"]>[1]
+    ) => {
+      await settle(150);
+      return exec(id, req);
+    };
+    const p = await sb.commands.spawn("sleep 600");
+    await settle(30); // createSession is done; the exec is still pending
+    await sb.commands.kill(p.id);
+    expect(fake.executed).toEqual(["sleep 600"]);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM", "KILL"]);
+    expect(fake.deletedStillRunning).toEqual([]);
+  }, 15_000);
+
+  it("a timeout kills the command with a signal, not just a session delete", async () => {
+    const { sb, fake } = await setup();
+    await expect(
+      sb.commands.run("sleep 600", { timeoutMs: 150 })
+    ).rejects.toMatchObject({ code: "Timeout" });
+    await settle(400);
+    expect(fake.signals.map((s) => s.signal)).toContain("TERM");
+    expect(fake.deletedStillRunning).toEqual([]);
+  });
+
+  it("commands.kill(id) rejects when the signal exec fails, and keeps the session to retry", async () => {
+    const { sb, fake } = await setup();
+    fake.killExecFails = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await expect(sb.commands.kill(p.id)).rejects.toMatchObject({
+      code: "Provider",
+    });
+    expect(fake.deleted).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(true);
+    // The same id still works once the exec does.
+    fake.killExecFails = false;
+    await sb.commands.kill(p.id);
+    expect(fake.deleted).toEqual([p.id]);
+    expect(fake.deletedStillRunning).toEqual([]);
+  }, 15_000);
+
+  it("the handle's own kill() is best effort: it deletes the session when the exec fails", async () => {
+    const { sb, fake } = await setup();
+    fake.killExecFails = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await expect(p.kill()).resolves.toBeUndefined();
+    expect(fake.deleted).toEqual([p.id]);
+    expect(fake.signals).toEqual([]);
+    for (const c of fake.sessions.get(p.id) ?? []) {
+      c.ac.abort();
+    }
+  }, 15_000);
+
+  it("commands.kill resolves when the signal ended the command and its handle already dropped the session", async () => {
+    const { sb, fake } = await setup();
+    fake.dropOnSignal = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await expect(sb.commands.kill(p.id)).resolves.toBeUndefined();
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM"]);
+  });
+
+  it("commands.kill(unknown id) rejects with NotFound", async () => {
+    const { sb } = await setup();
+    await expect(sb.commands.kill("sbox-does-not-exist")).rejects.toMatchObject(
+      { code: "NotFound" }
+    );
+  });
+
+  it("a deleteSession failure propagates from commands.kill", async () => {
+    const { sb, fake } = await setup();
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    fake.deleteError = new FakeDaytonaError("boom", 500);
+    await expect(sb.commands.kill(p.id)).rejects.toMatchObject({
+      code: "Provider",
+    });
+    fake.deleteError = undefined;
+    await sb.commands.kill(p.id);
+  }, 15_000);
+
+  it("honours the signal: KILL skips the grace, others escalate", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const a = await sb.commands.spawn("sleep 600");
+    await settle();
+    await sb.commands.kill(a.id, "SIGKILL");
+    expect(fake.signals.map((s) => s.signal)).toEqual(["KILL"]);
+    const b = await sb.commands.spawn("sleep 601");
+    await settle();
+    fake.signals.length = 0;
+    await sb.commands.kill(b.id, "SIGINT");
+    expect(fake.signals.map((s) => s.signal)).toEqual(["INT", "KILL"]);
+    expect(fake.scripts.at(-1)).toContain("sig='INT'");
+    await expect(
+      sb.commands.kill(b.id, "TERM; rm -rf /")
+    ).rejects.toMatchObject({ code: "Validation" });
+  }, 15_000);
+
+  it("a hung createSession does not hang kill(); the command is stopped once it starts", async () => {
+    const { sb, fake } = await setup();
+    fake.createDelayMs = 2600;
+    const p = await sb.commands.spawn("sleep 600");
+    const t0 = Date.now();
+    await sb.commands.kill(p.id);
+    expect(Date.now() - t0).toBeLessThan(3500);
+    await settle(1200);
+    expect(fake.executed).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(false);
+    expect(fake.deletedStillRunning).toEqual([]);
+  }, 15_000);
+
+  it("a slow start (executeSessionCommand > 2 s): handle kill() still stops the command once it starts", async () => {
+    const { sb, fake } = await setup();
+    fake.executeDelayMs = 2600;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle(100); // createSession is done; the exec is pending
+    const t0 = Date.now();
+    await p.kill();
+    // kill() gives up waiting after 2 s instead of hanging with the start.
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(fake.signals).toEqual([]);
+    await vi.waitFor(() => expect(fake.deleted).toEqual([p.id]), {
+      timeout: 5000,
+    });
+    expect(fake.executed).toEqual(["sleep 600"]);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM"]);
+    expect(fake.signals.every((s) => s.sessionId === p.id)).toBe(true);
+    expect(fake.sessions.has(p.id)).toBe(false);
+    expect(fake.deletedStillRunning).toEqual([]);
+    expect((await p.wait()).exitCode).toBe(137);
+  }, 15_000);
+
+  it("a slow start (executeSessionCommand > 2 s): timeoutMs still stops the command once it starts", async () => {
+    const { sb, fake } = await setup();
+    fake.executeDelayMs = 2600;
+    await expect(
+      sb.commands.run("sleep 600", { timeoutMs: 200 })
+    ).rejects.toMatchObject({ code: "Timeout" });
+    await vi.waitFor(() => expect(fake.deleted).toHaveLength(1), {
+      timeout: 6000,
+    });
+    expect(fake.executed).toEqual(["sleep 600"]);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM"]);
+    expect(fake.sessions.size).toBe(0);
+    expect(fake.deletedStillRunning).toEqual([]);
+  }, 15_000);
+
+  it("a slow start: commands.kill(id, signal) uses its signal for the late stop", async () => {
+    const { sb, fake } = await setup();
+    fake.executeDelayMs = 2600;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle(100);
+    await sb.commands.kill(p.id, "INT");
+    await vi.waitFor(() => expect(fake.deleted).toEqual([p.id]), {
+      timeout: 5000,
+    });
+    expect(fake.signals.map((s) => s.signal)).toEqual(["INT"]);
+  }, 15_000);
+
+  it("two commands.kill(id) calls during a start both succeed", async () => {
+    const { sb, fake } = await setup();
+    fake.createDelayMs = 150;
+    const p = await sb.commands.spawn("sleep 600");
+    const results = await Promise.allSettled([
+      sb.commands.kill(p.id),
+      sb.commands.kill(p.id),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    await settle(300);
+    expect(fake.executed).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(false);
+  });
+
+  it("accepts a numeric signal; rejects 0 and unknown signals with Validation, without any exec", async () => {
+    const { sb, fake } = await setup();
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    for (const bad of ["0", 0, "FOO", "SIGFOO", "99"]) {
+      await expect(sb.commands.kill(p.id, bad as string)).rejects.toMatchObject(
+        { code: "Validation" }
+      );
+    }
+    expect(fake.scripts).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(true);
+    await sb.commands.kill(p.id, 9 as unknown as string);
+    expect(fake.signals.map((s) => s.signal)).toEqual(["KILL"]);
+  }, 15_000);
+
+  it("runs the whole escalation in one exec, under sh: signal, a 2 s grace, then KILL", async () => {
+    const { sb, fake } = await setup();
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await sb.commands.kill(p.id);
+    expect(fake.scripts).toHaveLength(1);
+    // zsh, the exec's default shell on Daytona, would not word-split the script.
+    expect(fake.rawCommands[0]).toMatch(/^sh -c '/);
+    const script = fake.scripts[0]!;
+    expect(script).toContain(`sid='${p.id}'`);
+    expect(script).toContain("sig='TERM'");
+    // Processes are the ones whose stdout/stderr is the session's output log.
+    expect(script).toContain("/.daytona/sessions/");
+    expect(script).toContain("ls -l /proc/[0-9]*/fd/1 /proc/[0-9]*/fd/2");
+    // pids and process groups 0 and 1 (the daemon) are skipped.
+    expect(script).toContain('[ "$x" -gt 1 ]');
+    expect(script).toContain('[ "$pg" -gt 1 ]');
+    // Signal, poll group liveness for 20 x 0.1 s = 2 s, then KILL.
+    const term = script.indexOf('send "$sig"');
+    const grace = script.indexOf('[ "$n" -lt 20 ]');
+    const kill = script.lastIndexOf("send KILL");
+    expect(term).toBeGreaterThan(-1);
+    expect(grace).toBeGreaterThan(term);
+    expect(kill).toBeGreaterThan(grace);
+    expect(script).toContain("sleep 0.1");
+    expect(script).toContain('kill -s 0 -- "-$pg"');
+    expect(script).toContain('kill -s "$1" -- "-$pg"');
+    // On a `sleep` without fractions the grace must not stretch past 2 s.
+    expect(script).toContain("n=$((n + 10))");
+  });
+
+  it("refuses an unsafe session id with Validation, without any exec", async () => {
+    const { sb, fake } = await setup();
+    await expect(sb.commands.kill("x'; rm -rf / #")).rejects.toMatchObject({
+      code: "Validation",
+    });
+    expect(fake.scripts).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The real kill script, in real shells. The fakes above never run it, so a
+// script that does nothing would pass them (that is how it shipped once: the
+// exec's default shell on Daytona is zsh, which does not word-split unquoted
+// expansions). These run the exact command the adapter sends, under the shells
+// the exec may use, against a process that ignores TERM.
+// ---------------------------------------------------------------------------
+
+const hasZsh = (() => {
+  try {
+    return spawnSync("zsh", ["-c", "exit 0"]).status === 0;
+  } catch {
+    return false;
+  }
+})();
+
+const hasPerl = spawnSync("perl", ["-e", "exit 0"]).status === 0;
+
+/** Alive and not a zombie (a killed orphan stays a zombie if nothing reaps it). */
+const procAlive = (pid: number): boolean => {
+  try {
+    const st = readFileSync(`/proc/${pid}/stat`, "utf-8");
+    return st.slice(st.lastIndexOf(")") + 2, st.lastIndexOf(")") + 3) !== "Z";
+  } catch {
+    return false;
+  }
+};
+
+const waitFor = async (what: string, fn: () => boolean, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+
+describe.skipIf(process.platform !== "linux")(
+  "daytona: kill script in real shells (Linux)",
+  () => {
+    let dir: string;
+    const started: ChildProcess[] = [];
+    const pids: number[] = [];
+
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "sbox-kill-"));
+    });
+    afterEach(() => {
+      // Pids written by the fixtures, including ones whose test threw before
+      // `readPid` registered them (a `setsid` child is outside the launcher's group).
+      try {
+        for (const f of readdirSync(dir)) {
+          if (f.endsWith(".pid")) {
+            const n = Number(readFileSync(join(dir, f), "utf-8").trim());
+            if (n > 0) {
+              pids.push(n);
+            }
+          }
+        }
+      } catch {
+        /* nothing written */
+      }
+      for (const pid of pids.splice(0)) {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      }
+      started.length = 0;
+      rmSync(dir, { force: true, recursive: true });
+    });
+
+    /**
+     * Start `script` the way the daemon starts a session command: its own
+     * session and group, stdout and stderr on `<dir>/.daytona/sessions/<sid>/c1/stdout.pipe`.
+     */
+    const startInSession = (sid: string, script: string): ChildProcess => {
+      const cdir = join(dir, ".daytona", "sessions", sid, "c1");
+      mkdirSync(cdir, { recursive: true });
+      const fd = openSync(join(cdir, "stdout.pipe"), "a");
+      const child = spawn("sh", ["-c", script], {
+        detached: true,
+        stdio: ["ignore", fd, fd],
+      });
+      closeSync(fd);
+      started.push(child);
+      pids.push(child.pid!);
+      return child;
+    };
+    const pidFile = (name: string) => join(dir, name);
+    const inDir = (...parts: string[]) => join(dir, ...parts);
+    const readPid = (name: string): number => {
+      const n = Number(readFileSync(pidFile(name), "utf-8").trim());
+      pids.push(n);
+      return n;
+    };
+    const hasPidFile = (name: string) => {
+      try {
+        return Number(readFileSync(pidFile(name), "utf-8").trim()) > 0;
+      } catch {
+        return false;
+      }
+    };
+
+    const run = (shell: string, command: string) =>
+      new Promise<{ code: number | null; ms: number; out: string }>(
+        (resolve, reject) => {
+          const t0 = Date.now();
+          const p = spawn(shell, ["-c", command], {
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          let out = "";
+          p.stdout.on("data", (d) => (out += String(d)));
+          p.stderr.on("data", (d) => (out += String(d)));
+          p.on("error", reject);
+          p.on("close", (code) => resolve({ code, ms: Date.now() - t0, out }));
+        }
+      );
+
+    for (const shell of ["sh", "zsh"]) {
+      it(`${shell}: TERM-ignoring command, a setsid child with redirected output, other session untouched`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-1`;
+        // The command: ignores TERM, and starts a setsid child that ignores TERM
+        // and has its own output redirected away from the session log.
+        startInSession(
+          sid,
+          [
+            'trap "" TERM',
+            `setsid sh -c 'trap "" TERM; echo $$ > "${pidFile("child.pid")}"; exec sleep 603' >/dev/null 2>&1 &`,
+            `echo $$ > "${pidFile("leader.pid")}"`,
+            "exec sleep 600",
+          ].join("\n")
+        );
+        // A second session on the same machine.
+        startInSession(
+          `${sid}-other`,
+          `trap "" TERM; echo $$ > "${pidFile("other.pid")}"; exec sleep 604`
+        );
+        await waitFor("processes", () =>
+          ["leader.pid", "child.pid", "other.pid"].every(hasPidFile)
+        );
+        const leader = readPid("leader.pid");
+        const child = readPid("child.pid");
+        const other = readPid("other.pid");
+        expect([leader, child, other].every(procAlive)).toBe(true);
+
+        // The adapter's exact command, under the shell the exec may use.
+        const r = await run(shell, sessionKillCommand(sid));
+
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: TERM pgs=");
+        expect(r.out).toContain("sbox-kill: KILL pgs=");
+        expect(r.ms).toBeLessThan(6000);
+        await waitFor(
+          "kill",
+          () => !procAlive(leader) && !procAlive(child),
+          2000
+        );
+        expect(procAlive(other)).toBe(true);
+      }, 20_000);
+
+      it(`${shell}: a command that exits on TERM is not sent KILL`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-2`;
+        startInSession(
+          sid,
+          `echo $$ > "${pidFile("leader.pid")}"; exec sleep 600`
+        );
+        await waitFor("leader", () => hasPidFile("leader.pid"));
+        const leader = readPid("leader.pid");
+        const r = await run(shell, sessionKillCommand(sid));
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: gone after TERM");
+        expect(r.out).not.toContain("sbox-kill: KILL");
+        expect(r.ms).toBeLessThan(2000);
+        await waitFor("kill", () => !procAlive(leader), 2000);
+      }, 20_000);
+
+      it(`${shell}: a process name with a newline cannot point the kill at another session`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-4`;
+        // A bystander session, whose group the spoofer will try to name.
+        startInSession(
+          `${sid}-other`,
+          `trap "" TERM; echo $$ > "${pidFile("other.pid")}"; exec sleep 605`
+        );
+        await waitFor("other", () => hasPidFile("other.pid"));
+        const other = readPid("other.pid");
+        // comm is capped at 15 bytes: "a) S 1 <pgid>\n" fits for a pgid of up to 7 digits.
+        // A symlink to node under that name: comm comes from the path given to
+        // exec, and unlike a copied coreutils or busybox `sleep` (multicall
+        // binaries that pick an applet by argv[0]) node does not care what it
+        // is called.
+        const spoof = inDir(`a) S 1 ${other}\n`);
+        symlinkSync(process.execPath, spoof);
+        // /proc/<pid>/stat of this process reads "<pid> (a) S 1 <other>\n) S 1 <own>...":
+        // its first line says "state S, parent 1, group <other>".
+        startInSession(
+          sid,
+          `echo $$ > "${pidFile("leader.pid")}"; exec '${spoof}' -e 'setTimeout(function () {}, 600000)'`
+        );
+        await waitFor("leader", () => hasPidFile("leader.pid"));
+        const leader = readPid("leader.pid");
+        await waitFor(
+          "the leader to take its spoofed name",
+          () =>
+            readFileSync(`/proc/${leader}/stat`, "utf-8").split("\n").length > 2
+        );
+
+        const r = await run(shell, sessionKillCommand(sid));
+
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill:");
+        await waitFor("kill", () => !procAlive(leader), 2000);
+        expect(procAlive(other)).toBe(true);
+      }, 20_000);
+
+      it(`${shell}: only the daemon's <sid>/<cmd>/<file> counts as the session's log`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-5`;
+        startInSession(
+          sid,
+          `echo $$ > "${pidFile("leader.pid")}"; exec sleep 600`
+        );
+        // Unrelated processes writing under a look-alike path.
+        const decoys: [string, string][] = [
+          ["flat.pid", inDir("x", ".daytona", "sessions", sid, "mine.log")],
+          [
+            "deep.pid",
+            inDir("x", ".daytona", "sessions", sid, "a", "b", "stdout.pipe"),
+          ],
+        ];
+        for (const [name, log] of decoys) {
+          mkdirSync(join(log, ".."), { recursive: true });
+          const fd = openSync(log, "a");
+          const child = spawn(
+            "sh",
+            ["-c", `echo $$ > "${pidFile(name)}"; exec sleep 606`],
+            { detached: true, stdio: ["ignore", fd, fd] }
+          );
+          closeSync(fd);
+          started.push(child);
+          pids.push(child.pid!);
+        }
+        await waitFor("processes", () =>
+          ["leader.pid", "flat.pid", "deep.pid"].every(hasPidFile)
+        );
+        const leader = readPid("leader.pid");
+        const flat = readPid("flat.pid");
+        const deep = readPid("deep.pid");
+
+        const r = await run(shell, sessionKillCommand(sid));
+
+        expect(r.code).toBe(0);
+        await waitFor("kill", () => !procAlive(leader), 2000);
+        expect(procAlive(flat)).toBe(true);
+        expect(procAlive(deep)).toBe(true);
+      }, 20_000);
+
+      it(`${shell}: a process that moves to a new group on TERM is still reached by the final KILL`, async (ctx) => {
+        if ((shell === "zsh" && !hasZsh) || !hasPerl) {
+          ctx.skip("zsh or perl is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-6`;
+        // The worker is not a session leader, so it may call setpgrp. On TERM it
+        // replaces itself with a perl that moves to a new group and ignores TERM.
+        writeFileSync(
+          inDir("move.pl"),
+          'setpgrp(0, 0); $SIG{TERM} = "IGNORE"; sleep 600;\n'
+        );
+        writeFileSync(
+          inDir("worker.sh"),
+          [
+            `echo $$ > "${pidFile("worker.pid")}"`,
+            `trap 'exec perl "${inDir("move.pl")}"' TERM`,
+            "while :; do sleep 0.1; done",
+            "",
+          ].join("\n")
+        );
+        startInSession(
+          sid,
+          [
+            `sh "${inDir("worker.sh")}" &`,
+            `echo $$ > "${pidFile("leader.pid")}"`,
+            "wait",
+          ].join("\n")
+        );
+        await waitFor("processes", () =>
+          ["leader.pid", "worker.pid"].every(hasPidFile)
+        );
+        const leader = readPid("leader.pid");
+        const worker = readPid("worker.pid");
+
+        const r = await run(shell, sessionKillCommand(sid));
+
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: KILL pgs=");
+        await waitFor("kill", () => !procAlive(worker), 2000);
+        expect(procAlive(leader)).toBe(false);
+      }, 20_000);
+
+      it(`${shell}: a KILL request skips the grace; nothing to do is a clean no-op`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-3`;
+        startInSession(
+          sid,
+          `trap "" TERM; echo $$ > "${pidFile("leader.pid")}"; exec sleep 600`
+        );
+        await waitFor("leader", () => hasPidFile("leader.pid"));
+        const leader = readPid("leader.pid");
+        const r = await run(shell, sessionKillCommand(sid, "KILL"));
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: KILL pgs=");
+        expect(r.ms).toBeLessThan(1500);
+        await waitFor("kill", () => !procAlive(leader), 2000);
+        const again = await run(shell, sessionKillCommand(sid));
+        expect(again.code).toBe(0);
+        expect(again.out).toContain("sbox-kill: no process holds session");
+      }, 20_000);
+    }
+  }
+);
 
 describe("daytona: conformance (offline, fake SDK)", () => {
   let warn: ReturnType<typeof vi.spyOn>;
