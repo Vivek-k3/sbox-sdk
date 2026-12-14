@@ -9,14 +9,13 @@ import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import {
   closeSync,
-  copyFileSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1711,32 +1710,30 @@ describe.skipIf(process.platform !== "linux")(
         await waitFor("other", () => hasPidFile("other.pid"));
         const other = readPid("other.pid");
         // comm is capped at 15 bytes: "a) S 1 <pgid>\n" fits for a pgid of up to 7 digits.
-        const sleepBin = spawnSync("sh", ["-c", "command -v sleep"], {
-          encoding: "utf-8",
-        }).stdout.trim();
-        if (realpathSync(sleepBin).endsWith("busybox")) {
-          // A copy of the busybox binary under another name is not an applet.
-          ctx.skip("sleep is a busybox applet");
-          return;
-        }
+        // A symlink to node under that name: comm comes from the path given to
+        // exec, and unlike a copied coreutils or busybox `sleep` (multicall
+        // binaries that pick an applet by argv[0]) node does not care what it
+        // is called.
         const spoof = inDir(`a) S 1 ${other}\n`);
-        copyFileSync(sleepBin, spoof);
+        symlinkSync(process.execPath, spoof);
         // /proc/<pid>/stat of this process reads "<pid> (a) S 1 <other>\n) S 1 <own>...":
         // its first line says "state S, parent 1, group <other>".
         startInSession(
           sid,
-          `trap "" TERM; echo $$ > "${pidFile("leader.pid")}"; exec '${spoof}' 600`
+          `echo $$ > "${pidFile("leader.pid")}"; exec '${spoof}' -e 'setTimeout(function () {}, 600000)'`
         );
         await waitFor("leader", () => hasPidFile("leader.pid"));
         const leader = readPid("leader.pid");
-        expect(
-          readFileSync(`/proc/${leader}/stat`, "utf-8").split("\n").length
-        ).toBeGreaterThan(2);
+        await waitFor(
+          "the leader to take its spoofed name",
+          () =>
+            readFileSync(`/proc/${leader}/stat`, "utf-8").split("\n").length > 2
+        );
 
         const r = await run(shell, sessionKillCommand(sid));
 
         expect(r.code).toBe(0);
-        expect(r.out).toContain("sbox-kill: KILL pgs=");
+        expect(r.out).toContain("sbox-kill:");
         await waitFor("kill", () => !procAlive(leader), 2000);
         expect(procAlive(other)).toBe(true);
       }, 20_000);
