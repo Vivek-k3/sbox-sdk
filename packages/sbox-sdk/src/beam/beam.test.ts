@@ -938,7 +938,12 @@ describe("beam adapter (offline)", () => {
   });
 
   it("refuses a provider with no token instead of reusing the bound one", async () => {
-    // Another provider's token is bound in this process (the tests above).
+    // Another provider binds its token in this process first.
+    const bound = await createSandboxClient({
+      provider: make(),
+      telemetry: false,
+    }).verify();
+    expect(bound.ok).toBe(true);
     expect(beamOpts.token).toBe("t");
     const before = process.env.BEAM_TOKEN;
     delete process.env.BEAM_TOKEN;

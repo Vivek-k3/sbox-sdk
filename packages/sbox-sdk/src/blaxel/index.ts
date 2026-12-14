@@ -1086,9 +1086,11 @@ function scopedClient(
 
 // Members of the SDK's `SandboxInstance` that go through its process-wide
 // control-plane client. `@blaxel/core` offers no way to bind them to one
-// provider, so on a handle's `raw` they are refused unless that process-wide
-// login is this provider's own identity. (The handle's own ports, snapshots,
-// stop and destroy do not use them.)
+// provider, so on the `raw` of a provider that holds its own key they are
+// refused. Checking that the process-wide login "is the same identity" first
+// would not be enough: the SDK reads that login when it sends the request,
+// after an await, so it can change in between. (The handle's own ports,
+// snapshots, stop and destroy do not use these members.)
 const RAW_CONTROL_PLANE_APIS = [
   "previews",
   "schedules",
@@ -1106,19 +1108,17 @@ const RAW_CONTROL_PLANE_METHODS = [
   "unarchive",
 ] as const;
 
-/** Refuse `raw`'s control-plane members when `refusal` returns an error. */
+/** Make `raw`'s control-plane members reject with `refusal(member)`. */
 function guardRawControlPlane(
   inst: SandboxInstance,
-  refusal: (member: string) => SandboxError | undefined
+  refusal: (member: string) => SandboxError
 ): void {
   const members = inst as unknown as Record<string, unknown>;
   const guarded =
-    (member: string, target: object, fn: (...a: unknown[]) => unknown) =>
-    (...args: unknown[]): unknown => {
-      const denied = refusal(member);
-      // These are all async in the SDK: refuse the same way they fail.
-      return denied ? Promise.reject(denied) : fn.apply(target, args);
-    };
+    (member: string) =>
+    // These are all async in the SDK: refuse the same way they fail.
+    (): Promise<never> =>
+      Promise.reject(refusal(member));
   for (const api of RAW_CONTROL_PLANE_APIS) {
     const original = members[api];
     if (!original || typeof original !== "object") {
@@ -1131,11 +1131,7 @@ function guardRawControlPlane(
         get(target, prop) {
           const value: unknown = Reflect.get(target, prop, target);
           return typeof value === "function"
-            ? guarded(
-                `${api}.${String(prop)}`,
-                target,
-                value as (...a: unknown[]) => unknown
-              )
+            ? guarded(`${api}.${String(prop)}`)
             : value;
         },
       }),
@@ -1150,7 +1146,7 @@ function guardRawControlPlane(
     Object.defineProperty(inst, method, {
       configurable: true,
       enumerable: false,
-      value: guarded(method, inst, original as (...a: unknown[]) => unknown),
+      value: guarded(method),
       writable: true,
     });
   }
@@ -1229,27 +1225,12 @@ function openRuntime(mod: Mod, opts: BlaxelOptions): Runtime {
   });
   const client = scopedClient(mod, baseUrl, headers);
 
-  const rawRefusal = (member: string): SandboxError | undefined => {
-    let authorization: string | undefined;
-    let ambientWorkspace: string | undefined;
-    try {
-      authorization = mod.settings.authorization;
-      ambientWorkspace = mod.settings.workspace;
-    } catch {
-      // no process-wide login
-    }
-    if (
-      authorization === headers.authorization &&
-      ambientWorkspace === workspace
-    ) {
-      return undefined; // the process-wide login is this same identity
-    }
-    return new SandboxError(
+  const rawRefusal = (member: string): SandboxError =>
+    new SandboxError(
       "NotSupported",
-      `raw.${member} goes through @blaxel/core's process-wide login, which is not this provider's credentials. Use the sandbox handle for ports, snapshots, stop and destroy; raw.fs, raw.process and raw.fetch are bound to this provider.`,
+      `raw.${member} goes through @blaxel/core's process-wide login, which cannot be scoped to this provider's credentials. Use the sandbox handle for ports, snapshots, fork, stop and destroy (raw.fs, raw.process and raw.fetch are bound to this provider). For the rest, use @blaxel/core directly with its own login: SandboxInstance.get(name).`,
       { provider: PROVIDER }
     );
-  };
 
   const sandboxUrl = (model: SandboxModel): string => {
     const name = model.metadata.name;
@@ -1506,6 +1487,18 @@ async function ensurePreview(
   sandboxName: string,
   preview: { name: string; port: number; public: boolean }
 ): Promise<PreviewModel> {
+  // Checked before any request, like the SDK's own preview shorthand.
+  if (
+    !Number.isInteger(preview.port) ||
+    preview.port < 1 ||
+    preview.port > 65_535
+  ) {
+    throw new SandboxError(
+      "Validation",
+      "preview port must be an integer between 1 and 65535",
+      { provider: PROVIDER }
+    );
+  }
   try {
     return await rt.cp.getSandboxPreview(sandboxName, preview.name);
   } catch (error) {
@@ -1533,14 +1526,14 @@ async function previewToken(
   previewName: string,
   ttlMs: number
 ): Promise<{ expiresAt: Date; value: string }> {
+  const tokens = await rt.cp.listSandboxPreviewTokens(sandboxName, previewName);
+  // The clock is read after the listing, so a slow request does not eat into
+  // the lifetime being asked for.
   const now = Date.now();
   const ceiling = now + ttlMs;
   const minValid = now + Math.min(3_600_000, ttlMs);
   let best: { expiresAt: Date; value: string } | undefined;
-  for (const token of await rt.cp.listSandboxPreviewTokens(
-    sandboxName,
-    previewName
-  )) {
+  for (const token of tokens) {
     const spec = token?.spec;
     const expiry = spec?.expiresAt ? Date.parse(spec.expiresAt) : Number.NaN;
     if (
@@ -1559,7 +1552,7 @@ async function previewToken(
   if (best) {
     return best;
   }
-  const expiresAt = new Date(ceiling);
+  const expiresAt = new Date(Date.now() + ttlMs);
   const created = await rt.cp.createSandboxPreviewToken(
     sandboxName,
     previewName,
@@ -1782,9 +1775,15 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
   (opts = {}) => {
     let rtPromise: Promise<Runtime> | undefined;
     const load = (): Promise<Runtime> => {
-      rtPromise ??= import("@blaxel/core").then((mod) =>
-        openRuntime(mod, opts)
-      );
+      // A provider keeps the runtime (and so the credentials) it first opened.
+      // A failed setup is not kept: a missing login or workspace can be fixed
+      // and the next call tries again.
+      rtPromise ??= import("@blaxel/core")
+        .then((mod) => openRuntime(mod, opts))
+        .catch((error: unknown) => {
+          rtPromise = undefined;
+          throw error;
+        });
       return rtPromise;
     };
     const tokenTtl = opts.previewTokenTtlMs ?? 24 * 60 * 60 * 1000;

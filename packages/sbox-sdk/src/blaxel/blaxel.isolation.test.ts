@@ -507,12 +507,23 @@ async function names(
 
 let api: FakeBlaxel;
 let home: string;
+let cwd: string | undefined;
 
 beforeAll(() => {
   // No ambient Blaxel login: nothing in the environment, no `bl login` file.
   home = mkdtempSync(join(tmpdir(), "sbox-blaxel-home-"));
   vi.stubEnv("HOME", home);
   vi.stubEnv("USERPROFILE", home);
+  // `@blaxel/core` also reads `.env` and `blaxel.toml` from the working
+  // directory when it is first imported (which happens inside the tests), and
+  // prefers them to the process environment. Import it from an empty one.
+  try {
+    const before = process.cwd();
+    process.chdir(home);
+    cwd = before;
+  } catch {
+    // worker threads cannot chdir: the project directory is used as is
+  }
   for (const name of [
     "BL_API_KEY",
     "BL_WORKSPACE",
@@ -529,6 +540,9 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+  if (cwd !== undefined) {
+    process.chdir(cwd);
+  }
   vi.unstubAllEnvs();
   rmSync(home, { force: true, recursive: true });
 });
@@ -744,7 +758,7 @@ describe("blaxel: credentials stay with their provider (real @blaxel/core)", () 
     expect(describeCrossings(api.crossings())).toEqual([]);
   });
 
-  it("raw control-plane sub-APIs follow the process-wide login only when it is the same identity", async () => {
+  it("a process-wide SDK login changes nothing for providers that hold a key", async () => {
     const p = setup();
     const mod = await import("@blaxel/core");
     const ha = await as("a", () => p.a.create(spec("a-amb", "a"), ctx()));
@@ -758,15 +772,20 @@ describe("blaxel: credentials stay with their provider (real @blaxel/core)", () 
       // The application itself logs the SDK in as A (the adapter never does).
       mod.initialize({ apiKey: KEYS.a, workspace: WORKSPACES.a });
       const sent = api.log.length;
-      expect(await as("a", () => ha.raw.previews.list())).toEqual([]);
-      // B's handle does not borrow that login.
-      await expect(as("b", () => hb.raw.previews.list())).rejects.toMatchObject(
-        { code: "NotSupported" }
-      );
-      await expect(as("b", () => hb.raw.delete())).rejects.toMatchObject({
-        code: "NotSupported",
-      });
-      expect(api.log.slice(sent).map((e) => e.caller)).toEqual(["a"]);
+      // Raw control-plane members stay refused, for B and for A alike: the
+      // SDK reads that login when it sends, so "it matches right now" is not
+      // a guarantee the adapter can give.
+      const refused: (() => Promise<unknown>)[] = [
+        () => as("b", () => hb.raw.previews.list()),
+        () => as("b", () => hb.raw.delete()),
+        () => as("a", () => ha.raw.previews.list()),
+        () => as("a", () => ha.raw.delete()),
+      ];
+      for (const call of refused) {
+        await expect(call()).rejects.toMatchObject({ code: "NotSupported" });
+      }
+      expect(api.log.slice(sent)).toEqual([]);
+      expect(api.store.a.has("a-amb")).toBe(true);
       expect(api.store.b.has("b-amb")).toBe(true);
       // B's own calls still carry B's key while the process is logged in as A.
       await as("b", () => output(hb.exec("echo b", {}, ctx())));

@@ -1328,10 +1328,14 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     await expect(
       blaxel({ workspace: "acme" }).verify!(ctx())
     ).rejects.toMatchObject({ code: "Unauthorized" });
-    world.ambientWorkspace = "acme";
-    expect(await blaxel({ workspace: "acme" }).verify!(ctx())).toEqual({
-      account: "acme",
+    const late = blaxel({ workspace: "acme" });
+    await expect(late.verify!(ctx())).rejects.toMatchObject({
+      code: "Unauthorized",
     });
+    // Once the process is logged in to that workspace, the same provider
+    // works: a failed setup is not remembered.
+    world.ambientWorkspace = "acme";
+    expect(await late.verify!(ctx())).toEqual({ account: "acme" });
     expect(world.apiAuth).toEqual([
       { auth: undefined, method: "listSandboxes" },
     ]);
@@ -1527,6 +1531,14 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     );
     const pub = await h.exposePort!(3000, {}, ctx());
     expect(pub.auth).toEqual({ type: "public" });
+    // An impossible port is rejected before any request is made.
+    const requests = world.apiAuth.length;
+    for (const port of [0, 65_536, 80.5]) {
+      await expect(
+        Promise.resolve().then(() => h.exposePort!(port, {}, ctx()))
+      ).rejects.toMatchObject({ code: "Validation" });
+    }
+    expect(world.apiAuth).toHaveLength(requests);
     // Exposing the same port again reuses the preview.
     await h.exposePort!(3000, {}, ctx());
     expect(world.callsOf("createSandboxPreview")).toHaveLength(2);
