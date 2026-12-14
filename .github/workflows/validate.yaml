@@ -88,6 +88,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The Daytona kill script's real-shell tests run it under zsh too (the
+      # exec's default shell on Daytona); they skip when zsh is missing.
+      - name: Install zsh
+        run: sudo apt-get install -y zsh
+
       - name: Run tests
         run: pnpm --filter sbox-sdk test
 

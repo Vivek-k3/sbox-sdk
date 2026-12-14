@@ -569,18 +569,55 @@ const KILL_EXEC_WAIT_MS = 6000;
 /** Longest a kill waits for a command that is still being started. */
 const START_WAIT_MS = 2000;
 const SESSION_ID_RE = /^[A-Za-z0-9._-]+$/;
-const SIGNAL_RE = /^[A-Z0-9]{1,12}$/;
 
-/** `"SIGKILL"`, `"kill"` and `"9"` to `"KILL"`; `undefined` to `"TERM"`. */
-function normalizeSignal(signal: string | undefined): string {
-  const s = (signal ?? "TERM").trim().toUpperCase().replace(/^SIG/, "");
-  if (s === "9") {
-    return "KILL";
-  }
-  if (s === "15" || s === "") {
+/**
+ * Signals the kill script may send, by name (`kill -s <name>`); anything else
+ * is rejected up front rather than sent to a shell that would ignore it and
+ * fall through to SIGKILL after the grace.
+ */
+const SIGNAL_NUMBERS: Record<string, string> = {
+  "1": "HUP",
+  "2": "INT",
+  "3": "QUIT",
+  "9": "KILL",
+  "10": "USR1",
+  "12": "USR2",
+  "14": "ALRM",
+  "15": "TERM",
+};
+const SIGNAL_NAMES = new Set([
+  "ABRT",
+  "ALRM",
+  "CONT",
+  "HUP",
+  "INT",
+  "KILL",
+  "QUIT",
+  "STOP",
+  "TERM",
+  "TSTP",
+  "USR1",
+  "USR2",
+  "WINCH",
+]);
+
+/**
+ * `"SIGKILL"`, `"kill"`, `9` and `"9"` to `"KILL"`; `undefined` to `"TERM"`.
+ * Returns `undefined` for anything that is not a real signal (`0`, which POSIX
+ * uses as a liveness probe, an unknown name, an unknown number).
+ */
+function normalizeSignal(
+  signal: string | number | undefined
+): string | undefined {
+  const s = String(signal ?? "TERM")
+    .trim()
+    .toUpperCase()
+    .replace(/^SIG/, "");
+  if (s === "") {
     return "TERM";
   }
-  return s;
+  const name = SIGNAL_NUMBERS[s] ?? s;
+  return SIGNAL_NAMES.has(name) ? name : undefined;
 }
 
 /* oxlint-disable eslint/no-template-curly-in-string -- these are shell expansions, not JS templates */
@@ -594,8 +631,9 @@ function normalizeSignal(signal: string | undefined): string {
  * serially, so the signals come from outside it. The whole escalation runs in
  * one exec so a kill costs a single API round trip.
  *
- * The daemon redirects each session command's stdout and stderr to
- * `.../.daytona/sessions/<sessionId>/<cmdId>/output.log`, and every descendant
+ * The daemon redirects each session command's stdout and stderr to a file in
+ * `<home>/.daytona/sessions/<sessionId>/<cmdId>/` (`stdout.pipe` and
+ * `stderr.pipe`, observed live), and every descendant
  * inherits that. The first scan finds the processes whose fd 1 or 2 points
  * there, then adds their descendants by parent pid (field 2 of
  * `/proc/<pid>/stat`), which catches a `setsid` child that redirected its own
@@ -619,7 +657,12 @@ export function sessionKillScript(sessionId: string, signal = "TERM"): string {
     `sid='${sessionId}'`,
     `sig='${signal}'`,
     "mypg=",
-    '{ IFS= read -r st < "/proc/$$/stat"; } 2>/dev/null && { st="${st##*) }"; set -- $st; mypg="$3"; }',
+    // `rdst FILE` reads a whole /proc/<pid>/stat into `st`. The file is one
+    // line unless the process name (field 2, in parentheses) holds a newline,
+    // so it is read to the end, not by a single `read`; everything after the
+    // LAST ") " is then the state, parent and group, whatever the name says.
+    'rdst() { st=; while IFS= read -r l || [ -n "$l" ]; do st="$st $l"; done < "$1"; }',
+    '{ rdst "/proc/$$/stat"; } 2>/dev/null && { st="${st##*) }"; set -- $st; mypg="$3"; }',
     // Scan 1: the processes whose fd 1 or 2 is the session's log. One `ls`
     // for all of them; a fork per process made the scan take seconds on a
     // small sandbox.
@@ -627,7 +670,21 @@ export function sessionKillScript(sessionId: string, signal = "TERM"): string {
     "fdl=$(ls -l /proc/[0-9]*/fd/1 /proc/[0-9]*/fd/2 2>/dev/null)",
     "while read -r line; do",
     '  case "$line" in',
-    '    *" -> "*/.daytona/sessions/"$sid"/*)',
+    // The link target, after the first " -> ", must be exactly
+    // <dir>/.daytona/sessions/<sid>/<cmdId>/<file> (the daemon's layout; the
+    // file is stdout.pipe live): a file that merely has that directory
+    // somewhere in its path, or a name that contains " -> ", is not a
+    // session's log.
+    '    *" -> "/*)',
+    '      t="${line#* -> }"',
+    '      t="${t% (deleted)}"',
+    '      case "$t" in',
+    '        /*/.daytona/sessions/"$sid"/*/*)',
+    '          m="${t#*/.daytona/sessions/"$sid"/}"',
+    '          case "$m" in */*/*) continue ;; esac',
+    "          ;;",
+    "        *) continue ;;",
+    "      esac",
     '      x="${line#*/proc/}"',
     '      x="${x%%/*}"',
     '      [ "$x" -gt 1 ] 2>/dev/null || continue',
@@ -644,7 +701,7 @@ export function sessionKillScript(sessionId: string, signal = "TERM"): string {
     '  pid="${pd#/proc/}"',
     '  [ "$pid" -gt 1 ] 2>/dev/null || continue',
     '  [ "$pid" = "$$" ] && continue',
-    '  { IFS= read -r st < "$pd/stat"; } 2>/dev/null || continue',
+    '  { rdst "$pd/stat"; } 2>/dev/null || continue',
     '  st="${st##*) }"',
     "  set -- $st",
     '  [ "$1" = Z ] && continue',
@@ -676,7 +733,7 @@ export function sessionKillScript(sessionId: string, signal = "TERM"): string {
     // Cheap poll: is any process found by the first scan still running?
     "alive_ids() {",
     "  for p in $ids; do",
-    '    { IFS= read -r st < "/proc/$p/stat"; } 2>/dev/null || continue',
+    '    { rdst "/proc/$p/stat"; } 2>/dev/null || continue',
     '    st="${st##*) }"',
     "    set -- $st",
     '    [ "$1" = Z ] || return 0',
@@ -689,7 +746,7 @@ export function sessionKillScript(sessionId: string, signal = "TERM"): string {
     '  anyg=; for pg in $pgs; do kill -s 0 -- "-$pg" 2>/dev/null && anyg=1; done',
     '  [ -n "$anyg" ] || return 1',
     "  for pd in /proc/[0-9]*; do",
-    '    { IFS= read -r st < "$pd/stat"; } 2>/dev/null || continue',
+    '    { rdst "$pd/stat"; } 2>/dev/null || continue',
     '    st="${st##*) }"',
     "    set -- $st",
     '    [ "$1" = Z ] && continue',
@@ -874,13 +931,22 @@ export const daytona = defineProvider<
     const contexts = new Map<string, InterpreterContext>();
     /** Sessions whose command is still being started, by session id. */
     const starts = new Map<string, Promise<void>>();
-    /** Sessions with a kill in flight (checked by the starter before it execs). */
-    const killRequested = new Set<string>();
-
-    /** Sessions whose start a kill cancelled (the starter already dropped them). */
+    /**
+     * Kills in flight per session (checked by the starter before it execs).
+     * Counted, because two kills can overlap and each must see the outcome.
+     */
+    const killRequested = new Map<string, number>();
+    /**
+     * Sessions whose start a kill cancelled (the starter already dropped
+     * them). Kept until the last overlapping kill has looked, so that every one
+     * of them succeeds.
+     */
     const cancelledStarts = new Set<string>();
-    /** Sessions a kill gave up waiting on; the starter stops them once started. */
-    const lateKills = new Set<string>();
+    /**
+     * Sessions a kill gave up waiting on, with the signal it was asked for; the
+     * starter stops them once started.
+     */
+    const lateKills = new Map<string, string>();
 
     /**
      * Stop a session's commands (the signal, a grace, SIGKILL; see
@@ -893,17 +959,30 @@ export const daytona = defineProvider<
      * `NotFound`), and the session is kept when the exec failed so the same id
      * can be retried. The handle's own `kill()` and the timeout path are
      * best-effort and swallow both.
+     *
+     * Known limit: a retry after an exec that failed once the first signal had
+     * gone out finds processes by the session log again. If the session shell
+     * is already gone, a `setsid` child that redirected its own output has been
+     * re-parented to pid 1 and holds no session log, so the retry cannot see it
+     * (the groups from the first scan are not remembered: a pgid kept in the
+     * sandbox could be reused by an unrelated process by then). The exec has a
+     * 5 s cap against about 2.5 s used live, so this needs a very slow sandbox.
+     *
+     * If the command is still being started after `START_WAIT_MS`, this
+     * resolves without having stopped anything and the starter stops the
+     * command as soon as it exists (with the same signal); the caller cannot
+     * observe that stop failing.
      */
     const terminateSession = async (
       sessionId: string,
-      opts: { signal?: string; strict?: boolean } = {}
+      opts: { signal?: string | number; strict?: boolean } = {}
     ): Promise<void> => {
       const strict = opts.strict ?? false;
       const signal = normalizeSignal(opts.signal);
       if (!SESSION_ID_RE.test(sessionId)) {
         throw validation(`invalid process id ${JSON.stringify(sessionId)}`);
       }
-      if (!SIGNAL_RE.test(signal)) {
+      if (signal === undefined) {
         throw validation(`invalid signal ${JSON.stringify(opts.signal)}`);
       }
       const fail = (error: unknown): never => {
@@ -914,16 +993,18 @@ export const daytona = defineProvider<
       // the starter skips the exec if it has not run it yet, and wait (bounded,
       // in case `createSession` never settles) for the start to settle so the
       // signals land on the real process.
-      killRequested.add(sessionId);
+      killRequested.set(sessionId, (killRequested.get(sessionId) ?? 0) + 1);
       try {
         const start = starts.get(sessionId);
         if (start && (await withTimeout(start, START_WAIT_MS)) === TIMED_OUT) {
-          // The start is hung. Don't hang with it: have the starter stop the
-          // command the moment it gets one running.
-          lateKills.add(sessionId);
+          // The start is slow or hung. Don't hang with it: have the starter
+          // stop the command the moment it gets one running. This call then
+          // resolves without having stopped anything; the stop is the
+          // starter's, and a failure of it is not reported anywhere.
+          lateKills.set(sessionId, signal);
           return;
         }
-        if (cancelledStarts.delete(sessionId)) {
+        if (cancelledStarts.has(sessionId)) {
           // The command was never started and the starter dropped the session.
           return;
         }
@@ -971,7 +1052,13 @@ export const daytona = defineProvider<
           }
         }
       } finally {
-        killRequested.delete(sessionId);
+        const left = (killRequested.get(sessionId) ?? 1) - 1;
+        if (left > 0) {
+          killRequested.set(sessionId, left);
+        } else {
+          killRequested.delete(sessionId);
+          cancelledStarts.delete(sessionId);
+        }
       }
     };
 
@@ -1054,10 +1141,11 @@ export const daytona = defineProvider<
         } else {
           await proc.createSession(sessionId);
           const late = lateKills.delete(sessionId);
-          if (killed || killRequested.has(sessionId) || late) {
+          const requested = killRequested.has(sessionId);
+          if (killed || requested || late) {
             // Killed while the session was being created: nothing to stop.
             killed = true;
-            if (!late) {
+            if (requested && !late) {
               cancelledStarts.add(sessionId);
             }
             rejectCmd(new Error("killed before start"));
@@ -1072,9 +1160,16 @@ export const daytona = defineProvider<
           cmdId = res.cmdId;
         }
         resolveCmd(cmdId);
-        if (lateKills.delete(sessionId)) {
-          // A kill gave up waiting for this start; do it now.
-          void terminate().catch(() => {});
+        const lateSignal = lateKills.get(sessionId);
+        if (lateSignal !== undefined) {
+          // A kill gave up waiting for this start; do it now. Not through
+          // `terminate()`: its memo holds the call that gave up, which did
+          // nothing, so it would resolve without sending a signal.
+          lateKills.delete(sessionId);
+          killed = true;
+          void terminateSession(sessionId, { signal: lateSignal }).catch(
+            () => {}
+          );
         }
         await proc.getSessionCommandLogs(
           sessionId,
