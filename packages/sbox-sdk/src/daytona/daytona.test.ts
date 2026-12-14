@@ -13,9 +13,11 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1519,6 +1521,8 @@ const hasZsh = (() => {
   }
 })();
 
+const hasPerl = spawnSync("perl", ["-e", "exit 0"]).status === 0;
+
 /** Alive and not a zombie (a killed orphan stays a zombie if nothing reaps it). */
 const procAlive = (pid: number): boolean => {
   try {
@@ -1550,6 +1554,20 @@ describe.skipIf(process.platform !== "linux")(
       dir = mkdtempSync(join(tmpdir(), "sbox-kill-"));
     });
     afterEach(() => {
+      // Pids written by the fixtures, including ones whose test threw before
+      // `readPid` registered them (a `setsid` child is outside the launcher's group).
+      try {
+        for (const f of readdirSync(dir)) {
+          if (f.endsWith(".pid")) {
+            const n = Number(readFileSync(join(dir, f), "utf-8").trim());
+            if (n > 0) {
+              pids.push(n);
+            }
+          }
+        }
+      } catch {
+        /* nothing written */
+      }
       for (const pid of pids.splice(0)) {
         try {
           process.kill(-pid, "SIGKILL");
@@ -1626,15 +1644,15 @@ describe.skipIf(process.platform !== "linux")(
           sid,
           [
             'trap "" TERM',
-            `setsid sh -c 'trap "" TERM; echo $$ > ${pidFile("child.pid")}; exec sleep 603' >/dev/null 2>&1 &`,
-            `echo $$ > ${pidFile("leader.pid")}`,
+            `setsid sh -c 'trap "" TERM; echo $$ > "${pidFile("child.pid")}"; exec sleep 603' >/dev/null 2>&1 &`,
+            `echo $$ > "${pidFile("leader.pid")}"`,
             "exec sleep 600",
           ].join("\n")
         );
         // A second session on the same machine.
         startInSession(
           `${sid}-other`,
-          `trap "" TERM; echo $$ > ${pidFile("other.pid")}; exec sleep 604`
+          `trap "" TERM; echo $$ > "${pidFile("other.pid")}"; exec sleep 604`
         );
         await waitFor("processes", () =>
           ["leader.pid", "child.pid", "other.pid"].every(hasPidFile)
@@ -1667,7 +1685,7 @@ describe.skipIf(process.platform !== "linux")(
         const sid = `sbox-${shell}-2`;
         startInSession(
           sid,
-          `echo $$ > ${pidFile("leader.pid")}; exec sleep 600`
+          `echo $$ > "${pidFile("leader.pid")}"; exec sleep 600`
         );
         await waitFor("leader", () => hasPidFile("leader.pid"));
         const leader = readPid("leader.pid");
@@ -1688,7 +1706,7 @@ describe.skipIf(process.platform !== "linux")(
         // A bystander session, whose group the spoofer will try to name.
         startInSession(
           `${sid}-other`,
-          `trap "" TERM; echo $$ > ${pidFile("other.pid")}; exec sleep 605`
+          `trap "" TERM; echo $$ > "${pidFile("other.pid")}"; exec sleep 605`
         );
         await waitFor("other", () => hasPidFile("other.pid"));
         const other = readPid("other.pid");
@@ -1707,7 +1725,7 @@ describe.skipIf(process.platform !== "linux")(
         // its first line says "state S, parent 1, group <other>".
         startInSession(
           sid,
-          `trap "" TERM; echo $$ > ${pidFile("leader.pid")}; exec '${spoof}' 600`
+          `trap "" TERM; echo $$ > "${pidFile("leader.pid")}"; exec '${spoof}' 600`
         );
         await waitFor("leader", () => hasPidFile("leader.pid"));
         const leader = readPid("leader.pid");
@@ -1731,7 +1749,7 @@ describe.skipIf(process.platform !== "linux")(
         const sid = `sbox-${shell}-5`;
         startInSession(
           sid,
-          `echo $$ > ${pidFile("leader.pid")}; exec sleep 600`
+          `echo $$ > "${pidFile("leader.pid")}"; exec sleep 600`
         );
         // Unrelated processes writing under a look-alike path.
         const decoys: [string, string][] = [
@@ -1746,7 +1764,7 @@ describe.skipIf(process.platform !== "linux")(
           const fd = openSync(log, "a");
           const child = spawn(
             "sh",
-            ["-c", `echo $$ > ${pidFile(name)}; exec sleep 606`],
+            ["-c", `echo $$ > "${pidFile(name)}"; exec sleep 606`],
             { detached: true, stdio: ["ignore", fd, fd] }
           );
           closeSync(fd);
@@ -1768,6 +1786,49 @@ describe.skipIf(process.platform !== "linux")(
         expect(procAlive(deep)).toBe(true);
       }, 20_000);
 
+      it(`${shell}: a process that moves to a new group on TERM is still reached by the final KILL`, async (ctx) => {
+        if ((shell === "zsh" && !hasZsh) || !hasPerl) {
+          ctx.skip("zsh or perl is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-6`;
+        // The worker is not a session leader, so it may call setpgrp. On TERM it
+        // replaces itself with a perl that moves to a new group and ignores TERM.
+        writeFileSync(
+          inDir("move.pl"),
+          'setpgrp(0, 0); $SIG{TERM} = "IGNORE"; sleep 600;\n'
+        );
+        writeFileSync(
+          inDir("worker.sh"),
+          [
+            `echo $$ > "${pidFile("worker.pid")}"`,
+            `trap 'exec perl "${inDir("move.pl")}"' TERM`,
+            "while :; do sleep 0.1; done",
+            "",
+          ].join("\n")
+        );
+        startInSession(
+          sid,
+          [
+            `sh "${inDir("worker.sh")}" &`,
+            `echo $$ > "${pidFile("leader.pid")}"`,
+            "wait",
+          ].join("\n")
+        );
+        await waitFor("processes", () =>
+          ["leader.pid", "worker.pid"].every(hasPidFile)
+        );
+        const leader = readPid("leader.pid");
+        const worker = readPid("worker.pid");
+
+        const r = await run(shell, sessionKillCommand(sid));
+
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: KILL pgs=");
+        await waitFor("kill", () => !procAlive(worker), 2000);
+        expect(procAlive(leader)).toBe(false);
+      }, 20_000);
+
       it(`${shell}: a KILL request skips the grace; nothing to do is a clean no-op`, async (ctx) => {
         if (shell === "zsh" && !hasZsh) {
           ctx.skip("zsh is not installed");
@@ -1776,7 +1837,7 @@ describe.skipIf(process.platform !== "linux")(
         const sid = `sbox-${shell}-3`;
         startInSession(
           sid,
-          `trap "" TERM; echo $$ > ${pidFile("leader.pid")}; exec sleep 600`
+          `trap "" TERM; echo $$ > "${pidFile("leader.pid")}"; exec sleep 600`
         );
         await waitFor("leader", () => hasPidFile("leader.pid"));
         const leader = readPid("leader.pid");

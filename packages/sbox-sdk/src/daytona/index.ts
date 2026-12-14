@@ -766,6 +766,18 @@ export function sessionKillScript(sessionId: string, signal = "TERM"): string {
     '  alive_ids || alive || { echo "sbox-kill: gone after $sig"; exit 0; }',
     "  sleep 0.1 2>/dev/null && n=$((n + 1)) || { sleep 1; n=$((n + 10)); }",
     "done",
+    // A process may have moved to a new group since the scan (it handled the
+    // signal by calling setsid or setpgid): add the current group of each
+    // process still running before the final KILL, with the same exclusions.
+    "for p in $ids; do",
+    '  { rdst "/proc/$p/stat"; } 2>/dev/null || continue',
+    '  st="${st##*) }"',
+    "  set -- $st",
+    '  [ "$1" = Z ] && continue',
+    '  [ "$3" -gt 1 ] 2>/dev/null || continue',
+    '  [ "$3" = "$mypg" ] && continue',
+    '  case "$pgs" in *" $3 "*) ;; *) pgs="$pgs$3 " ;; esac',
+    "done",
     'echo "sbox-kill: KILL pgs=${pgs# }"',
     "send KILL",
     "exit 0",
@@ -1148,9 +1160,12 @@ export const daytona = defineProvider<
             if (requested && !late) {
               cancelledStarts.add(sessionId);
             }
-            rejectCmd(new Error("killed before start"));
             finish({ exitCode: 137, signal: "SIGKILL", type: "exit" });
+            // Delete before settling the start, so a kill waiting on it
+            // returns only once the session is gone.
             await dropSession();
+            lateKills.delete(sessionId);
+            rejectCmd(new Error("killed before start"));
             return;
           }
           const res = await proc.executeSessionCommand(sessionId, {
