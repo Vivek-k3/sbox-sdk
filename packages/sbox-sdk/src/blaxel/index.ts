@@ -18,12 +18,23 @@
  * - templates build with `ImageInstance` in your workspace (registry image,
  *   or a Dockerfile translated into builder calls).
  *
+ * Credentials are per provider: a `blaxel({ apiKey, workspace })` sends every
+ * request, control plane and data plane, with its own key, so providers with
+ * different keys can share a process. `@blaxel/core` itself keeps one
+ * process-wide login (`initialize()` / its `settings`); the adapter never
+ * writes it, and reads it only when no API key is given at all (ambient mode:
+ * `BL_CLIENT_CREDENTIALS` or `bl login`, one identity per process).
+ *
  * Requires the optional peer dependency `@blaxel/core`.
  */
 import type {
   EnvVar,
+  Preview as BlaxelPreviewModel,
+  PreviewToken as BlaxelPreviewToken,
   SandboxCreateConfiguration,
   SandboxInstance,
+  SandboxSnapshot,
+  Volume,
 } from "@blaxel/core";
 
 import {
@@ -72,17 +83,36 @@ type SandboxLifecycleConfig = NonNullable<
 type ProxyRoute = NonNullable<
   NonNullable<SandboxNetworkConfig["proxy"]>["routing"]
 >[number];
-type BlaxelSnapshot = Awaited<
-  ReturnType<SandboxInstance["snapshots"]["create"]>
->;
-type BlaxelVolume = Awaited<ReturnType<Mod["VolumeInstance"]["get"]>>;
+type SandboxBody = Parameters<Mod["createSandbox"]>[0]["body"];
+/** What `SandboxInstance` is constructed from: a record plus its binding. */
+type SandboxConfig = ConstructorParameters<Mod["SandboxInstance"]>[0];
+/** The SDK's HTTP client type; one is built per provider (see `scopedClient`). */
+type ApiClient = SandboxInstance["process"]["client"];
+type BlaxelSnapshot = SandboxSnapshot;
+type BlaxelVolume = Volume;
+type PreviewModel = BlaxelPreviewModel;
+type PreviewTokenModel = BlaxelPreviewToken;
+interface PageQuery {
+  cursor?: string;
+  limit?: number;
+  q?: string;
+}
+/** A list response: a bare array (older API versions) or a cursor page. */
+type Page<T> = T[] | { data?: T[]; meta?: { nextCursor?: string } };
 type ImageBuilder = ReturnType<Mod["ImageInstance"]["fromRegistry"]>;
-type ImageBuildOptions = Parameters<ImageBuilder["build"]>[0];
 
 export interface BlaxelOptions {
-  /** Blaxel API key. Falls back to `BL_API_KEY` / the Blaxel CLI login. */
+  /**
+   * Blaxel API key. Falls back to `BL_API_KEY`. With a key, this provider
+   * sends it on every request and shares nothing with other providers in the
+   * process. With no key at all the adapter uses the Blaxel SDK's own login
+   * (`BL_CLIENT_CREDENTIALS` or `bl login`), which is one identity per process.
+   */
   apiKey?: string;
-  /** Blaxel workspace. Falls back to `BL_WORKSPACE` / the Blaxel CLI login. */
+  /**
+   * Blaxel workspace. Falls back to `BL_WORKSPACE`. Required with an API key.
+   * Without a key it must name the workspace of the process's Blaxel login.
+   */
   workspace?: string;
   /** Default image when a spec has no `template`. Default `blaxel/base-image:latest`. */
   image?: string;
@@ -511,11 +541,11 @@ function volumeInfo(v: BlaxelVolume): VolumeInfo {
   const created = v.metadata?.createdAt;
   return {
     createdAt: created ? new Date(created) : undefined,
-    id: v.name,
-    name: v.displayName ?? v.name,
+    id: v.metadata.name,
+    name: v.metadata.displayName ?? v.metadata.name,
     raw: v,
-    region: v.region,
-    sizeMB: v.size,
+    region: v.spec?.region,
+    sizeMB: v.spec?.size,
   };
 }
 
@@ -536,10 +566,6 @@ function infoFrom(
     raw,
     state: mapBlaxelState(model.status),
   };
-}
-
-function instanceInfo(inst: SandboxInstance): SandboxInfo {
-  return infoFrom({ metadata: inst.metadata, status: inst.status }, inst);
 }
 
 // ---------------------------------------------------------------------------
@@ -758,35 +784,1017 @@ function dockerConfigFor(
 }
 
 // ---------------------------------------------------------------------------
+// credentials: one binding per provider instance
+// ---------------------------------------------------------------------------
+
+/** What a control-plane call resolves to (the non-throwing hey-api shape). */
+interface ApiResult<T> {
+  data?: T;
+  error?: unknown;
+  response?: Response;
+}
+
+function apiError(
+  res: ApiResult<unknown>,
+  workspace: string | undefined
+): Error {
+  const status = res.response?.status;
+  const body = res.error;
+  const fields =
+    body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  let message = `Blaxel API request failed${status ? ` with status ${status}` : ""}`;
+  if (typeof fields.message === "string" && fields.message) {
+    message = fields.message;
+  } else if (typeof fields.error === "string" && fields.error) {
+    message = fields.error;
+  } else if (typeof body === "string" && body.trim()) {
+    message = body.trim().slice(0, 300);
+  }
+  if ((status === 401 || status === 403) && workspace) {
+    // Name the workspace this provider is bound to, never the key.
+    message += ` (Blaxel workspace '${workspace}')`;
+  }
+  return Object.assign(new Error(message), {
+    code: fields.code,
+    data: body,
+    name: "BlaxelApiError",
+    status,
+  });
+}
+
+async function unwrap<T>(
+  pending: Promise<ApiResult<T>>,
+  workspace: string | undefined
+): Promise<T> {
+  const res = await pending;
+  if (
+    res.response?.ok === false ||
+    (res.data === undefined && res.error !== undefined)
+  ) {
+    throw apiError(res, workspace);
+  }
+  return res.data as T;
+}
+
+/**
+ * Every control-plane request the adapter makes. This table is the only place
+ * that calls `@blaxel/core`'s generated API functions, and each entry passes
+ * `client`, so no call can fall back to the SDK's process-wide client by
+ * omission. `client` is this provider's own (explicit credentials) or
+ * `undefined` (ambient mode: the SDK's own login).
+ */
+function controlPlane(
+  mod: Mod,
+  client: ApiClient | undefined,
+  workspace: string | undefined
+) {
+  const ok = <T>(pending: Promise<ApiResult<T>>): Promise<T> =>
+    unwrap(pending, workspace);
+  return {
+    archiveSandbox: (sandboxName: string) =>
+      ok<SandboxModel>(mod.archiveSandbox({ client, path: { sandboxName } })),
+    /** Raw result: create decides on the status (retry, 504 wait, conflict). */
+    createSandbox: (
+      body: SandboxBody,
+      query: { createIfNotExist?: boolean; upload?: boolean }
+    ): Promise<ApiResult<SandboxModel>> =>
+      mod.createSandbox({
+        body,
+        client,
+        query: query as { createIfNotExist?: boolean },
+      }),
+    createSandboxPreview: (sandboxName: string, body: PreviewModel) =>
+      ok<PreviewModel>(
+        mod.createSandboxPreview({ body, client, path: { sandboxName } })
+      ),
+    createSandboxPreviewToken: (
+      sandboxName: string,
+      previewName: string,
+      expiresAt: Date
+    ) =>
+      ok<PreviewTokenModel>(
+        mod.createSandboxPreviewToken({
+          body: {
+            metadata: { name: `token-${Date.now()}` },
+            spec: { expiresAt: expiresAt.toISOString() },
+          },
+          client,
+          path: { previewName, sandboxName },
+        })
+      ),
+    createSnapshot: (sandboxName: string, name: string | undefined) =>
+      ok<BlaxelSnapshot>(
+        mod.createSnapshot({
+          body: {
+            ...(name === undefined ? {} : { name }),
+            source: { kind: "sandbox", name: sandboxName },
+          },
+          client,
+        })
+      ),
+    createVolume: (body: BlaxelVolume) =>
+      ok<BlaxelVolume>(mod.createVolume({ body, client })),
+    deleteSandbox: (sandboxName: string) =>
+      ok<SandboxModel>(mod.deleteSandbox({ client, path: { sandboxName } })),
+    deleteSnapshot: (snapshotName: string) =>
+      ok<unknown>(mod.deleteSnapshot({ client, path: { snapshotName } })),
+    deleteVolume: (volumeName: string) =>
+      ok<unknown>(mod.deleteVolume({ client, path: { volumeName } })),
+    forkSandbox: (sandboxName: string, targetName: string) =>
+      ok<{ name?: string }>(
+        mod.forkSandbox({
+          body: { targetName, targetType: "sandbox" },
+          client,
+          path: { sandboxName },
+        })
+      ),
+    forkSnapshot: (
+      snapshotName: string,
+      targetName: string,
+      envs: { name: string; value: string }[]
+    ) =>
+      ok<{ name?: string }>(
+        mod.forkSnapshot({
+          body: {
+            targetName,
+            targetType: "sandbox",
+            ...(envs.length > 0 ? { envs } : {}),
+          },
+          client,
+          path: { snapshotName },
+        })
+      ),
+    getSandbox: (sandboxName: string) =>
+      ok<SandboxModel>(mod.getSandbox({ client, path: { sandboxName } })),
+    getSandboxPreview: (sandboxName: string, previewName: string) =>
+      ok<PreviewModel>(
+        mod.getSandboxPreview({ client, path: { previewName, sandboxName } })
+      ),
+    getSnapshot: (snapshotName: string) =>
+      ok<BlaxelSnapshot>(mod.getSnapshot({ client, path: { snapshotName } })),
+    getVolume: (volumeName: string) =>
+      ok<BlaxelVolume>(mod.getVolume({ client, path: { volumeName } })),
+    listSandboxPreviewTokens: (sandboxName: string, previewName: string) =>
+      ok<PreviewTokenModel[]>(
+        mod.listSandboxPreviewTokens({
+          client,
+          path: { previewName, sandboxName },
+        })
+      ),
+    listSandboxPreviews: (sandboxName: string) =>
+      ok<PreviewModel[]>(
+        mod.listSandboxPreviews({ client, path: { sandboxName } })
+      ),
+    listSandboxSnapshots: (sandboxName: string) =>
+      ok<BlaxelSnapshot[]>(
+        mod.listSandboxSnapshots({ client, path: { sandboxName } })
+      ),
+    listSandboxes: (query: PageQuery) =>
+      ok<Page<SandboxModel>>(mod.listSandboxes({ client, query })),
+    listVolumes: (query: PageQuery) =>
+      // The list items are the lite shape; the adapter reads only fields
+      // (name, size, region, createdAt) that both shapes carry.
+      ok<Page<BlaxelVolume>>(
+        mod.listVolumes({ client, query }) as Promise<
+          ApiResult<Page<BlaxelVolume>>
+        >
+      ),
+    restoreSandboxSnapshot: (sandboxName: string, snapshotId: string) =>
+      ok<unknown>(
+        mod.restoreSandboxSnapshot({
+          client,
+          path: { sandboxName, snapshotId },
+        })
+      ),
+    unarchiveSandbox: (sandboxName: string) =>
+      ok<SandboxModel>(mod.unarchiveSandbox({ client, path: { sandboxName } })),
+    updateSandbox: (sandboxName: string, body: SandboxBody) =>
+      ok<SandboxModel>(
+        mod.updateSandbox({ body, client, path: { sandboxName } })
+      ),
+    /** Raw result: the image build reads the upload URL off the response. */
+    uploadSandbox: (
+      sandboxName: string,
+      body: SandboxBody
+    ): Promise<ApiResult<SandboxModel>> =>
+      mod.updateSandbox({
+        body,
+        client,
+        path: { sandboxName },
+        // not in the generated types: asks for a signed upload URL
+        query: { upload: true } as unknown as undefined,
+      }),
+  };
+}
+
+type ControlPlane = ReturnType<typeof controlPlane>;
+
+/** A sandbox record plus the SDK instance that talks to its data plane. */
+interface Bound {
+  /** The object the instance's sub-APIs read; refreshed in place. */
+  config: SandboxConfig;
+  inst: SandboxInstance;
+}
+
+/** One provider's view of Blaxel: its credentials, and nothing process-wide. */
+interface Runtime {
+  mod: Mod;
+  cp: ControlPlane;
+  /** Wrap a sandbox record in an SDK instance bound to this provider. */
+  bind(model: SandboxModel): Bound;
+  /** Refresh a bound sandbox from a newer record, keeping its binding. */
+  rebind(bound: Bound, model: SandboxModel): void;
+  workspace: string | undefined;
+  /** `BL_REGION`, the SDK's default region. */
+  region: string | undefined;
+}
+
+type EnvReader = (name: string) => string | undefined;
+
+/** Blaxel's own view of the environment (`.env`, `blaxel.toml`, process env). */
+function envReader(mod: Mod): EnvReader {
+  const source: Record<string, string | undefined> | undefined =
+    (mod as { env?: Record<string, string | undefined> }).env ??
+    (
+      globalThis as {
+        process?: { env?: Record<string, string | undefined> };
+      }
+    ).process?.env;
+  return (name) => {
+    const v = source?.[name];
+    return typeof v === "string" && v !== "" ? v : undefined;
+  };
+}
+
+function headerValue(headers: unknown, name: string): string | undefined {
+  if (!headers || typeof headers !== "object") {
+    return undefined;
+  }
+  if (typeof (headers as Headers).get === "function") {
+    return (headers as Headers).get(name) ?? undefined;
+  }
+  for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+    if (k.toLowerCase() === name.toLowerCase() && typeof v === "string") {
+      return v;
+    }
+  }
+  return undefined;
+}
+
+const CANNOT_SCOPE =
+  "this @blaxel/core version cannot scope credentials to one provider: the adapter refuses to fall back to the SDK's process-wide credentials. Install a supported @blaxel/core (0.3.x)";
+
+/**
+ * A control-plane client that carries exactly these headers. `@blaxel/core`
+ * does not export `createClient`, but an instance with a forced URL builds a
+ * plain client from that URL and its own headers, with no interceptor reading
+ * the process-wide settings. The result is checked before anything is sent.
+ */
+function scopedClient(
+  mod: Mod,
+  baseUrl: string,
+  headers: Record<string, string>
+): ApiClient {
+  const client = new mod.SandboxInstance({
+    forceUrl: baseUrl,
+    headers,
+    metadata: { name: "sbox-control-plane" },
+    spec: {},
+  }).process.client as ApiClient | undefined;
+  const config = client?.getConfig?.();
+  const requestHooks = (client?.interceptors?.request ?? {}) as {
+    _fns?: unknown[];
+    fns?: unknown[];
+  };
+  const hooked = [
+    ...(requestHooks._fns ?? []),
+    ...(requestHooks.fns ?? []),
+  ].some(Boolean);
+  if (
+    !client ||
+    !config ||
+    hooked ||
+    config.baseUrl !== baseUrl ||
+    headerValue(config.headers, "authorization") !== headers.authorization ||
+    headerValue(config.headers, "x-blaxel-workspace") !==
+      headers["x-blaxel-workspace"]
+  ) {
+    throw new SandboxError("Provider", CANNOT_SCOPE, { provider: PROVIDER });
+  }
+  return client;
+}
+
+// Members of the SDK's `SandboxInstance` that go through its process-wide
+// control-plane client. `@blaxel/core` offers no way to bind them to one
+// provider, so on a handle's `raw` they are refused unless that process-wide
+// login is this provider's own identity. (The handle's own ports, snapshots,
+// stop and destroy do not use them.)
+const RAW_CONTROL_PLANE_APIS = [
+  "previews",
+  "schedules",
+  "sessions",
+  "snapshots",
+] as const;
+const RAW_CONTROL_PLANE_METHODS = [
+  "archive",
+  "delete",
+  "deleteSnapshot",
+  "fork",
+  "listSnapshots",
+  "restore",
+  "snapshot",
+  "unarchive",
+] as const;
+
+/** Refuse `raw`'s control-plane members when `refusal` returns an error. */
+function guardRawControlPlane(
+  inst: SandboxInstance,
+  refusal: (member: string) => SandboxError | undefined
+): void {
+  const members = inst as unknown as Record<string, unknown>;
+  const guarded =
+    (member: string, target: object, fn: (...a: unknown[]) => unknown) =>
+    (...args: unknown[]): unknown => {
+      const denied = refusal(member);
+      // These are all async in the SDK: refuse the same way they fail.
+      return denied ? Promise.reject(denied) : fn.apply(target, args);
+    };
+  for (const api of RAW_CONTROL_PLANE_APIS) {
+    const original = members[api];
+    if (!original || typeof original !== "object") {
+      continue;
+    }
+    Object.defineProperty(inst, api, {
+      configurable: true,
+      enumerable: true,
+      value: new Proxy(original, {
+        get(target, prop) {
+          const value: unknown = Reflect.get(target, prop, target);
+          return typeof value === "function"
+            ? guarded(
+                `${api}.${String(prop)}`,
+                target,
+                value as (...a: unknown[]) => unknown
+              )
+            : value;
+        },
+      }),
+      writable: true,
+    });
+  }
+  for (const method of RAW_CONTROL_PLANE_METHODS) {
+    const original = members[method];
+    if (typeof original !== "function") {
+      continue;
+    }
+    Object.defineProperty(inst, method, {
+      configurable: true,
+      enumerable: false,
+      value: guarded(method, inst, original as (...a: unknown[]) => unknown),
+      writable: true,
+    });
+  }
+}
+
+function openRuntime(mod: Mod, opts: BlaxelOptions): Runtime {
+  const env = envReader(mod);
+  const region = env("BL_REGION");
+  const apiKey = opts.apiKey ?? env("BL_API_KEY");
+
+  if (!apiKey) {
+    // Ambient mode: no key was given, so this provider is the process's own
+    // Blaxel login (BL_CLIENT_CREDENTIALS or `bl login`). That login is one
+    // identity per process by definition; it is read, never written.
+    if (opts.workspace) {
+      let ambient = "";
+      try {
+        ambient = mod.settings.workspace;
+      } catch {
+        // no login resolved
+      }
+      if (ambient !== opts.workspace) {
+        throw new SandboxError(
+          "Unauthorized",
+          `blaxel({ workspace: '${opts.workspace}' }) needs an apiKey (option or BL_API_KEY). Without a key the adapter uses the Blaxel login of this process${ambient ? `, which is in workspace '${ambient}'` : ", and none was found"}; select a login workspace with BL_WORKSPACE, or pass apiKey.`,
+          { provider: PROVIDER }
+        );
+      }
+    }
+    return {
+      bind(model) {
+        const config: SandboxConfig = { ...model };
+        return { config, inst: new mod.SandboxInstance(config) };
+      },
+      cp: controlPlane(mod, undefined, opts.workspace),
+      mod,
+      rebind(bound, model) {
+        Object.assign(bound.config, model);
+      },
+      region,
+      workspace: opts.workspace,
+    };
+  }
+
+  const workspace = opts.workspace ?? env("BL_WORKSPACE");
+  if (!workspace) {
+    throw new SandboxError(
+      "Unauthorized",
+      "Blaxel workspace is missing: pass `workspace` or set BL_WORKSPACE",
+      { provider: PROVIDER }
+    );
+  }
+  const prod = (env("BL_ENV") ?? "prod") === "prod";
+  const baseUrl = (
+    env("BL_API_URL") ??
+    (prod ? "https://api.blaxel.ai/v0" : "https://api.blaxel.dev/v0")
+  ).replace(/\/+$/, "");
+  const runUrl = (
+    env("BL_RUN_URL") ??
+    (prod ? "https://run.blaxel.ai" : "https://run.blaxel.dev")
+  ).replace(/\/+$/, "");
+  // Constants of the installed SDK build; no credentials are read from it.
+  let apiVersion: string | undefined;
+  let sdkVersion = "unknown";
+  try {
+    apiVersion = mod.settings.apiVersion;
+    sdkVersion = mod.settings.version;
+  } catch {
+    // older builds: let the API pick its default version
+  }
+  const headers: Record<string, string> = Object.freeze({
+    authorization: `Bearer ${apiKey}`,
+    "x-blaxel-workspace": workspace,
+    ...(apiVersion ? { "Blaxel-Version": apiVersion } : {}),
+    "User-Agent": `blaxel/sdk/typescript/${sdkVersion} sbox-sdk`,
+  });
+  const client = scopedClient(mod, baseUrl, headers);
+
+  const rawRefusal = (member: string): SandboxError | undefined => {
+    let authorization: string | undefined;
+    let ambientWorkspace: string | undefined;
+    try {
+      authorization = mod.settings.authorization;
+      ambientWorkspace = mod.settings.workspace;
+    } catch {
+      // no process-wide login
+    }
+    if (
+      authorization === headers.authorization &&
+      ambientWorkspace === workspace
+    ) {
+      return undefined; // the process-wide login is this same identity
+    }
+    return new SandboxError(
+      "NotSupported",
+      `raw.${member} goes through @blaxel/core's process-wide login, which is not this provider's credentials. Use the sandbox handle for ports, snapshots, stop and destroy; raw.fs, raw.process and raw.fetch are bound to this provider.`,
+      { provider: PROVIDER }
+    );
+  };
+
+  const sandboxUrl = (model: SandboxModel): string => {
+    const name = model.metadata.name;
+    // Same precedence as the SDK: a URL forced for this sandbox through the
+    // environment, then the sandbox's own URL, then the workspace route.
+    const forced = (
+      mod as { getForcedUrl?: Mod["getForcedUrl"] }
+    ).getForcedUrl?.("sandbox", name);
+    const url =
+      (forced ? String(forced) : undefined) ??
+      model.metadata.url ??
+      `${runUrl}/${workspace}/sandboxes/${name}`;
+    return url.replace(/\/+$/, "");
+  };
+
+  return {
+    bind(model) {
+      // `forceUrl` + `headers` make every data-plane request of this instance
+      // (process, fs, port fetch, log streams, reconnects) use these headers
+      // instead of the process-wide settings. `headers` is non-enumerable so
+      // the key does not show up when a handle's `raw` is logged or serialized.
+      const config: SandboxConfig = { ...model, forceUrl: sandboxUrl(model) };
+      Object.defineProperty(config, "headers", {
+        configurable: false,
+        enumerable: false,
+        value: headers,
+        writable: false,
+      });
+      const inst = new mod.SandboxInstance(config);
+      guardRawControlPlane(inst, rawRefusal);
+      return { config, inst };
+    },
+    cp: controlPlane(mod, client, workspace),
+    mod,
+    rebind(bound, model) {
+      Object.assign(bound.config, model, { forceUrl: sandboxUrl(model) });
+    },
+    region,
+    workspace,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// control-plane flows the SDK only offers through its process-wide client
+// ---------------------------------------------------------------------------
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+// Follow `meta.nextCursor` until the listing ends, yielding every item.
+async function* paged<T>(
+  fetchPage: (query: PageQuery) => Promise<Page<T>>,
+  query: PageQuery
+): AsyncGenerator<T> {
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await fetchPage(cursor ? { ...query, cursor } : query);
+    const items = Array.isArray(page) ? page : (page?.data ?? []);
+    yield* items;
+    const next = Array.isArray(page) ? undefined : page?.meta?.nextCursor;
+    if (!next) {
+      return;
+    }
+    if (seen.has(next)) {
+      throw new SandboxError(
+        "Provider",
+        "Blaxel pagination returned a repeated cursor",
+        { provider: PROVIDER }
+      );
+    }
+    seen.add(next);
+    cursor = next;
+  }
+}
+
+/** Shorthand create configuration → the API's sandbox body (SDK defaults). */
+function sandboxBody(
+  config: SandboxCreateConfiguration,
+  region: string | undefined
+): SandboxBody {
+  return {
+    metadata: { labels: config.labels, name: config.name },
+    spec: {
+      lifecycle: config.lifecycle,
+      network: config.network,
+      region: config.region || region,
+      runtime: {
+        envs: config.envs?.length ? config.envs : undefined,
+        generation: "mk3",
+        image: config.image || DEFAULT_IMAGE,
+        memory: config.memory || 4096,
+        ports: config.ports?.length ? config.ports : undefined,
+        ...(config.ttl ? { ttl: config.ttl } : {}),
+      },
+      volumes: config.volumes?.length ? config.volumes : undefined,
+    },
+  } as SandboxBody;
+}
+
+// A create the API rejects at its credential check for a moment (generic 403
+// UNAUTHORIZED, or 503 AUTHENTICATION_UNAVAILABLE) is answered before anything
+// is created, so it is safe to send again. Same budget as the Blaxel SDK.
+const CREATE_AUTH_RETRIES = 2;
+const CREATE_GATEWAY_TIMEOUT_MAX_WAIT_MS = 120_000;
+const ARCHIVE_MAX_WAIT_MS = 1_800_000;
+const ARCHIVE_ENTRY_MAX_WAIT_MS = 30_000;
+const ARCHIVE_POLL_MS = 2000;
+const BUILD_TIMEOUT_MS = 900_000;
+const BUILD_POLL_MS = 3000;
+
+async function createSandboxRecord(
+  rt: Runtime,
+  body: SandboxBody,
+  createIfNotExist: boolean
+): Promise<SandboxModel> {
+  for (let attempt = 1; ; attempt++) {
+    const res = await rt.cp.createSandbox(
+      body,
+      createIfNotExist ? { createIfNotExist } : {}
+    );
+    if (res.response?.ok !== false && res.data !== undefined) {
+      return res.data;
+    }
+    const status = res.response?.status;
+    const code = errorCodeString(res.error);
+    const transientAuth =
+      (status === 403 && code === "UNAUTHORIZED") ||
+      (status === 503 && code === "AUTHENTICATION_UNAVAILABLE");
+    if (transientAuth && attempt <= CREATE_AUTH_RETRIES) {
+      await sleep(Math.min(2000, 500 * 2 ** (attempt - 1)));
+      continue;
+    }
+    const err = apiError(res, rt.workspace);
+    const name = body.metadata?.name;
+    if (status === 504 && name) {
+      // The edge gave up on the connection while the control plane is still
+      // deploying: wait for the record instead of failing the create.
+      return waitAfterCreateTimeout(rt, name, err);
+    }
+    throw err;
+  }
+}
+
+async function waitAfterCreateTimeout(
+  rt: Runtime,
+  name: string,
+  createError: Error
+): Promise<SandboxModel> {
+  const deadline = Date.now() + CREATE_GATEWAY_TIMEOUT_MAX_WAIT_MS;
+  for (let attempt = 1; Date.now() < deadline; attempt++) {
+    await sleep(Math.min(5000, 1000 * 2 ** (attempt - 1)));
+    let current: SandboxModel;
+    try {
+      current = await rt.cp.getSandbox(name);
+    } catch (error) {
+      if (isNotFound(error)) {
+        continue; // the record can lag behind the accepted create
+      }
+      throw error;
+    }
+    if (current.status === "DEPLOYED") {
+      return current;
+    }
+    if (current.status === "FAILED") {
+      throw new SandboxError(
+        "Provider",
+        `sandbox '${name}' failed to deploy after the create timed out at the edge`,
+        { cause: createError, provider: PROVIDER }
+      );
+    }
+  }
+  throw createError;
+}
+
+/** Wait until an archive or a restore, launched in the background, is done. */
+async function waitForStatus(
+  rt: Runtime,
+  name: string,
+  launched: SandboxModel,
+  target: string,
+  pending: ReadonlySet<string>,
+  entry: string,
+  action: string
+): Promise<SandboxModel> {
+  if (launched.status === target) {
+    return launched;
+  }
+  const deadline = Date.now() + ARCHIVE_MAX_WAIT_MS;
+  const entryDeadline = Date.now() + ARCHIVE_ENTRY_MAX_WAIT_MS;
+  let started = false;
+  for (;;) {
+    await sleep(ARCHIVE_POLL_MS);
+    const current = await rt.cp.getSandbox(name);
+    const status = current.status ?? "";
+    if (status === target) {
+      return current;
+    }
+    if (pending.has(status)) {
+      started = true;
+    } else if (status === entry && !started && Date.now() < entryDeadline) {
+      continue;
+    } else {
+      throw new SandboxError(
+        "Provider",
+        `sandbox '${name}' is ${status || "in an unknown state"} while it should ${action}`,
+        { provider: PROVIDER }
+      );
+    }
+    if (Date.now() >= deadline) {
+      throw new SandboxError(
+        "Timeout",
+        `sandbox '${name}' is still ${status} after waiting to ${action}`,
+        { provider: PROVIDER }
+      );
+    }
+  }
+}
+
+async function archiveRecord(rt: Runtime, name: string): Promise<SandboxModel> {
+  return waitForStatus(
+    rt,
+    name,
+    await rt.cp.archiveSandbox(name),
+    "ARCHIVED",
+    new Set(["ARCHIVING"]),
+    "DEPLOYED",
+    "archive"
+  );
+}
+
+async function unarchiveRecord(
+  rt: Runtime,
+  name: string
+): Promise<SandboxModel> {
+  return waitForStatus(
+    rt,
+    name,
+    await rt.cp.unarchiveSandbox(name),
+    "DEPLOYED",
+    new Set(["UNARCHIVING", "DEPLOYING", "BUILDING", "UPLOADING"]),
+    "ARCHIVED",
+    "unarchive"
+  );
+}
+
+function isArchived(status: string | undefined): boolean {
+  return status === "ARCHIVED" || status === "ARCHIVING";
+}
+
+/** `previews.createIfNotExists`, against this provider's client. */
+async function ensurePreview(
+  rt: Runtime,
+  sandboxName: string,
+  preview: { name: string; port: number; public: boolean }
+): Promise<PreviewModel> {
+  try {
+    return await rt.cp.getSandboxPreview(sandboxName, preview.name);
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+  }
+  try {
+    return await rt.cp.createSandboxPreview(sandboxName, {
+      metadata: { name: preview.name },
+      spec: { port: preview.port, public: preview.public },
+    });
+  } catch (error) {
+    if (mapBlaxelError(error)?.code !== "Conflict") {
+      throw error;
+    }
+    return rt.cp.getSandboxPreview(sandboxName, preview.name);
+  }
+}
+
+/** Reuse a preview token with at least an hour left, or mint a new one. */
+async function previewToken(
+  rt: Runtime,
+  sandboxName: string,
+  previewName: string,
+  ttlMs: number
+): Promise<{ expiresAt: Date; value: string }> {
+  const now = Date.now();
+  const ceiling = now + ttlMs;
+  const minValid = now + Math.min(3_600_000, ttlMs);
+  let best: { expiresAt: Date; value: string } | undefined;
+  for (const token of await rt.cp.listSandboxPreviewTokens(
+    sandboxName,
+    previewName
+  )) {
+    const spec = token?.spec;
+    const expiry = spec?.expiresAt ? Date.parse(spec.expiresAt) : Number.NaN;
+    if (
+      !spec?.token ||
+      spec.expired === true ||
+      !Number.isFinite(expiry) ||
+      expiry < minValid ||
+      expiry > ceiling
+    ) {
+      continue;
+    }
+    if (!best || expiry > best.expiresAt.getTime()) {
+      best = { expiresAt: new Date(expiry), value: spec.token };
+    }
+  }
+  if (best) {
+    return best;
+  }
+  const expiresAt = new Date(ceiling);
+  const created = await rt.cp.createSandboxPreviewToken(
+    sandboxName,
+    previewName,
+    expiresAt
+  );
+  return { expiresAt, value: created.spec?.token ?? "" };
+}
+
+// Build settings the control plane signed into the upload URL travel back as
+// matching x-amz-meta-* headers, or storage rejects the upload.
+const BUILD_UPLOAD_LABELS = [
+  "x-blaxel-builder",
+  "x-blaxel-experimental",
+  "x-blaxel-build-memory",
+  "x-blaxel-build-volume",
+  "x-blaxel-build-region",
+  "x-blaxel-build-cache",
+];
+
+function uploadHeaders(
+  labels: Record<string, string> | undefined,
+  uploadUrl: string
+): Record<string, string> {
+  const query = new URL(uploadUrl).searchParams;
+  const signedList =
+    query.get("X-Amz-SignedHeaders") ?? query.get("X-Goog-SignedHeaders");
+  const signed = signedList
+    ? new Set(signedList.split(";").map((h) => h.trim().toLowerCase()))
+    : undefined;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/zip",
+  };
+  for (const name of BUILD_UPLOAD_LABELS) {
+    const value = labels?.[name];
+    const header = `x-amz-meta-${name}`;
+    if (
+      typeof value === "string" &&
+      value !== "" &&
+      value.length <= 64 &&
+      (!signed || signed.has(header))
+    ) {
+      headers[header] = value;
+    }
+  }
+  return headers;
+}
+
+/**
+ * The SDK's image builder with its helpers that touch no credentials. These
+ * are private in its typings; `buildImage` checks they exist before use.
+ */
+interface ImageInternals {
+  _createZip(buildDir: string): Promise<Uint8Array>;
+  _prepareForSandbox(sandboxVersion?: string): {
+    writeTemp(): string;
+  };
+}
+
+/**
+ * Build and deploy an image as a sandbox. `ImageInstance.build()` can only
+ * authenticate with the process-wide settings, so it is never called: the
+ * image is prepared and zipped with the SDK's credential-free helpers, and
+ * the create, upload and polling requests are made here with this provider's
+ * client.
+ */
+async function buildImage(
+  rt: Runtime,
+  img: ImageBuilder,
+  options: {
+    name: string;
+    memory?: number;
+    dockerConfig?: Record<string, unknown>;
+    onStatusChange: (status: string) => void;
+    fetch?: typeof fetch;
+  }
+): Promise<SandboxModel> {
+  const internals = img as unknown as Partial<ImageInternals>;
+  if (
+    typeof internals._prepareForSandbox !== "function" ||
+    typeof internals._createZip !== "function"
+  ) {
+    throw new SandboxError(
+      "NotSupported",
+      "this @blaxel/core version has no image builder the adapter can run with per-provider credentials",
+      { provider: PROVIDER }
+    );
+  }
+  nodeFs ??= await import("node:fs");
+  nodePath ??= await import("node:path");
+  const fs = nodeFs;
+  const path = nodePath;
+  const { name } = options;
+  const buildDir = internals._prepareForSandbox("latest").writeTemp();
+  try {
+    if (options.dockerConfig) {
+      // Where `bl deploy` puts registry credentials in the build context; the
+      // builder pulls FROM images with them and leaves the file out.
+      const configPath = path.join(buildDir, ".docker", "config.json");
+      fs.mkdirSync(path.dirname(configPath), { recursive: true });
+      fs.writeFileSync(configPath, JSON.stringify(options.dockerConfig), {
+        mode: 0o600,
+      });
+    }
+    const zip = await internals._createZip(buildDir);
+    const body = {
+      metadata: { labels: { [TEMPLATE_AUTO_LABEL]: "true" }, name },
+      spec: { runtime: { memory: options.memory ?? 4096 } },
+    } as SandboxBody;
+
+    // Update the sandbox if it exists, else create it; either answers with a
+    // signed upload URL for the build context.
+    let res = await rt.cp.uploadSandbox(name, body);
+    if (res.response?.status === 404) {
+      res = await rt.cp.createSandbox(body, { upload: true });
+    }
+    if (res.response?.ok === false || !res.response) {
+      throw apiError(res, rt.workspace);
+    }
+    const uploadUrl = res.response.headers.get("x-blaxel-upload-url");
+    if (!uploadUrl) {
+      throw new SandboxError(
+        "Provider",
+        "Blaxel returned no upload URL for the image build",
+        { provider: PROVIDER }
+      );
+    }
+    // The upload URL is pre-signed: it is sent without this provider's key.
+    const uploaded = await (options.fetch ?? globalThis.fetch)(uploadUrl, {
+      body: zip as BodyInit,
+      headers: uploadHeaders(
+        res.data?.metadata?.labels ?? body.metadata?.labels,
+        uploadUrl
+      ),
+      method: "PUT",
+    });
+    if (uploaded.status >= 400) {
+      throw new SandboxError(
+        "Provider",
+        `image upload failed with status ${uploaded.status}`,
+        { provider: PROVIDER, status: uploaded.status }
+      );
+    }
+
+    const deadline = Date.now() + BUILD_TIMEOUT_MS;
+    let last: string | undefined;
+    let buildStarted = false;
+    // Poll quickly at first (a cached build is done in a moment), then settle
+    // on the builder's usual cadence.
+    for (let poll = 0; ; poll++) {
+      let current: SandboxModel | undefined;
+      try {
+        current = await rt.cp.getSandbox(name);
+      } catch (error) {
+        if (mapBlaxelError(error)?.code === "Unauthorized") {
+          throw error;
+        }
+        // any other read error: keep polling, like the SDK builder
+      }
+      const status = current?.status;
+      if (status && status !== last) {
+        last = status;
+        options.onStatusChange(status);
+      }
+      if (status && status !== "DEPLOYED") {
+        buildStarted = true;
+      }
+      if (status === "FAILED") {
+        throw new SandboxError(
+          "Provider",
+          `deployment failed for sandbox '${name}'`,
+          { provider: PROVIDER }
+        );
+      }
+      if (status === "TERMINATED") {
+        throw new SandboxError("Provider", `sandbox '${name}' was terminated`, {
+          provider: PROVIDER,
+        });
+      }
+      // A rebuild starts out DEPLOYED: only a DEPLOYED seen after the build
+      // began is the result.
+      if (current && status === "DEPLOYED" && buildStarted) {
+        return current;
+      }
+      if (Date.now() >= deadline) {
+        throw new SandboxError(
+          "Timeout",
+          `deployment of '${name}' timed out after ${BUILD_TIMEOUT_MS / 1000} seconds`,
+          { provider: PROVIDER }
+        );
+      }
+      await sleep(Math.min(BUILD_POLL_MS, 250 * 2 ** poll));
+    }
+  } finally {
+    // writeTemp() puts the build dir inside a `blaxel-image-*` temp dir of its
+    // own. Remove that parent only when it is one; never a shared directory.
+    const parent = path.resolve(buildDir, "..");
+    const target = path.basename(parent).startsWith("blaxel-image-")
+      ? parent
+      : buildDir;
+    try {
+      fs.rmSync(target, { force: true, recursive: true });
+    } catch {
+      // best effort
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // provider
 // ---------------------------------------------------------------------------
 
 /**
- * Blaxel provider. `initialize()` configures the Blaxel SDK process-wide, so
- * two `blaxel()` providers with different credentials in one process share the
- * last one configured.
+ * Blaxel provider. Each `blaxel()` call holds its own credentials: with an
+ * API key (option or `BL_API_KEY`) every request it makes carries that key
+ * and workspace, whatever other providers exist in the process. It never
+ * calls `initialize()` and never writes `@blaxel/core`'s process-wide
+ * settings.
  */
 export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
   (opts = {}) => {
-    let modPromise: Promise<Mod> | undefined;
-    const load = (): Promise<Mod> => {
-      modPromise ??= import("@blaxel/core").then((mod) => {
-        if (opts.apiKey || opts.workspace) {
-          mod.initialize({
-            ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
-            ...(opts.workspace ? { workspace: opts.workspace } : {}),
-          });
-        }
-        return mod;
-      });
-      return modPromise;
+    let rtPromise: Promise<Runtime> | undefined;
+    const load = (): Promise<Runtime> => {
+      rtPromise ??= import("@blaxel/core").then((mod) =>
+        openRuntime(mod, opts)
+      );
+      return rtPromise;
     };
     const tokenTtl = opts.previewTokenTtlMs ?? 24 * 60 * 60 * 1000;
 
     const makeHandle = (
-      mod: Mod,
-      inst: SandboxInstance
+      rt: Runtime,
+      bound: Bound
     ): DriverHandle<SandboxInstance> => {
+      const { cp } = rt;
+      const { inst, config } = bound;
       const name = inst.metadata.name;
       const procs = new Set<string>();
 
@@ -895,12 +1903,12 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
         },
 
         async deleteSnapshot(ref: string): Promise<void> {
-          await mod.Snapshot.delete(ref);
+          await cp.deleteSnapshot(ref);
         },
 
         async destroy(): Promise<void> {
           try {
-            await inst.delete();
+            await cp.deleteSandbox(name);
           } catch (error) {
             if (!isNotFound(error)) {
               throw error;
@@ -915,25 +1923,30 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
           popts: { private?: boolean }
         ): Promise<Preview> {
           const isPrivate = !!popts.private;
-          const preview = await inst.previews.createIfNotExists({
+          const preview = await ensurePreview(rt, name, {
             name: `sbox-${port}-${isPrivate ? "private" : "public"}`,
             port,
             public: !isPrivate,
           });
+          const url = preview.spec?.url ?? "";
           if (!isPrivate) {
-            return { auth: { type: "public" }, port, url: preview.url };
+            return { auth: { type: "public" }, port, url };
           }
           const expiresAt = new Date(Date.now() + tokenTtl);
-          const token = await preview.tokens.create(expiresAt);
+          const token = await cp.createSandboxPreviewToken(
+            name,
+            preview.metadata.name,
+            expiresAt
+          );
           return {
             auth: {
               param: PREVIEW_TOKEN_PARAM,
-              token: token.value,
+              token: token.spec?.token ?? "",
               type: "query",
             },
             expiresAt,
             port,
-            url: preview.url,
+            url,
           };
         },
 
@@ -941,9 +1954,9 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
           const out: DriverHandle<SandboxInstance>[] = [];
           for (let i = 0; i < count; i++) {
             const target = `${name.slice(0, MAX_NAME - 9)}-f${shortId()}`;
-            const res = await inst.fork(target);
+            const res = await cp.forkSandbox(name, target);
             out.push(
-              makeHandle(mod, await mod.SandboxInstance.get(res.name ?? target))
+              makeHandle(rt, rt.bind(await cp.getSandbox(res.name ?? target)))
             );
           }
           return out;
@@ -951,7 +1964,8 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
 
         async getInfo(): Promise<SandboxInfo> {
           try {
-            return instanceInfo(await mod.SandboxInstance.get(name));
+            const model = await cp.getSandbox(name);
+            return infoFrom(model, rt.bind(model).inst);
           } catch (error) {
             if (isNotFound(error)) {
               return {
@@ -991,24 +2005,30 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
 
         async listPorts(): Promise<Preview[]> {
           const out: Preview[] = [];
-          for (const p of await inst.previews.list()) {
+          for (const p of await cp.listSandboxPreviews(name)) {
             const port = p.spec?.port;
             if (port === undefined) {
               continue;
             }
+            const url = p.spec?.url ?? "";
             if (p.spec?.public) {
-              out.push({ auth: { type: "public" }, port, url: p.url });
+              out.push({ auth: { type: "public" }, port, url });
             } else {
-              const token = await p.tokens.createIfExpired();
+              const token = await previewToken(
+                rt,
+                name,
+                p.metadata.name,
+                tokenTtl
+              );
               out.push({
                 auth: {
                   param: PREVIEW_TOKEN_PARAM,
                   token: token.value,
                   type: "query",
                 },
-                expiresAt: new Date(token.expiresAt),
+                expiresAt: token.expiresAt,
                 port,
-                url: p.url,
+                url,
               });
             }
           }
@@ -1023,7 +2043,7 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
         },
 
         async listSnapshots(): Promise<SnapshotRef[]> {
-          return (await inst.snapshots.list()).map(snapshotRef);
+          return (await cp.listSandboxSnapshots(name)).map(snapshotRef);
         },
 
         async mkdir(path: string): Promise<void> {
@@ -1059,23 +2079,38 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
         },
 
         async restoreSnapshot(ref: string): Promise<void> {
-          await inst.snapshots.restore(ref);
+          await cp.restoreSandboxSnapshot(name, ref);
         },
 
         async setEgressPolicy(policy: EgressPolicy): Promise<void> {
           const network = toBlaxelNetwork(policy) ?? {};
-          const firewall = inst.spec?.network?.firewall;
-          await mod.SandboxInstance.updateNetwork(name, {
-            network: firewall ? { ...network, firewall } : network,
-          });
+          const current = await cp.getSandbox(name);
+          const firewall = current.spec?.network?.firewall;
+          await cp.updateSandbox(name, {
+            ...current,
+            spec: {
+              ...current.spec,
+              network: firewall ? { ...network, firewall } : network,
+            },
+          } as SandboxBody);
         },
 
         async setTimeout(ttlMs: number): Promise<void> {
-          await mod.SandboxInstance.updateTtl(name, blaxelDuration(ttlMs, 300));
+          const current = await cp.getSandbox(name);
+          await cp.updateSandbox(name, {
+            ...current,
+            spec: {
+              ...current.spec,
+              runtime: {
+                ...current.spec?.runtime,
+                ttl: blaxelDuration(ttlMs, 300),
+              },
+            },
+          } as SandboxBody);
         },
 
         async snapshot(sopts: { name?: string }): Promise<SnapshotRef> {
-          return snapshotRef(await inst.snapshots.create(sopts.name));
+          return snapshotRef(await cp.createSnapshot(name, sopts.name));
         },
 
         async spawn(cmd: string, eopts: ExecOptions): Promise<DriverProcess> {
@@ -1147,13 +2182,13 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
         },
 
         async stop(): Promise<void> {
-          await inst.archive();
+          rt.rebind(bound, await archiveRecord(rt, name));
         },
 
         async resume(): Promise<void> {
           // Brings an archived (stopped) sandbox back; a no-op when running.
-          if (inst.status === "ARCHIVED" || inst.status === "ARCHIVING") {
-            await inst.unarchive();
+          if (isArchived(config.status)) {
+            rt.rebind(bound, await unarchiveRecord(rt, name));
           }
         },
 
@@ -1250,50 +2285,52 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
       };
     };
 
+    /** Replace the labels of a sandbox (read, then write back). */
+    const setLabels = async (
+      rt: Runtime,
+      name: string,
+      labels: Record<string, string>
+    ): Promise<SandboxModel> => {
+      const current = await rt.cp.getSandbox(name);
+      return rt.cp.updateSandbox(name, {
+        ...current,
+        metadata: { ...current.metadata, labels },
+      } as SandboxBody);
+    };
+
     /** Boot from a snapshot: fork the workspace snapshot into a new sandbox. */
     const createFromSnapshot = async (
-      mod: Mod,
+      rt: Runtime,
       spec: ResolvedSandboxSpec,
       name: string
-    ): Promise<SandboxInstance> => {
-      const snap = await mod.Snapshot.get(spec.fromSnapshot!);
+    ): Promise<SandboxModel> => {
+      const snap = await rt.cp.getSnapshot(spec.fromSnapshot!);
       const envs = Object.entries(spec.env ?? {}).map(([k, v]) => ({
         name: k,
         value: v,
       }));
-      const res = await snap.fork(name, envs.length > 0 ? { envs } : {});
+      const res = await rt.cp.forkSnapshot(snap.id, name, envs);
       const target = res.name ?? name;
       if (spec.metadata && Object.keys(spec.metadata).length > 0) {
-        return mod.SandboxInstance.updateMetadata(target, {
-          labels: { ...spec.metadata },
-        });
+        return setLabels(rt, target, { ...spec.metadata });
       }
-      return mod.SandboxInstance.get(target);
+      return rt.cp.getSandbox(target);
     };
 
     const templates: DriverTemplates = {
-      async build(spec, bopts) {
-        const mod = await load();
+      async build(spec, bopts, ctx) {
+        const rt = await load();
+        const { mod } = rt;
         let img: ImageBuilder;
         let tmpDir: string | undefined;
         let ctxDir: string | undefined;
+        let dockerConfig: Record<string, unknown> | undefined;
         const source = spec.source;
-        const buildOpts: ImageBuildOptions = {
-          name: spec.name,
-          onStatusChange: (status) =>
-            bopts.onEvent({ line: status, step: "deploy", type: "log" }),
-          ...(spec.resources?.memoryMB
-            ? { memory: spec.resources.memoryMB }
-            : {}),
-        };
         try {
           if ("image" in source && source.image !== undefined) {
             img = mod.ImageInstance.fromRegistry(source.image);
             if (source.registryAuth) {
-              buildOpts.dockerConfig = dockerConfigFor(
-                source.image,
-                source.registryAuth
-              );
+              dockerConfig = dockerConfigFor(source.image, source.registryAuth);
             }
           } else if (
             "dockerfile" in source &&
@@ -1349,14 +2386,19 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
           }
           img = img.label({ [TEMPLATE_KEY_LABEL]: spec.cacheKey });
           bopts.onEvent({ status: "building", type: "status" });
-          const built = await img.build(buildOpts);
+          const built = await buildImage(rt, img, {
+            dockerConfig,
+            fetch: ctx?.fetch,
+            memory: spec.resources?.memoryMB,
+            name: spec.name,
+            onStatusChange: (status) =>
+              bopts.onEvent({ line: status, step: "deploy", type: "log" }),
+          });
           // Tag the backing sandbox so lookup(cacheKey) finds it again.
           try {
-            await mod.SandboxInstance.updateMetadata(spec.name, {
-              labels: {
-                ...built.metadata?.labels,
-                [TEMPLATE_KEY_LABEL]: spec.cacheKey,
-              },
+            await setLabels(rt, spec.name, {
+              ...built.metadata?.labels,
+              [TEMPLATE_KEY_LABEL]: spec.cacheKey,
             });
           } catch {
             // best effort: the name still encodes the cache key by default
@@ -1370,8 +2412,8 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
       },
 
       async *list() {
-        const mod = await load();
-        for await (const sb of await mod.SandboxInstance.list()) {
+        const rt = await load();
+        for await (const sb of paged(rt.cp.listSandboxes, {})) {
           const labels = sb.metadata.labels ?? {};
           if (labels[TEMPLATE_KEY_LABEL]) {
             yield templateRef(
@@ -1384,12 +2426,12 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
       },
 
       async lookup(idOrKey) {
-        const mod = await load();
+        const rt = await load();
         const bare = idOrKey.replace(/^sandbox\//, "").replace(/:[^/]*$/, "");
         const candidates = [...new Set([bare, defaultTemplateName(idOrKey)])];
         for (const c of candidates) {
           try {
-            const sb = await mod.SandboxInstance.get(c);
+            const sb = await rt.cp.getSandbox(c);
             const labels = sb.metadata.labels ?? {};
             const isTemplate =
               labels[TEMPLATE_KEY_LABEL] !== undefined ||
@@ -1408,7 +2450,8 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
           }
         }
         // Custom-named template: find it by its cache-key label.
-        for await (const sb of await mod.SandboxInstance.list(
+        for await (const sb of paged(
+          rt.cp.listSandboxes,
           idOrKey.length >= 2 ? { q: idOrKey } : {}
         )) {
           const labels = sb.metadata.labels ?? {};
@@ -1429,25 +2472,23 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
 
     const volumes: DriverVolumes = {
       async create(spec) {
-        const mod = await load();
+        const rt = await load();
+        const region = spec.region ?? opts.region ?? rt.region;
         return volumeInfo(
-          await mod.VolumeInstance.create({
-            name: spec.name,
-            ...(spec.sizeMB ? { size: spec.sizeMB } : {}),
-            ...((spec.region ?? opts.region)
-              ? { region: spec.region ?? opts.region }
-              : {}),
+          await rt.cp.createVolume({
+            metadata: { displayName: spec.name, name: spec.name },
+            spec: { size: spec.sizeMB || 1024, ...(region ? { region } : {}) },
           })
         );
       },
       async delete(id) {
-        const mod = await load();
-        await mod.VolumeInstance.delete(id);
+        const rt = await load();
+        await rt.cp.deleteVolume(id);
       },
       async get(idOrName) {
-        const mod = await load();
+        const rt = await load();
         try {
-          return volumeInfo(await mod.VolumeInstance.get(idOrName));
+          return volumeInfo(await rt.cp.getVolume(idOrName));
         } catch (error) {
           if (isNotFound(error)) {
             return undefined;
@@ -1456,36 +2497,35 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
         }
       },
       async *list() {
-        const mod = await load();
-        for await (const v of await mod.VolumeInstance.list()) {
+        const rt = await load();
+        for await (const v of paged(rt.cp.listVolumes, {})) {
           yield volumeInfo(v);
         }
       },
     };
 
     const unarchiveIfNeeded = async (
-      inst: SandboxInstance
-    ): Promise<SandboxInstance> => {
-      if (inst.status === "ARCHIVED" || inst.status === "ARCHIVING") {
-        return inst.unarchive();
-      }
-      return inst;
-    };
+      rt: Runtime,
+      model: SandboxModel
+    ): Promise<SandboxModel> =>
+      isArchived(model.status)
+        ? unarchiveRecord(rt, model.metadata.name)
+        : model;
 
     const provider: SandboxProvider<BlaxelCaps, BlaxelRaw> = {
       capabilities: BLAXEL_CAPS,
 
       async connect(id: string): Promise<DriverHandle<SandboxInstance>> {
-        const mod = await load();
-        const inst = await unarchiveIfNeeded(await mod.SandboxInstance.get(id));
-        return makeHandle(mod, inst);
+        const rt = await load();
+        const model = await unarchiveIfNeeded(rt, await rt.cp.getSandbox(id));
+        return makeHandle(rt, rt.bind(model));
       },
 
       async create(
         spec: ResolvedSandboxSpec,
         ctx: CallContext
       ): Promise<DriverHandle<SandboxInstance>> {
-        const mod = await load();
+        const rt = await load();
         // A deterministic name makes a retried create return the same sandbox.
         const name =
           spec.name ??
@@ -1493,39 +2533,49 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
             ? await nameFromIdempotencyKey(ctx.idempotencyKey)
             : `sbox-${shortId()}${shortId()}`);
         if (spec.fromSnapshot) {
-          return makeHandle(mod, await createFromSnapshot(mod, spec, name));
+          return makeHandle(
+            rt,
+            rt.bind(await createFromSnapshot(rt, spec, name))
+          );
         }
-        const config = createConfig(spec, name);
-        const inst = spec.name
-          ? await mod.SandboxInstance.create(config)
-          : await mod.SandboxInstance.createIfNotExists(config);
-        return makeHandle(mod, inst);
+        // An explicit name must be free (409 → Conflict); a derived one
+        // returns the sandbox already holding it.
+        const model = await createSandboxRecord(
+          rt,
+          sandboxBody(createConfig(spec, name), rt.region),
+          !spec.name
+        );
+        return makeHandle(rt, rt.bind(model));
       },
 
       flags: BLAXEL_FLAGS,
 
       async getOrCreate(spec): Promise<DriverHandle<SandboxInstance>> {
-        const mod = await load();
-        const existing = await mod.SandboxInstance.createIfNotExists(
-          createConfig({ ...spec, fromSnapshot: undefined }, spec.name)
+        const rt = await load();
+        const existing = await createSandboxRecord(
+          rt,
+          sandboxBody(
+            createConfig({ ...spec, fromSnapshot: undefined }, spec.name),
+            rt.region
+          ),
+          true
         );
-        return makeHandle(mod, await unarchiveIfNeeded(existing));
+        return makeHandle(rt, rt.bind(await unarchiveIfNeeded(rt, existing)));
       },
 
       async *list(filter: ListFilter | undefined): AsyncIterable<SandboxInfo> {
-        const mod = await load();
+        const rt = await load();
         const wanted = Object.entries(filter?.metadata ?? {});
         const firstValue = wanted[0]?.[1];
-        const page = await mod.SandboxInstance.list({
+        let n = 0;
+        for await (const model of paged(rt.cp.listSandboxes, {
           limit: Math.min(200, Math.max(1, filter?.limit ?? 100)),
           ...(firstValue && firstValue.length >= 2 ? { q: firstValue } : {}),
-        });
-        let n = 0;
-        for await (const inst of page) {
+        })) {
           if (filter?.limit !== undefined && n >= filter.limit) {
             return;
           }
-          const info = instanceInfo(inst);
+          const info = infoFrom(model, undefined);
           if (wanted.some(([k, v]) => info.metadata[k] !== v)) {
             continue;
           }
@@ -1533,7 +2583,7 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
             continue;
           }
           n++;
-          yield info;
+          yield { ...info, raw: rt.bind(model).inst };
         }
       },
 
@@ -1544,9 +2594,9 @@ export const blaxel = defineProvider<BlaxelCaps, BlaxelRaw, BlaxelOptions>(
       templates,
 
       async verify() {
-        const mod = await load();
-        await mod.SandboxInstance.list({ limit: 1 });
-        return opts.workspace ? { account: opts.workspace } : undefined;
+        const rt = await load();
+        await rt.cp.listSandboxes({ limit: 1 });
+        return rt.workspace ? { account: rt.workspace } : undefined;
       },
 
       volumes,

@@ -124,7 +124,9 @@ There is no Dockerfile endpoint in the SDK, so the adapter translates the Docker
 
 <AuthEnv provider="blaxel" />
 
-Credentials passed as options go to the SDK's `initialize()`; nothing is written to `process.env`. Without options the SDK reads `BL_API_KEY` / `BL_WORKSPACE` or the Blaxel CLI login. `initialize()` is process-wide, so two `blaxel()` providers with different credentials in one process share the last one configured.
+Each `blaxel()` provider holds its own credentials. With an API key (the `apiKey` option, or `BL_API_KEY`) and a workspace (`workspace`, or `BL_WORKSPACE`), every request the provider makes carries that key, so providers with different keys can share one process. The adapter never calls `@blaxel/core`'s `initialize()` and writes nothing to `process.env`.
+
+Without any API key the adapter uses the Blaxel SDK's own login (`BL_CLIENT_CREDENTIALS` or `bl login`). That login is one identity per process; a `workspace` option must then name the login's workspace (select another one with `BL_WORKSPACE`, or pass an `apiKey`).
 
 ## Options
 
@@ -160,3 +162,5 @@ Credentials passed as options go to the SDK's `initialize()`; nothing is written
 - `secrets` need an inline `value` (they become secret env vars); Blaxel has no named secret store for sandboxes.
 - `onIdle: "stop"` has no Blaxel equivalent (expiration policies can only delete), so it falls back to standby.
 - A template build leaves its build sandbox deployed in your workspace (it idles in standby).
+- On [`raw()`](/escape-hatch), `fs`, `process`, `network`, `drives`, `codegen` and `fetch()` use the provider's credentials. The members that go through Blaxel's control plane (`previews`, `sessions`, `schedules`, `snapshots`, `delete()`, `fork()`, `archive()`, `unarchive()`) use `@blaxel/core`'s process-wide login, which the SDK cannot scope to one provider. They work when that login is the same key and workspace as the provider's (for example both come from `BL_API_KEY` / `BL_WORKSPACE`) and reject with `NotSupported` otherwise. Use the handle's ports, snapshots, `stop()` and `destroy()` instead.
+- With an API key, requests to a sandbox no longer go through the Blaxel SDK's pooled HTTP/2 connection.

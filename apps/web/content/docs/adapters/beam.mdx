@@ -26,7 +26,9 @@ The adapter reads `BEAM_TOKEN` and `BEAM_WORKSPACE_ID`, or takes `token` / `work
   `@beamcloud/beam-js` keeps its credentials in a process-wide `beamOpts` object
   and builds its HTTP client once. Only **one Beam token per process** works. A
   provider configured with a different token fails with a `Validation` error
-  instead of quietly using the first token.
+  instead of quietly using the first token, and a provider with no token fails
+  with `Unauthorized` instead of using another provider's. The first token used
+  stays bound until the process exits, so run one process per Beam account.
 </Callout>
 
 ## Usage

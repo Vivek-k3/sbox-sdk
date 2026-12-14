@@ -50,7 +50,11 @@ type BeamImage = import("@beamcloud/beam-js").Image;
 type BeamStubConfig = import("@beamcloud/beam-js").CreateStubConfig;
 
 export interface BeamOptions {
-  /** Beam API token. Defaults to `BEAM_TOKEN`. */
+  /**
+   * Beam API token. Defaults to `BEAM_TOKEN`. `@beamcloud/beam-js` supports one
+   * token per process: the first token used is bound, and a `beam()` provider
+   * with a different token (or none) is refused. Use one process per account.
+   */
   token?: string;
   /** Beam workspace id. Defaults to `BEAM_WORKSPACE_ID`. */
   workspaceId?: string;
@@ -137,7 +141,14 @@ const IMAGE_SNAPSHOT_PREFIX = "image:";
 
 let modPromise: Promise<Mod> | undefined;
 let loadedMod: Mod | undefined;
-/** beam-js binds ONE token per process (its axios client is created once). */
+/**
+ * beam-js binds ONE token per process: its HTTP client is a module singleton,
+ * created once from the process-wide `beamOpts`, and every resource class
+ * uses it. There is no per-client hook, so the adapter cannot give each
+ * `beam()` provider its own credentials. It binds the first token used and
+ * refuses any other (and any provider without a token) instead of sharing one.
+ * A second Beam account needs its own process.
+ */
 let boundToken: string | undefined;
 
 async function loadBeam(): Promise<Mod> {
@@ -561,6 +572,14 @@ export const beam = defineProvider<BeamCaps, BeamRaw, BeamOptions>(
         }
         boundToken = token;
         mod.beamOpts.token = token;
+      } else if (boundToken !== undefined) {
+        // Fail closed: a provider with no token of its own must not act with
+        // the token another beam() provider configured in this process.
+        throw new SandboxError(
+          "Unauthorized",
+          "beam({ token }) is required (BEAM_TOKEN): this provider has no Beam token, and it will not reuse the token another beam() provider configured in this process",
+          { provider: PROVIDER }
+        );
       }
       if (workspaceId) {
         mod.beamOpts.workspaceId = workspaceId;

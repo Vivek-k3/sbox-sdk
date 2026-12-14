@@ -1,18 +1,30 @@
 /**
  * Offline tests for the Blaxel adapter. `@blaxel/core` is replaced by a fake
- * modelled on the real 0.3.x method names and argument shapes (typed against
- * the SDK's own types); exec runs through MiniShell over an in-memory fs, so
- * the full conformance suite runs offline.
+ * modelled on the real 0.3.x surface the adapter uses: the generated
+ * control-plane functions (which take a `client`), `SandboxInstance` built
+ * from a record plus `forceUrl` / `headers` for the data plane, and the image
+ * builder's credential-free helpers. Exec runs through MiniShell over an
+ * in-memory fs, so the full conformance suite runs offline.
+ *
+ * The fake records the credentials every call carried. The crossing tests
+ * against the real SDK live in `blaxel.isolation.test.ts`.
  */
-import { readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type {
-  PaginatedList,
   SandboxCreateConfiguration,
   SandboxSnapshot,
   SandboxInstance as RealSandboxInstance,
 } from "@blaxel/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runConformance } from "../conformance/index.js";
 import { MiniShell } from "../memory/shell.js";
@@ -37,18 +49,49 @@ type Directory = Awaited<ReturnType<RealSandboxInstance["fs"]["ls"]>>;
 type WatchEvent = Parameters<
   Parameters<RealSandboxInstance["fs"]["watch"]>[1]
 >[0];
-type PreviewCreate = Parameters<
-  RealSandboxInstance["previews"]["createIfNotExists"]
->[0];
 type SnapshotModel = SandboxSnapshot;
-type ListQuery = NonNullable<Parameters<Mod["SandboxInstance"]["list"]>[0]>;
-type NetworkUpdate = Parameters<Mod["SandboxInstance"]["updateNetwork"]>[1];
-type MetadataUpdate = Parameters<Mod["SandboxInstance"]["updateMetadata"]>[1];
-type ImageBuildOptions = Parameters<
-  ReturnType<Mod["ImageInstance"]["fromRegistry"]>["build"]
->[0];
-type VolumeCreate = Parameters<Mod["VolumeInstance"]["create"]>[0];
 type InitConfig = Parameters<Mod["initialize"]>[0];
+
+/** The sandbox body the adapter sends to create / update. */
+interface SandboxBody {
+  metadata?: { name?: string; labels?: Record<string, string> };
+  spec?: {
+    region?: string;
+    network?: SandboxCreateConfiguration["network"];
+    lifecycle?: SandboxCreateConfiguration["lifecycle"];
+    volumes?: unknown[];
+    runtime?: {
+      image?: string;
+      memory?: number;
+      ttl?: string;
+      envs?: { name: string; value: string }[];
+      ports?: unknown[];
+      generation?: string;
+    };
+  };
+}
+
+/** What `new SandboxInstance(config)` receives from the adapter. */
+interface InstanceConfig {
+  metadata: { name: string; labels?: Record<string, string> };
+  spec?: SandboxBody["spec"];
+  status?: string;
+  forceUrl?: string;
+  headers?: Record<string, string>;
+}
+
+interface FakeClient {
+  getConfig(): { baseUrl?: string; headers?: Record<string, string> };
+  interceptors: { request: { _fns: unknown[] } };
+}
+
+/** Options of a generated API function, as far as the fake reads them. */
+interface ApiOptions {
+  client?: FakeClient;
+  path?: Record<string, string>;
+  query?: Record<string, unknown>;
+  body?: unknown;
+}
 
 // ---------------------------------------------------------------------------
 // fake @blaxel/core
@@ -253,7 +296,7 @@ interface SandboxRec {
   config: SandboxCreateConfiguration;
   fs: FakeFs;
   procs: Map<string, ProcRec>;
-  previews: Map<string, { name: string; port: number; public: boolean }>;
+  previews: Map<string, PreviewRec>;
   network: SandboxCreateConfiguration["network"];
   ttl?: string;
 }
@@ -263,15 +306,53 @@ interface SnapRec {
   fs: FakeFs;
 }
 
+interface PreviewRec {
+  name: string;
+  port: number;
+  public: boolean;
+}
+
+interface VolumeRec {
+  metadata: { name: string; displayName?: string; createdAt?: string };
+  spec: { size?: number; region?: string };
+}
+
+/** The "zip" the fake image builder hands to the upload. */
+interface FakeZip {
+  baseImage: string;
+  instructions: string[];
+  files: [string, string][];
+  dockerConfig?: unknown;
+}
+
+const UPLOAD_HOST = "upload.blaxel.test";
+
 class World {
   sandboxes = new Map<string, SandboxRec>();
   snapshots = new Map<string, SnapRec>();
   images = new Map<string, Map<string, Uint8Array>>();
-  volumes = new Map<string, { name: string; size?: number; region?: string }>();
+  volumes = new Map<string, VolumeRec>();
   pageSize = 2;
   calls: { method: string; args: unknown[] }[] = [];
+  /** `authorization` of the client each control-plane call was made with. */
+  apiAuth: { method: string; auth: string | undefined }[] = [];
+  /** How each data-plane instance was bound. */
+  instances: {
+    name: string;
+    forceUrl: string | undefined;
+    auth: string | undefined;
+  }[] = [];
   initialize = vi.fn((_cfg: InitConfig) => {});
   counter = 0;
+  /** Workspace of the SDK's process-wide login (ambient mode). */
+  ambientWorkspace = "";
+  /** Model an SDK whose forced-URL client ignores the instance headers. */
+  unscopedClient = false;
+  /** Answers queued for the next creates, before any real handling. */
+  createFailures: { status: number; code: string | number }[] = [];
+  /** Create the sandbox, but answer the create itself with a 504. */
+  createTimesOutAtEdge = false;
+  realFetch: typeof fetch = globalThis.fetch;
 
   reset(): void {
     this.sandboxes.clear();
@@ -279,7 +360,13 @@ class World {
     this.images.clear();
     this.volumes.clear();
     this.calls = [];
+    this.apiAuth = [];
+    this.instances = [];
     this.initialize.mockClear();
+    this.ambientWorkspace = "";
+    this.unscopedClient = false;
+    this.createFailures = [];
+    this.createTimesOutAtEdge = false;
   }
 
   record(method: string, ...args: unknown[]): void {
@@ -324,30 +411,96 @@ class World {
     return rec;
   }
 
+  /** The record as the control plane returns it. */
+  model(rec: SandboxRec) {
+    return {
+      metadata: {
+        createdAt: rec.createdAt,
+        labels: { ...rec.labels },
+        name: rec.name,
+        url: `https://run.blaxel.test/${rec.name}`,
+      },
+      spec: {
+        network: rec.network,
+        runtime: { image: rec.config.image, ttl: rec.ttl },
+      },
+      status: rec.status,
+    };
+  }
+
+  /** The signed-URL upload of an image build: no credentials involved. */
+  fetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.host !== UPLOAD_HOST) {
+      return this.realFetch(input, init);
+    }
+    const headers = new Headers(init?.headers);
+    this.record("upload", url.pathname, headers.get("authorization"));
+    const name = url.pathname.slice(1);
+    const rec = this.mustGet(name);
+    const zip = JSON.parse(dec.decode(init?.body as Uint8Array)) as FakeZip;
+    this.record(
+      "image.build",
+      { dockerConfig: zip.dockerConfig, name },
+      zip.baseImage,
+      zip.instructions
+    );
+    const image = `sandbox/${name}:${++this.counter}`;
+    this.images.set(
+      image,
+      new Map(
+        zip.files.map(([dest, b64]) => [
+          dest,
+          new Uint8Array(Buffer.from(b64, "base64")),
+        ])
+      )
+    );
+    rec.config = { ...rec.config, image };
+    rec.status = "BUILDING";
+    return new Response(null, { status: 200 });
+  };
+
   module(): Mod {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const world = this;
 
     class FakeSandboxInstance {
-      readonly rec: SandboxRec;
-      constructor(rec: SandboxRec) {
-        this.rec = rec;
+      readonly config: InstanceConfig;
+      constructor(config: InstanceConfig) {
+        this.config = config;
+        // Mirrors the real SandboxAction.client: with a forced URL, a plain
+        // client built from that URL and the instance's own headers.
+        Object.defineProperty(this.process, "client", {
+          get: (): FakeClient => {
+            const cfg = world.unscopedClient
+              ? { baseUrl: "https://api.blaxel.ai/v0", headers: {} }
+              : { baseUrl: config.forceUrl, headers: config.headers };
+            return {
+              getConfig: () => cfg,
+              interceptors: { request: { _fns: [] } },
+            };
+          },
+        });
+        world.instances.push({
+          auth: config.headers?.authorization,
+          forceUrl: config.forceUrl,
+          name: config.metadata.name,
+        });
+      }
+      get rec(): SandboxRec {
+        return world.mustGet(this.config.metadata.name);
       }
       get metadata() {
-        return {
-          createdAt: this.rec.createdAt,
-          labels: { ...this.rec.labels },
-          name: this.rec.name,
-        };
+        return this.config.metadata;
       }
       get status() {
-        return this.rec.status;
+        return this.config.status;
       }
       get spec() {
-        return {
-          network: this.rec.network,
-          runtime: { image: this.rec.config.image, ttl: this.rec.ttl },
-        };
+        return this.config.spec;
       }
 
       fs = {
@@ -416,8 +569,9 @@ class World {
             deep,
             dir: norm(deep ? path.slice(0, -3) : path),
           };
-          this.rec.fs.watchers.add(w);
-          return { close: () => this.rec.fs.watchers.delete(w) };
+          const fs = this.rec.fs;
+          fs.watchers.add(w);
+          return { close: () => fs.watchers.delete(w) };
         },
         writeBinary: async (
           path: string,
@@ -514,165 +668,9 @@ class World {
         },
       };
 
-      previews = {
-        createIfNotExists: async (cfg: PreviewCreate) => {
-          world.record("previews.createIfNotExists", this.rec.name, cfg);
-          const c = cfg as { name?: string; port: number; public?: boolean };
-          const name = c.name ?? `preview-${c.port}`;
-          const existing =
-            this.rec.previews.get(name) ??
-            ({ name, port: c.port, public: c.public ?? false } as const);
-          this.rec.previews.set(name, existing);
-          return this.preview(existing);
-        },
-        delete: async (name: string) => {
-          this.rec.previews.delete(name);
-          return {};
-        },
-        list: async () =>
-          [...this.rec.previews.values()].map((p) => this.preview(p)),
-      };
-
-      snapshots = {
-        create: async (name?: string) => {
-          const id = `snap-${++world.counter}`;
-          const model: SnapshotModel = {
-            createdAt: new Date().toISOString(),
-            id,
-            name: name ?? id,
-            sandboxName: this.rec.name,
-            status: "READY",
-            workspace: "ws",
-          };
-          world.snapshots.set(id, { fs: this.rec.fs.clone(), model });
-          return model;
-        },
-        delete: async (id: string) => {
-          world.snapshots.delete(id);
-        },
-        list: async () =>
-          [...world.snapshots.values()]
-            .filter((s) => s.model.sandboxName === this.rec.name)
-            .map((s) => s.model),
-        restore: async (id: string) => {
-          const snap = world.snapshots.get(id);
-          if (!snap) {
-            throw new ResponseError(404, `snapshot ${id} not found`);
-          }
-          this.rec.fs = snap.fs.clone();
-          return { name: this.rec.name, snapshotId: id };
-        },
-      };
-
       async fetch(port: number, path?: string, init?: RequestInit) {
         world.record("fetch", this.rec.name, port, path, init);
         return new Response(`port ${port} ${path ?? "/"}`);
-      }
-
-      async fork(targetName: string, options?: { snapshotId?: string }) {
-        world.record("fork", this.rec.name, targetName, options);
-        world.spawnRecord(
-          { ...this.rec.config, labels: this.rec.labels, name: targetName },
-          this.rec.fs.clone()
-        );
-        return { name: targetName, snapshotId: "", type: "sandbox" as const };
-      }
-
-      async delete() {
-        world.mustGet(this.rec.name);
-        for (const p of this.rec.procs.values()) {
-          p.ac.abort();
-        }
-        this.rec.status = "TERMINATED";
-        world.sandboxes.delete(this.rec.name);
-        return { metadata: this.metadata, spec: {} };
-      }
-
-      async archive() {
-        this.rec.status = "ARCHIVED";
-        return this;
-      }
-
-      async unarchive() {
-        this.rec.status = "DEPLOYED";
-        return this;
-      }
-
-      // ---- statics ----
-      static async create(config?: SandboxCreateConfiguration) {
-        world.record("create", config);
-        if (config?.name && world.sandboxes.has(config.name)) {
-          throw new ResponseError(409, `sandbox ${config.name} already exists`);
-        }
-        return new FakeSandboxInstance(world.spawnRecord(config ?? {}));
-      }
-      static async createIfNotExists(config: SandboxCreateConfiguration) {
-        world.record("createIfNotExists", config);
-        const existing = config.name
-          ? world.sandboxes.get(config.name)
-          : undefined;
-        if (existing && existing.status !== "FAILED") {
-          return new FakeSandboxInstance(existing);
-        }
-        return new FakeSandboxInstance(world.spawnRecord(config));
-      }
-      static async get(name: string) {
-        world.record("get", name);
-        return new FakeSandboxInstance(world.mustGet(name));
-      }
-      static async list(query?: ListQuery) {
-        world.record("list", query);
-        const all = [...world.sandboxes.values()].map(
-          (r) => new FakeSandboxInstance(r)
-        );
-        const size = Math.min(query?.limit ?? 50, world.pageSize);
-        const page = (start: number): PaginatedList<FakeSandboxInstance> => {
-          const data = all.slice(start, start + size);
-          const hasMore = start + size < all.length;
-          const nextPage = async () => {
-            world.record("list.nextPage", start + size);
-            return hasMore ? page(start + size) : null;
-          };
-          return {
-            async *[Symbol.asyncIterator]() {
-              let cur: PaginatedList<FakeSandboxInstance> | null = page(start);
-              while (cur) {
-                yield* cur.data;
-                cur = cur.hasMore ? await cur.nextPage() : null;
-              }
-            },
-            async autoPagingEach() {},
-            async autoPagingToArray() {
-              return all;
-            },
-            data,
-            hasMore,
-            meta: { hasMore },
-            nextPage,
-          };
-        };
-        return page(0);
-      }
-      static async delete(name: string) {
-        return new FakeSandboxInstance(world.mustGet(name)).delete();
-      }
-      static async updateTtl(name: string, ttl: string | null) {
-        world.record("updateTtl", name, ttl);
-        world.mustGet(name).ttl = ttl ?? undefined;
-        return FakeSandboxInstance.get(name);
-      }
-      static async updateNetwork(name: string, network: NetworkUpdate) {
-        world.record("updateNetwork", name, network);
-        world.mustGet(name).network = network.network;
-        return FakeSandboxInstance.get(name);
-      }
-      static async updateMetadata(name: string, metadata: MetadataUpdate) {
-        world.record("updateMetadata", name, metadata);
-        const rec = world.mustGet(name);
-        if (metadata.labels) {
-          rec.labels = { ...metadata.labels };
-        }
-        return FakeSandboxInstance.get(name);
       }
 
       // ---- helpers ----
@@ -718,7 +716,8 @@ class World {
           stdout: "",
           workingDir: req.workingDir ?? "/",
         };
-        this.rec.procs.set(name, p);
+        const rec = this.rec;
+        rec.procs.set(name, p);
         let timer: ReturnType<typeof setTimeout> | undefined;
         if (req.timeout) {
           timer = setTimeout(() => {
@@ -726,9 +725,9 @@ class World {
             ac.abort();
           }, req.timeout * 1000);
         }
-        const fs = this.rec.fs;
+        const fs = rec.fs;
         const env: Record<string, string> = {};
-        for (const e of this.rec.config.envs ?? []) {
+        for (const e of rec.config.envs ?? []) {
           env[e.name] = e.value;
         }
         p.done = (async () => {
@@ -771,26 +770,6 @@ class World {
           p.completedAt = new Date().toUTCString();
         })();
         return p;
-      }
-      preview(p: { name: string; port: number; public: boolean }) {
-        const url = `https://${p.name}-${this.rec.name}.us-pdx-1.preview.bl.run`;
-        const token = (expiresAt: Date) => ({
-          expired: false,
-          expiresAt,
-          name: `token-${Date.now()}`,
-          value: `tok_${this.rec.name}_${p.port}`,
-        });
-        return {
-          metadata: { name: p.name },
-          name: p.name,
-          spec: { port: p.port, public: p.public, url },
-          tokens: {
-            create: async (expiresAt: Date) => token(expiresAt),
-            createIfExpired: async (expiresAt?: Date) =>
-              token(expiresAt ?? new Date(Date.now() + 86_400_000)),
-          },
-          url,
-        };
       }
     }
 
@@ -851,124 +830,328 @@ class World {
       addLocalDir(src: string, dest: string, _ctx?: string) {
         return this.with(`COPY ${src} ${dest}`, { dest, dir: true, src });
       }
-      async build(options: ImageBuildOptions) {
-        world.record("image.build", options, this.baseImage, this.instructions);
-        const files = new Map<string, Uint8Array>();
+      // The real builder exposes only `build()`, which authenticates with the
+      // process-wide settings. The adapter must never call it.
+      async build(): Promise<never> {
+        throw new Error("fake: ImageInstance.build() reads global credentials");
+      }
+      // Credential-free helpers the adapter composes instead (same layout as
+      // the real ones: a build dir inside its own `blaxel-image-*` temp dir).
+      _prepareForSandbox(_version?: string) {
+        return {
+          writeTemp: (): string => {
+            const dir = join(
+              mkdtempSync(join(tmpdir(), "blaxel-image-")),
+              "image-fake"
+            );
+            mkdirSync(dir);
+            world.record("image.writeTemp", dir);
+            return dir;
+          },
+        };
+      }
+      async _createZip(buildDir: string): Promise<Uint8Array> {
+        const files: [string, string][] = [];
         for (const f of this.files) {
           if (statSync(f.src).isDirectory()) {
             throw new Error("fake: directory COPY not modelled");
           }
-          files.set(f.dest, new Uint8Array(readFileSync(f.src)));
+          files.push([f.dest, readFileSync(f.src).toString("base64")]);
         }
-        const image = `sandbox/${options.name}:${++world.counter}`;
-        world.images.set(image, files);
-        options.onStatusChange?.("DEPLOYING");
-        const rec = world.spawnRecord({
-          image,
-          labels: { "x-blaxel-auto-generated": "true" },
-          name: options.name,
-        });
-        options.onStatusChange?.("DEPLOYED");
-        return {
-          metadata: {
-            createdAt: rec.createdAt,
-            labels: { ...rec.labels },
-            name: rec.name,
-          },
-          spec: { runtime: { image } },
-          status: rec.status,
+        const dockerConfigPath = join(buildDir, ".docker", "config.json");
+        const zip: FakeZip = {
+          baseImage: this.baseImage,
+          dockerConfig: existsSync(dockerConfigPath)
+            ? JSON.parse(readFileSync(dockerConfigPath, "utf-8"))
+            : undefined,
+          files,
+          instructions: this.instructions,
         };
+        return enc.encode(JSON.stringify(zip));
       }
     }
 
-    class FakeVolumeInstance {
-      readonly v: { name: string; size?: number; region?: string };
-      constructor(v: { name: string; size?: number; region?: string }) {
-        this.v = v;
-      }
-      get name() {
-        return this.v.name;
-      }
-      get displayName() {
-        return undefined;
-      }
-      get size() {
-        return this.v.size;
-      }
-      get region() {
-        return this.v.region;
-      }
-      get metadata() {
-        return { name: this.v.name };
-      }
-      static async create(cfg: VolumeCreate) {
-        const c = cfg as { name: string; size?: number; region?: string };
-        world.volumes.set(c.name, {
-          name: c.name,
-          region: c.region,
-          size: c.size,
+    // ---- generated control-plane functions ----
+    const reply = (
+      data: unknown,
+      status = 200,
+      headers?: Record<string, string>
+    ) => ({
+      data,
+      error: undefined,
+      response: new Response(null, { headers, status }),
+    });
+    const refuse = (
+      status: number,
+      code: string | number,
+      message: string
+    ) => ({
+      data: undefined,
+      error: { code, message },
+      response: new Response(null, { status }),
+    });
+    const api =
+      (method: string, handler: (o: ApiOptions) => unknown) =>
+      async (o: ApiOptions = {}) => {
+        world.apiAuth.push({
+          auth: o.client?.getConfig().headers?.authorization,
+          method,
         });
-        return new FakeVolumeInstance(world.volumes.get(c.name)!);
-      }
-      static async get(name: string) {
-        const v = world.volumes.get(name);
-        if (!v) {
-          throw new ResponseError(404, `volume ${name} not found`);
+        try {
+          const out = await handler(o);
+          return out && typeof out === "object" && "response" in out
+            ? out
+            : reply(out);
+        } catch (error) {
+          if (error instanceof ResponseError) {
+            return refuse(error.status, error.status, error.message);
+          }
+          throw error;
         }
-        return new FakeVolumeInstance(v);
-      }
-      static async list() {
-        const all = [...world.volumes.values()].map(
-          (v) => new FakeVolumeInstance(v)
-        );
-        return {
-          async *[Symbol.asyncIterator]() {
-            yield* all;
-          },
-        };
-      }
-      static async delete(name: string) {
-        world.volumes.delete(name);
-        return {};
-      }
-    }
-
-    class FakeSnapshot {
-      readonly s: SnapRec;
-      constructor(s: SnapRec) {
-        this.s = s;
-      }
-      static async get(id: string) {
-        const s = world.snapshots.get(id);
-        if (!s) {
-          throw new ResponseError(404, `snapshot ${id} not found`);
-        }
-        return new FakeSnapshot(s);
-      }
-      static async delete(id: string) {
-        world.record("Snapshot.delete", id);
-        world.snapshots.delete(id);
-      }
-      async fork(
-        targetName: string,
-        options?: { envs?: { name?: string; value?: string }[] }
-      ) {
-        world.record("Snapshot.fork", this.s.model.id, targetName, options);
-        world.spawnRecord({ name: targetName }, this.s.fs.clone());
-        return {
-          name: targetName,
-          snapshotId: this.s.model.id,
-          type: "sandbox" as const,
-        };
-      }
-    }
+      };
+    const sb = (o: ApiOptions): SandboxRec =>
+      world.mustGet(o.path!.sandboxName!);
+    const uploadReply = (rec: SandboxRec) =>
+      reply(world.model(rec), 200, {
+        "x-blaxel-upload-url": `https://${UPLOAD_HOST}/${rec.name}?X-Amz-SignedHeaders=host`,
+      });
+    const previewModel = (rec: SandboxRec, p: PreviewRec) => ({
+      metadata: { name: p.name, resourceName: rec.name },
+      spec: {
+        port: p.port,
+        public: p.public,
+        url: `https://${p.name}-${rec.name}.us-pdx-1.preview.bl.run`,
+      },
+    });
+    const page = <T>(all: T[], query: ApiOptions["query"]) => {
+      const start = Number(query?.cursor ?? 0);
+      const size = Math.min(Number(query?.limit ?? 50), world.pageSize);
+      const next = start + size < all.length ? String(start + size) : undefined;
+      return {
+        data: all.slice(start, start + size),
+        meta: { hasMore: next !== undefined, nextCursor: next },
+      };
+    };
 
     const fake = {
       ImageInstance: FakeImageInstance,
       SandboxInstance: FakeSandboxInstance,
-      Snapshot: FakeSnapshot,
-      VolumeInstance: FakeVolumeInstance,
+      archiveSandbox: api("archiveSandbox", (o) => {
+        const rec = sb(o);
+        rec.status = "ARCHIVED";
+        return world.model(rec);
+      }),
+      createSandbox: api("createSandbox", (o) => {
+        const body = o.body as SandboxBody;
+        world.record("createSandbox", body, o.query);
+        const failure = world.createFailures.shift();
+        if (failure) {
+          return refuse(failure.status, failure.code, "Authorization failed");
+        }
+        const name = body.metadata?.name;
+        const existing = name ? world.sandboxes.get(name) : undefined;
+        if (existing && existing.status !== "FAILED") {
+          if (o.query?.upload) {
+            return uploadReply(existing);
+          }
+          if (o.query?.createIfNotExist) {
+            return world.model(existing);
+          }
+          throw new ResponseError(409, `sandbox ${name} already exists`);
+        }
+        const rec = world.spawnRecord({
+          envs: body.spec?.runtime?.envs,
+          image: o.query?.upload ? undefined : body.spec?.runtime?.image,
+          labels: body.metadata?.labels,
+          name,
+          network: body.spec?.network,
+          ttl: body.spec?.runtime?.ttl,
+        });
+        if (o.query?.upload) {
+          rec.status = "UPLOADING";
+          return uploadReply(rec);
+        }
+        if (world.createTimesOutAtEdge) {
+          world.createTimesOutAtEdge = false;
+          return refuse(504, 504, "Gateway Timeout");
+        }
+        return world.model(rec);
+      }),
+      createSandboxPreview: api("createSandboxPreview", (o) => {
+        const rec = sb(o);
+        const body = o.body as {
+          metadata: { name: string };
+          spec: { port: number; public: boolean };
+        };
+        world.record("createSandboxPreview", rec.name, body);
+        if (rec.previews.has(body.metadata.name)) {
+          throw new ResponseError(409, "preview already exists");
+        }
+        const p = {
+          name: body.metadata.name,
+          port: body.spec.port,
+          public: body.spec.public,
+        };
+        rec.previews.set(p.name, p);
+        return previewModel(rec, p);
+      }),
+      createSandboxPreviewToken: api("createSandboxPreviewToken", (o) => {
+        const rec = sb(o);
+        const p = rec.previews.get(o.path!.previewName!)!;
+        const body = o.body as { spec: { expiresAt: string } };
+        return {
+          metadata: { name: `token-${Date.now()}` },
+          spec: {
+            expired: false,
+            expiresAt: body.spec.expiresAt,
+            token: `tok_${rec.name}_${p.port}`,
+          },
+        };
+      }),
+      createSnapshot: api("createSnapshot", (o) => {
+        const body = o.body as { name?: string; source: { name: string } };
+        const rec = world.mustGet(body.source.name);
+        const id = `snap-${++world.counter}`;
+        const model: SnapshotModel = {
+          createdAt: new Date().toISOString(),
+          id,
+          name: body.name ?? id,
+          sandboxName: rec.name,
+          status: "READY",
+          workspace: "ws",
+        };
+        world.snapshots.set(id, { fs: rec.fs.clone(), model });
+        return model;
+      }),
+      createVolume: api("createVolume", (o) => {
+        const body = o.body as VolumeRec;
+        world.volumes.set(body.metadata.name, body);
+        return body;
+      }),
+      // Blaxel's view of the environment (the real one also reads `.env`).
+      env: new Proxy(
+        {},
+        { get: (_t, name) => process.env[String(name)] }
+      ) as Record<string, string | undefined>,
+      deleteSandbox: api("deleteSandbox", (o) => {
+        const rec = sb(o);
+        for (const p of rec.procs.values()) {
+          p.ac.abort();
+        }
+        rec.status = "TERMINATED";
+        world.sandboxes.delete(rec.name);
+        return world.model(rec);
+      }),
+      deleteSnapshot: api("deleteSnapshot", (o) => {
+        world.record("deleteSnapshot", o.path!.snapshotName);
+        world.snapshots.delete(o.path!.snapshotName!);
+      }),
+      deleteVolume: api("deleteVolume", (o) => {
+        world.volumes.delete(o.path!.volumeName!);
+        return {};
+      }),
+      forkSandbox: api("forkSandbox", (o) => {
+        const rec = sb(o);
+        const { targetName } = o.body as { targetName: string };
+        world.record("forkSandbox", rec.name, targetName);
+        world.spawnRecord(
+          { ...rec.config, labels: rec.labels, name: targetName },
+          rec.fs.clone()
+        );
+        return { name: targetName, snapshotId: "", type: "sandbox" };
+      }),
+      forkSnapshot: api("forkSnapshot", (o) => {
+        const snap = world.snapshots.get(o.path!.snapshotName!);
+        if (!snap) {
+          throw new ResponseError(404, "snapshot not found");
+        }
+        const body = o.body as { targetName: string };
+        world.record("forkSnapshot", snap.model.id, body.targetName, body);
+        world.spawnRecord({ name: body.targetName }, snap.fs.clone());
+        return { name: body.targetName, snapshotId: snap.model.id };
+      }),
+      getForcedUrl: () => null,
+      getSandbox: api("getSandbox", (o) => {
+        const rec = sb(o);
+        const model = world.model(rec);
+        if (rec.status === "BUILDING") {
+          rec.status = "DEPLOYED"; // the next read sees the build done
+        }
+        return model;
+      }),
+      getSandboxPreview: api("getSandboxPreview", (o) => {
+        const rec = sb(o);
+        const p = rec.previews.get(o.path!.previewName!);
+        if (!p) {
+          throw new ResponseError(404, "preview not found");
+        }
+        return previewModel(rec, p);
+      }),
+      getSnapshot: api("getSnapshot", (o) => {
+        const snap = world.snapshots.get(o.path!.snapshotName!);
+        if (!snap) {
+          throw new ResponseError(404, "snapshot not found");
+        }
+        return snap.model;
+      }),
+      getVolume: api("getVolume", (o) => {
+        const v = world.volumes.get(o.path!.volumeName!);
+        if (!v) {
+          throw new ResponseError(404, "volume not found");
+        }
+        return v;
+      }),
       initialize: world.initialize,
+      listSandboxPreviewTokens: api("listSandboxPreviewTokens", () => []),
+      listSandboxPreviews: api("listSandboxPreviews", (o) => {
+        const rec = sb(o);
+        return [...rec.previews.values()].map((p) => previewModel(rec, p));
+      }),
+      listSandboxSnapshots: api("listSandboxSnapshots", (o) =>
+        [...world.snapshots.values()]
+          .filter((s) => s.model.sandboxName === o.path!.sandboxName)
+          .map((s) => s.model)
+      ),
+      listSandboxes: api("listSandboxes", (o) => {
+        world.record("listSandboxes", o.query);
+        return page(
+          [...world.sandboxes.values()].map((r) => world.model(r)),
+          o.query
+        );
+      }),
+      listVolumes: api("listVolumes", () => [...world.volumes.values()]),
+      restoreSandboxSnapshot: api("restoreSandboxSnapshot", (o) => {
+        const snap = world.snapshots.get(o.path!.snapshotId!);
+        if (!snap) {
+          throw new ResponseError(404, "snapshot not found");
+        }
+        sb(o).fs = snap.fs.clone();
+        return { name: o.path!.sandboxName, snapshotId: snap.model.id };
+      }),
+      settings: {
+        apiVersion: "2026-09-22",
+        version: "0.0.0-fake",
+        get workspace() {
+          return world.ambientWorkspace;
+        },
+      },
+      unarchiveSandbox: api("unarchiveSandbox", (o) => {
+        const rec = sb(o);
+        rec.status = "DEPLOYED";
+        return world.model(rec);
+      }),
+      updateSandbox: api("updateSandbox", (o) => {
+        const body = o.body as SandboxBody;
+        if (o.query?.upload) {
+          return uploadReply(sb(o)); // 404 when it does not exist yet
+        }
+        const rec = sb(o);
+        world.record("updateSandbox", rec.name, body);
+        rec.labels = { ...body.metadata?.labels };
+        rec.network = body.spec?.network;
+        rec.ttl = body.spec?.runtime?.ttl;
+        return world.model(rec);
+      }),
     };
     // The real classes carry private fields no fake can satisfy structurally;
     // everything the adapter calls is typed above against the real signatures.
@@ -982,6 +1165,18 @@ vi.mock("@blaxel/core", () => world.module());
 
 beforeEach(() => {
   world.reset();
+  // The image build uploads through fetch (to a signed URL, without the key).
+  vi.stubGlobal("fetch", world.fetch);
+  // No ambient Blaxel credentials: providers without an apiKey use the SDK's
+  // own login, the others carry exactly what they were given.
+  vi.stubEnv("BL_API_KEY", undefined);
+  vi.stubEnv("BL_WORKSPACE", undefined);
+  vi.stubEnv("BL_REGION", undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const ctx = (idempotencyKey?: string) => ({
@@ -1027,25 +1222,133 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     console.info(
       `blaxel offline conformance: ${report.checks.length} checks passed`
     );
+    // Every request of the whole suite carried this provider's credentials:
+    // nothing went through the SDK's process-wide client or settings.
+    expect(world.initialize).not.toHaveBeenCalled();
+    expect(world.apiAuth.length).toBeGreaterThan(20);
+    expect(world.apiAuth.filter((c) => c.auth !== "Bearer k")).toEqual([]);
+    expect(
+      world.instances.filter((i) => i.auth !== "Bearer k" || !i.forceUrl)
+    ).toEqual([]);
   }, 60_000);
 
-  it("configures auth via initialize() without touching process.env", async () => {
+  it("binds credentials to the provider: no initialize(), no process.env", async () => {
     const before = {
       key: process.env.BL_API_KEY,
       ws: process.env.BL_WORKSPACE,
     };
     const p = blaxel({ apiKey: "bl_key", workspace: "acme" });
-    await p.verify!(ctx());
-    expect(world.initialize).toHaveBeenCalledWith({
-      apiKey: "bl_key",
-      workspace: "acme",
-    });
+    expect(await p.verify!(ctx())).toEqual({ account: "acme" });
+    expect(world.initialize).not.toHaveBeenCalled();
     expect(process.env.BL_API_KEY).toBe(before.key);
     expect(process.env.BL_WORKSPACE).toBe(before.ws);
-    expect(world.callsOf("list")[0]?.[0]).toEqual({ limit: 1 });
+    expect(world.callsOf("listSandboxes")[0]?.[0]).toEqual({ limit: 1 });
+    expect(world.apiAuth).toEqual([
+      { auth: "Bearer bl_key", method: "listSandboxes" },
+    ]);
+    // The client the adapter built is pinned to the control plane and carries
+    // the workspace and API version next to the key.
+    expect(world.instances[0]).toEqual({
+      auth: "Bearer bl_key",
+      forceUrl: "https://api.blaxel.ai/v0",
+      name: "sbox-control-plane",
+    });
   });
 
-  it("maps a rich create spec onto SandboxInstance.createIfNotExists", async () => {
+  it("keeps two providers' credentials apart on every call", async () => {
+    const a = blaxel({ apiKey: "key-a", workspace: "ws-a" });
+    const b = blaxel({ apiKey: "key-b", workspace: "ws-b" });
+    const ha = await a.create({ name: "box-a" }, ctx());
+    const hb = await b.create({ name: "box-b" }, ctx());
+    world.apiAuth = [];
+    world.instances = [];
+    await Promise.all([
+      ha.exposePort!(3000, { private: true }, ctx()),
+      hb.exposePort!(3000, {}, ctx()),
+      ha.snapshot!({}, ctx()),
+      hb.setTimeout!(600_000, ctx()),
+      a.connect("box-a", ctx()),
+      b.connect("box-b", ctx()),
+    ]);
+    // Data-plane instances are bound to their sandbox URL and provider key.
+    expect(
+      world.instances.filter(
+        (i) =>
+          i.name === "box-b" &&
+          (i.auth !== "Bearer key-b" || !i.forceUrl?.endsWith("/box-b"))
+      )
+    ).toEqual([]);
+    expect(world.instances.some((i) => i.name === "box-b")).toBe(true);
+    // This fake is one shared account, so A's listing returns both sandboxes;
+    // what A gets back is bound to A's key, whoever created it.
+    world.instances = [];
+    for await (const info of a.list!(undefined, ctx())) {
+      expect(info.raw).toBeDefined();
+    }
+    expect(world.instances.map((i) => i.auth)).toEqual([
+      "Bearer key-a",
+      "Bearer key-a",
+    ]);
+    await ha.destroy(ctx());
+    const methodsOf = (auth: string) =>
+      world.apiAuth.filter((c) => c.auth === auth).map((c) => c.method);
+    expect(world.apiAuth.filter((c) => c.auth === undefined)).toEqual([]);
+    expect(methodsOf("Bearer key-a")).toEqual(
+      expect.arrayContaining([
+        "createSandboxPreview",
+        "createSandboxPreviewToken",
+        "createSnapshot",
+        "getSandbox",
+        "listSandboxes",
+        "deleteSandbox",
+      ])
+    );
+    expect(methodsOf("Bearer key-b")).toEqual(
+      expect.arrayContaining(["createSandboxPreview", "updateSandbox"])
+    );
+    expect(methodsOf("Bearer key-b")).not.toContain("deleteSandbox");
+    expect(world.initialize).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the SDK cannot scope a client to the provider", async () => {
+    world.unscopedClient = true;
+    const p = blaxel({ apiKey: "bl_key", workspace: "acme" });
+    await expect(p.verify!(ctx())).rejects.toMatchObject({
+      code: "Provider",
+      message: expect.stringContaining("cannot scope credentials"),
+    });
+    expect(world.apiAuth).toEqual([]);
+  });
+
+  it("needs a workspace with a key, and a key to pick a workspace", async () => {
+    await expect(
+      blaxel({ apiKey: "bl_key" }).verify!(ctx())
+    ).rejects.toMatchObject({ code: "Unauthorized" });
+    // No key: the SDK's own login is used as is, never reconfigured.
+    await expect(
+      blaxel({ workspace: "acme" }).verify!(ctx())
+    ).rejects.toMatchObject({ code: "Unauthorized" });
+    world.ambientWorkspace = "acme";
+    expect(await blaxel({ workspace: "acme" }).verify!(ctx())).toEqual({
+      account: "acme",
+    });
+    expect(world.apiAuth).toEqual([
+      { auth: undefined, method: "listSandboxes" },
+    ]);
+    expect(world.initialize).not.toHaveBeenCalled();
+  });
+
+  it("reads BL_API_KEY / BL_WORKSPACE once and binds them like options", async () => {
+    vi.stubEnv("BL_API_KEY", "env-key");
+    vi.stubEnv("BL_WORKSPACE", "env-ws");
+    const p = blaxel({});
+    expect(await p.verify!(ctx())).toEqual({ account: "env-ws" });
+    expect(world.apiAuth).toEqual([
+      { auth: "Bearer env-key", method: "listSandboxes" },
+    ]);
+  });
+
+  it("maps a rich create spec onto the create request", async () => {
     const p = blaxel({ region: "us-pdx-1" });
     const h = await p.create(
       {
@@ -1074,30 +1377,35 @@ describe("blaxel adapter (offline, fake SDK)", () => {
       },
       ctx("retry-key")
     );
-    const [config] = world.callsOf("createIfNotExists")[0] as [
-      SandboxCreateConfiguration,
+    const [body, query] = world.callsOf("createSandbox")[0] as [
+      SandboxBody,
+      Record<string, unknown>,
     ];
     expect(h.id).toBe(await nameFromIdempotencyKey("retry-key"));
-    expect(config).toMatchObject({
-      envs: [
-        { name: "NODE_ENV", value: "test" },
-        { name: "API_KEY", value: "s3cret" },
-      ],
-      image: "my-image:latest",
-      labels: { team: "a" },
+    // A derived name returns the sandbox already holding it.
+    expect(query).toEqual({ createIfNotExist: true });
+    expect(body.metadata).toEqual({ labels: { team: "a" }, name: h.id });
+    expect(body.spec).toMatchObject({
       lifecycle: {
         expirationPolicies: [
           { action: "delete", type: "ttl-idle", value: "120s" },
         ],
       },
-      memory: 4096,
-      name: h.id,
-      ports: [{ protocol: "HTTP", target: 3000 }],
       region: "us-pdx-1",
-      ttl: "3600s",
+      runtime: {
+        envs: [
+          { name: "NODE_ENV", value: "test" },
+          { name: "API_KEY", value: "s3cret" },
+        ],
+        generation: "mk3",
+        image: "my-image:latest",
+        memory: 4096,
+        ports: [{ protocol: "HTTP", target: 3000 }],
+        ttl: "3600s",
+      },
       volumes: [{ mountPath: "/data", name: "data", readOnly: false }],
     });
-    expect(config.network).toEqual({
+    expect(body.spec?.network).toEqual({
       firewall: { rulesets: ["proxy"] },
       proxy: {
         allowedDomains: ["api.github.com"],
@@ -1118,15 +1426,17 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     const b = await p.create({}, ctx("same"));
     expect(a.id).toBe(b.id);
     expect(world.sandboxes.size).toBe(1);
-    const [config] = world.callsOf("createIfNotExists")[0] as [
-      SandboxCreateConfiguration,
-    ];
-    expect(config.image).toBe("blaxel/base-image:latest");
+    const [body] = world.callsOf("createSandbox")[0] as [SandboxBody];
+    expect(body.spec?.runtime).toMatchObject({
+      image: "blaxel/base-image:latest",
+      memory: 4096,
+    });
   });
 
-  it("uses create() (409 → Conflict) for an explicit name", async () => {
+  it("creates an explicit name strictly (409 → Conflict)", async () => {
     const p = blaxel({});
     await p.create({ name: "fixed" }, ctx("k1"));
+    expect(world.callsOf("createSandbox")[0]?.[1]).toEqual({});
     let code: string | undefined;
     try {
       await p.create({ name: "fixed" }, ctx("k2"));
@@ -1134,6 +1444,44 @@ describe("blaxel adapter (offline, fake SDK)", () => {
       code = p.mapError!(error)?.code;
     }
     expect(code).toBe("Conflict");
+  });
+
+  it("retries a create the API refused at its credential check for a moment", async () => {
+    world.createFailures = [
+      { code: "UNAUTHORIZED", status: 403 },
+      { code: "AUTHENTICATION_UNAVAILABLE", status: 503 },
+    ];
+    const p = blaxel({ apiKey: "bl_retry_key", workspace: "acme" });
+    const h = await p.create({ name: "flaky" }, ctx());
+    expect(h.id).toBe("flaky");
+    expect(world.callsOf("createSandbox")).toHaveLength(3);
+
+    // A key the API keeps refusing surfaces as Unauthorized, naming the
+    // workspace the provider is bound to and never the key.
+    world.createFailures = Array.from({ length: 3 }, () => ({
+      code: "UNAUTHORIZED",
+      status: 403,
+    }));
+    let denied: unknown;
+    try {
+      await p.create({ name: "denied" }, ctx());
+    } catch (error) {
+      denied = error;
+    }
+    const mapped = p.mapError!(denied);
+    expect(mapped?.code).toBe("Unauthorized");
+    expect(mapped?.message).toContain(
+      "Authorization failed (Blaxel workspace 'acme')"
+    );
+    expect(mapped?.message).not.toContain("bl_retry_key");
+  }, 15_000);
+
+  it("waits for the record when the edge times out a create (504)", async () => {
+    world.createTimesOutAtEdge = true;
+    const p = blaxel({});
+    const h = await p.create({ name: "slow" }, ctx());
+    expect(h.id).toBe("slow");
+    expect((await h.getInfo(ctx())).state).toBe("running");
   });
 
   it("boots fromSnapshot by forking the workspace snapshot", async () => {
@@ -1147,7 +1495,7 @@ describe("blaxel adapter (offline, fake SDK)", () => {
       ctx("child")
     );
     expect(dec.decode(await child.readFile("/tmp/x.txt", ctx()))).toBe("snap");
-    expect(world.callsOf("Snapshot.fork")).toHaveLength(1);
+    expect(world.callsOf("forkSnapshot")).toHaveLength(1);
     expect((await child.getInfo(ctx())).metadata).toEqual({ from: "snap" });
   });
 
@@ -1161,7 +1509,7 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     expect(dec.decode(await h.readFile("/tmp/a", ctx()))).toBe("1");
     expect((await h.listSnapshots!(ctx())).map((s) => s.id)).toEqual([snap.id]);
     await h.deleteSnapshot!(snap.id, ctx());
-    expect(world.callsOf("Snapshot.delete")).toEqual([[snap.id]]);
+    expect(world.callsOf("deleteSnapshot")).toEqual([[snap.id]]);
   });
 
   it("returns private previews with a bl_preview_token query token", async () => {
@@ -1174,21 +1522,36 @@ describe("blaxel adapter (offline, fake SDK)", () => {
       type: "query",
     });
     expect(pv.expiresAt).toBeInstanceOf(Date);
+    expect(pv.url).toBe(
+      `https://sbox-3000-private-${h.id}.us-pdx-1.preview.bl.run`
+    );
     const pub = await h.exposePort!(3000, {}, ctx());
     expect(pub.auth).toEqual({ type: "public" });
+    // Exposing the same port again reuses the preview.
+    await h.exposePort!(3000, {}, ctx());
+    expect(world.callsOf("createSandboxPreview")).toHaveLength(2);
+    const ports = await h.listPorts!(ctx());
+    expect(ports.map((x) => x.auth?.type).toSorted()).toEqual([
+      "public",
+      "query",
+    ]);
     expect(
-      (await h.listPorts!(ctx())).map((x) => x.auth?.type).toSorted()
-    ).toEqual(["public", "query"]);
+      ports.find((x) => x.auth?.type === "query")?.expiresAt
+    ).toBeInstanceOf(Date);
     const res = await h.proxyFetch!(3000, "/health", undefined, ctx());
     expect(await res.text()).toBe("port 3000 /health");
   });
 
-  it("archives on stop and unarchives on connect", async () => {
+  it("archives on stop and unarchives on connect or resume", async () => {
     const p = blaxel({});
     const h = await p.create({}, ctx("arch"));
     await h.stop!(ctx());
     expect((await h.getInfo(ctx())).state).toBe("archived");
     const again = await p.connect(h.id, ctx());
+    expect((await again.getInfo(ctx())).state).toBe("running");
+    // The handle that stopped it knows it is archived and brings it back.
+    await again.stop!(ctx());
+    await again.resume!(ctx());
     expect((await again.getInfo(ctx())).state).toBe("running");
   });
 
@@ -1232,21 +1595,23 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     });
   });
 
-  it("updates egress at runtime with updateNetwork, keeping the firewall", async () => {
+  it("updates egress at runtime, keeping the firewall", async () => {
     const p = blaxel({});
     const h = await p.create({ network: { mode: "block-all" } }, ctx("net"));
     await h.setEgressPolicy!(
       { deny: { domains: ["evil.com"] }, mode: "allow-all" },
       ctx()
     );
-    const [, upd] = world.callsOf("updateNetwork")[0] as [
-      string,
-      NetworkUpdate,
-    ];
-    expect(upd.network).toEqual({
+    const [, upd] = world.callsOf("updateSandbox")[0] as [string, SandboxBody];
+    expect(upd.spec?.network).toEqual({
       firewall: { rulesets: ["proxy"] },
       proxy: { forbiddenDomains: ["evil.com"], routing: [] },
     });
+    await h.setTimeout!(900_000, ctx());
+    const [, ttl] = world.callsOf("updateSandbox")[1] as [string, SandboxBody];
+    expect(ttl.spec?.runtime?.ttl).toBe("900s");
+    // The update is built from a fresh read, never from the bound instance.
+    expect(JSON.stringify(ttl)).not.toContain("forceUrl");
   });
 
   it("paginates list fully and honors metadata/state/limit filters", async () => {
@@ -1262,7 +1627,10 @@ describe("blaxel adapter (offline, fake SDK)", () => {
       even.push(info.id);
     }
     expect(even).toHaveLength(3);
-    expect(world.callsOf("list.nextPage").length).toBeGreaterThanOrEqual(2);
+    const followed = world
+      .callsOf("listSandboxes")
+      .filter(([q]) => (q as { cursor?: string }).cursor !== undefined);
+    expect(followed.length).toBeGreaterThanOrEqual(2);
     const limited: string[] = [];
     for await (const info of p.list!({ limit: 2 }, ctx())) {
       limited.push(info.id);
@@ -1284,6 +1652,11 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     expect(v).toMatchObject({ id: "vol1", region: "us-pdx-1", sizeMB: 1024 });
     expect((await p.volumes!.get("vol1", ctx()))?.id).toBe("vol1");
     expect(await p.volumes!.get("nope", ctx())).toBeUndefined();
+    const listed: string[] = [];
+    for await (const x of p.volumes!.list(ctx())) {
+      listed.push(x.id);
+    }
+    expect(listed).toEqual(["vol1"]);
     await p.volumes!.delete("vol1", ctx());
     const all: string[] = [];
     for await (const x of p.volumes!.list(ctx())) {
@@ -1293,7 +1666,7 @@ describe("blaxel adapter (offline, fake SDK)", () => {
   });
 
   it("builds a registry-image template and finds it by cache key", async () => {
-    const p = blaxel({});
+    const p = blaxel({ apiKey: "tpl-key", workspace: "acme" });
     const events: string[] = [];
     const ref = await p.templates!.build(
       {
@@ -1310,7 +1683,7 @@ describe("blaxel adapter (offline, fake SDK)", () => {
     );
     expect(ref.id).toMatch(/^sandbox\/sbox-abc123:/);
     const [opts, baseImage] = world.callsOf("image.build")[0] as [
-      ImageBuildOptions,
+      { dockerConfig?: unknown; name: string },
       string,
     ];
     expect(baseImage).toBe("ghcr.io/acme/img:1");
@@ -1318,9 +1691,22 @@ describe("blaxel adapter (offline, fake SDK)", () => {
       auths: { "ghcr.io": { auth: btoa("u:p") } },
     });
     expect(events).toContain("DEPLOYED");
+    // The build context went to the signed URL without the provider's key,
+    // every API call of the build carried it, and the temp dir is gone.
+    expect(world.callsOf("upload")).toEqual([["/sbox-abc123", null]]);
+    expect(world.apiAuth.filter((c) => c.auth !== "Bearer tpl-key")).toEqual(
+      []
+    );
+    const [buildDir] = world.callsOf("image.writeTemp")[0] as [string];
+    expect(existsSync(join(buildDir, ".."))).toBe(false);
     expect((await p.templates!.lookup("abc123", ctx()))?.id).toBe(ref.id);
     expect((await p.templates!.lookup("sbox-abc123", ctx()))?.id).toBe(ref.id);
     expect(await p.templates!.lookup("missing", ctx())).toBeUndefined();
+    const listed: (string | undefined)[] = [];
+    for await (const t of p.templates!.list!(ctx())) {
+      listed.push(t.cacheKey);
+    }
+    expect(listed).toEqual(["abc123"]);
   });
 });
 
