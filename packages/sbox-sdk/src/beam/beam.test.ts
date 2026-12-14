@@ -937,6 +937,33 @@ describe("beam adapter (offline)", () => {
     expect(res.ok).toBe(false);
   });
 
+  it("refuses a provider with no token instead of reusing the bound one", async () => {
+    // Another provider binds its token in this process first.
+    const bound = await createSandboxClient({
+      provider: make(),
+      telemetry: false,
+    }).verify();
+    expect(bound.ok).toBe(true);
+    expect(beamOpts.token).toBe("t");
+    const before = process.env.BEAM_TOKEN;
+    delete process.env.BEAM_TOKEN;
+    try {
+      const calls = world.workspaceCalls;
+      const res = await createSandboxClient({
+        provider: beam({ workspaceId: "w" }),
+        telemetry: false,
+      }).verify();
+      expect(res.ok).toBe(false);
+      // Refused before any request could carry the other provider's token.
+      expect(world.workspaceCalls).toBe(calls);
+      expect(beamOpts.token).toBe("t");
+    } finally {
+      if (before !== undefined) {
+        process.env.BEAM_TOKEN = before;
+      }
+    }
+  });
+
   it("maps statuses", () => {
     expect(mapBeamStatus("RUNNING")).toBe("running");
     expect(mapBeamStatus("PENDING")).toBe("creating");
