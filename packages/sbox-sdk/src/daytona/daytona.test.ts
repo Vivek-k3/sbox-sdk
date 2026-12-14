@@ -5,7 +5,18 @@
  * runs real shell semantics through `MiniShell` over an in-memory filesystem.
  * The shared conformance suite then runs end-to-end through the adapter.
  */
-import { readFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type {
   CreateSandboxFromImageParams,
@@ -34,6 +45,7 @@ import {
   mapDaytonaState,
   nameFromIdempotencyKey,
   parseSshCommand,
+  sessionKillCommand,
 } from "./index.js";
 
 // ---------------------------------------------------------------------------
@@ -305,42 +317,66 @@ class FakeProcess implements Pick<
     /* the fake shell has no live stdin */
   }
   /**
-   * One-shot exec. The only script the adapter sends is its session-kill
-   * script (TERM, a grace, then KILL for what is left), which the fake models:
-   * it finds the session by id, TERMs its commands, and KILLs them if they
-   * ignore TERM. Deleting a session does NOT stop commands (as on Daytona), so
-   * only a signal does; with `ignoreTerm` the commands shrug off TERM the way
-   * a `trap "" TERM` process does.
+   * One-shot exec. The only command the adapter sends is its session-kill
+   * command, `sh -c '<script>'`. The fake does not run the script (the
+   * "real shells" tests below do); it unwraps it, finds the session by id and
+   * models the escalation: the requested signal, then KILL if the commands
+   * ignore TERM. With `ignoreTerm` the commands shrug off TERM the way a
+   * `trap "" TERM` process does.
    */
   signals: { sessionId: string; signal: string }[] = [];
+  /** The scripts inside the `sh -c` wrapper. */
   scripts: string[] = [];
+  /** The raw one-shot commands. */
+  rawCommands: string[] = [];
   ignoreTerm = false;
   killExecFails = false;
+  /** Make `deleteSession` fail with this error. */
+  deleteError: Error | undefined;
   /** Delay `createSession`, to land a kill before the command is started. */
   createDelayMs = 0;
   /** Commands passed to `executeSessionCommand`. */
   executed: string[] = [];
   async executeCommand(command: string): ReturnType<Process["executeCommand"]> {
-    const sessionId = /sid='([^']+)'/.exec(command)?.[1];
-    if (!sessionId || !command.includes("send TERM")) {
+    this.rawCommands.push(command);
+    const wrapped = /^sh -c '([\s\S]*)'$/.exec(command);
+    const script = wrapped?.[1]?.replaceAll(`'\\''`, "'") ?? "";
+    const sessionId = /sid='([^']+)'/.exec(script)?.[1];
+    const signal = /sig='([A-Z0-9]+)'/.exec(script)?.[1];
+    if (!sessionId || !signal) {
       throw new FakeDaytonaError(`unexpected one-shot exec: ${command}`, 400);
     }
-    this.scripts.push(command);
+    this.scripts.push(script);
     if (this.killExecFails) {
       throw new FakeDaytonaError("exec failed", 500);
     }
     const running = this.sessions.get(sessionId) ?? [];
-    this.signals.push({ sessionId, signal: "TERM" });
-    if (this.ignoreTerm) {
+    this.signals.push({ sessionId, signal });
+    if (this.ignoreTerm && signal !== "KILL") {
       this.signals.push({ sessionId, signal: "KILL" });
     }
     for (const c of running) {
       c.ac.abort();
     }
-    return { exitCode: 0, result: "" };
+    if (running.length === 0) {
+      return {
+        exitCode: 0,
+        result: `sbox-kill: no process holds session ${sessionId}\n`,
+      };
+    }
+    if (this.dropOnSignal) {
+      // The command ended on the signal and its handle dropped the session.
+      this.sessions.delete(sessionId);
+    }
+    return { exitCode: 0, result: `sbox-kill: ${signal} pgs=1 \n` };
   }
+  /** Delete the session as the signal lands (the handle's own cleanup). */
+  dropOnSignal = false;
   deleted: string[] = [];
   async deleteSession(sessionId: string): Promise<void> {
+    if (this.deleteError) {
+      throw this.deleteError;
+    }
     const cmds = this.sessions.get(sessionId);
     if (!cmds) {
       throw notFound("session");
@@ -1254,12 +1290,29 @@ describe("daytona: kill escalation (TERM, grace, KILL)", () => {
     expect(fake.deletedStillRunning).toEqual([]);
   });
 
-  it("still deletes the session when the signal exec fails", async () => {
+  it("commands.kill(id) rejects when the signal exec fails, and keeps the session to retry", async () => {
     const { sb, fake } = await setup();
     fake.killExecFails = true;
     const p = await sb.commands.spawn("sleep 600");
     await settle();
-    await expect(sb.commands.kill(p.id)).resolves.toBeUndefined();
+    await expect(sb.commands.kill(p.id)).rejects.toMatchObject({
+      code: "Provider",
+    });
+    expect(fake.deleted).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(true);
+    // The same id still works once the exec does.
+    fake.killExecFails = false;
+    await sb.commands.kill(p.id);
+    expect(fake.deleted).toEqual([p.id]);
+    expect(fake.deletedStillRunning).toEqual([]);
+  }, 15_000);
+
+  it("the handle's own kill() is best effort: it deletes the session when the exec fails", async () => {
+    const { sb, fake } = await setup();
+    fake.killExecFails = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await expect(p.kill()).resolves.toBeUndefined();
     expect(fake.deleted).toEqual([p.id]);
     expect(fake.signals).toEqual([]);
     for (const c of fake.sessions.get(p.id) ?? []) {
@@ -1267,37 +1320,304 @@ describe("daytona: kill escalation (TERM, grace, KILL)", () => {
     }
   }, 15_000);
 
-  it("runs the whole escalation in one exec: TERM, a 2 s grace, then KILL", async () => {
+  it("commands.kill resolves when the signal ended the command and its handle already dropped the session", async () => {
+    const { sb, fake } = await setup();
+    fake.dropOnSignal = true;
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    await expect(sb.commands.kill(p.id)).resolves.toBeUndefined();
+    expect(fake.signals.map((s) => s.signal)).toEqual(["TERM"]);
+  });
+
+  it("commands.kill(unknown id) rejects with NotFound", async () => {
+    const { sb } = await setup();
+    await expect(sb.commands.kill("sbox-does-not-exist")).rejects.toMatchObject(
+      { code: "NotFound" }
+    );
+  });
+
+  it("a deleteSession failure propagates from commands.kill", async () => {
+    const { sb, fake } = await setup();
+    const p = await sb.commands.spawn("sleep 600");
+    await settle();
+    fake.deleteError = new FakeDaytonaError("boom", 500);
+    await expect(sb.commands.kill(p.id)).rejects.toMatchObject({
+      code: "Provider",
+    });
+    fake.deleteError = undefined;
+    await sb.commands.kill(p.id);
+  }, 15_000);
+
+  it("honours the signal: KILL skips the grace, others escalate", async () => {
+    const { sb, fake } = await setup();
+    fake.ignoreTerm = true;
+    const a = await sb.commands.spawn("sleep 600");
+    await settle();
+    await sb.commands.kill(a.id, "SIGKILL");
+    expect(fake.signals.map((s) => s.signal)).toEqual(["KILL"]);
+    const b = await sb.commands.spawn("sleep 601");
+    await settle();
+    fake.signals.length = 0;
+    await sb.commands.kill(b.id, "SIGINT");
+    expect(fake.signals.map((s) => s.signal)).toEqual(["INT", "KILL"]);
+    expect(fake.scripts.at(-1)).toContain("sig='INT'");
+    await expect(
+      sb.commands.kill(b.id, "TERM; rm -rf /")
+    ).rejects.toMatchObject({ code: "Validation" });
+  }, 15_000);
+
+  it("a hung createSession does not hang kill(); the command is stopped once it starts", async () => {
+    const { sb, fake } = await setup();
+    fake.createDelayMs = 2600;
+    const p = await sb.commands.spawn("sleep 600");
+    const t0 = Date.now();
+    await sb.commands.kill(p.id);
+    expect(Date.now() - t0).toBeLessThan(3500);
+    await settle(1200);
+    expect(fake.executed).toEqual([]);
+    expect(fake.sessions.has(p.id)).toBe(false);
+    expect(fake.deletedStillRunning).toEqual([]);
+  }, 15_000);
+
+  it("runs the whole escalation in one exec, under sh: signal, a 2 s grace, then KILL", async () => {
     const { sb, fake } = await setup();
     const p = await sb.commands.spawn("sleep 600");
     await settle();
     await sb.commands.kill(p.id);
     expect(fake.scripts).toHaveLength(1);
+    // zsh, the exec's default shell on Daytona, would not word-split the script.
+    expect(fake.rawCommands[0]).toMatch(/^sh -c '/);
     const script = fake.scripts[0]!;
     expect(script).toContain(`sid='${p.id}'`);
+    expect(script).toContain("sig='TERM'");
     // Processes are the ones whose stdout/stderr is the session's output log.
     expect(script).toContain("/.daytona/sessions/");
-    expect(script).toContain('readlink "$pd/fd/$fd"');
+    expect(script).toContain("ls -l /proc/[0-9]*/fd/1 /proc/[0-9]*/fd/2");
     // pids and process groups 0 and 1 (the daemon) are skipped.
-    expect(script).toContain('[ "$pid" -gt 1 ]');
+    expect(script).toContain('[ "$x" -gt 1 ]');
     expect(script).toContain('[ "$pg" -gt 1 ]');
-    // TERM the group, poll for 20 x 0.1 s = 2 s, then KILL what is left.
-    const term = script.indexOf("send TERM");
+    // Signal, poll group liveness for 20 x 0.1 s = 2 s, then KILL.
+    const term = script.indexOf('send "$sig"');
     const grace = script.indexOf('[ "$n" -lt 20 ]');
-    const kill = script.indexOf("send KILL");
+    const kill = script.lastIndexOf("send KILL");
     expect(term).toBeGreaterThan(-1);
     expect(grace).toBeGreaterThan(term);
     expect(kill).toBeGreaterThan(grace);
     expect(script).toContain("sleep 0.1");
+    expect(script).toContain('kill -s 0 -- "-$pg"');
     expect(script).toContain('kill -s "$1" -- "-$pg"');
+    // On a `sleep` without fractions the grace must not stretch past 2 s.
+    expect(script).toContain("n=$((n + 10))");
   });
 
-  it("refuses to splice an unsafe session id into the signal script", async () => {
+  it("refuses an unsafe session id with Validation, without any exec", async () => {
     const { sb, fake } = await setup();
-    await expect(sb.commands.kill("x'; rm -rf / #")).resolves.toBeUndefined();
+    await expect(sb.commands.kill("x'; rm -rf / #")).rejects.toMatchObject({
+      code: "Validation",
+    });
     expect(fake.scripts).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// The real kill script, in real shells. The fakes above never run it, so a
+// script that does nothing would pass them (that is how it shipped once: the
+// exec's default shell on Daytona is zsh, which does not word-split unquoted
+// expansions). These run the exact command the adapter sends, under the shells
+// the exec may use, against a process that ignores TERM.
+// ---------------------------------------------------------------------------
+
+const hasZsh = (() => {
+  try {
+    return spawnSync("zsh", ["-c", "exit 0"]).status === 0;
+  } catch {
+    return false;
+  }
+})();
+
+/** Alive and not a zombie (a killed orphan stays a zombie if nothing reaps it). */
+const procAlive = (pid: number): boolean => {
+  try {
+    const st = readFileSync(`/proc/${pid}/stat`, "utf-8");
+    return st.slice(st.lastIndexOf(")") + 2, st.lastIndexOf(")") + 3) !== "Z";
+  } catch {
+    return false;
+  }
+};
+
+const waitFor = async (what: string, fn: () => boolean, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+
+describe.skipIf(process.platform !== "linux")(
+  "daytona: kill script in real shells (Linux)",
+  () => {
+    let dir: string;
+    const started: ChildProcess[] = [];
+    const pids: number[] = [];
+
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "sbox-kill-"));
+    });
+    afterEach(() => {
+      for (const pid of pids.splice(0)) {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      }
+      started.length = 0;
+      rmSync(dir, { force: true, recursive: true });
+    });
+
+    /**
+     * Start `script` the way the daemon starts a session command: its own
+     * session and group, stdout and stderr on `<dir>/.daytona/sessions/<sid>/c1/output.log`.
+     */
+    const startInSession = (sid: string, script: string): ChildProcess => {
+      const cdir = join(dir, ".daytona", "sessions", sid, "c1");
+      mkdirSync(cdir, { recursive: true });
+      const fd = openSync(join(cdir, "output.log"), "a");
+      const child = spawn("sh", ["-c", script], {
+        detached: true,
+        stdio: ["ignore", fd, fd],
+      });
+      closeSync(fd);
+      started.push(child);
+      pids.push(child.pid!);
+      return child;
+    };
+    const pidFile = (name: string) => join(dir, name);
+    const readPid = (name: string): number => {
+      const n = Number(readFileSync(pidFile(name), "utf-8").trim());
+      pids.push(n);
+      return n;
+    };
+    const hasPidFile = (name: string) => {
+      try {
+        return Number(readFileSync(pidFile(name), "utf-8").trim()) > 0;
+      } catch {
+        return false;
+      }
+    };
+
+    const run = (shell: string, command: string) =>
+      new Promise<{ code: number | null; ms: number; out: string }>(
+        (resolve, reject) => {
+          const t0 = Date.now();
+          const p = spawn(shell, ["-c", command], {
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          let out = "";
+          p.stdout.on("data", (d) => (out += String(d)));
+          p.stderr.on("data", (d) => (out += String(d)));
+          p.on("error", reject);
+          p.on("close", (code) => resolve({ code, ms: Date.now() - t0, out }));
+        }
+      );
+
+    for (const shell of ["sh", "zsh"]) {
+      it(`${shell}: TERM-ignoring command, a setsid child with redirected output, other session untouched`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-1`;
+        // The command: ignores TERM, and starts a setsid child that ignores TERM
+        // and has its own output redirected away from the session log.
+        startInSession(
+          sid,
+          [
+            'trap "" TERM',
+            `setsid sh -c 'trap "" TERM; echo $$ > ${pidFile("child.pid")}; exec sleep 603' >/dev/null 2>&1 &`,
+            `echo $$ > ${pidFile("leader.pid")}`,
+            "exec sleep 600",
+          ].join("\n")
+        );
+        // A second session on the same machine.
+        startInSession(
+          `${sid}-other`,
+          `trap "" TERM; echo $$ > ${pidFile("other.pid")}; exec sleep 604`
+        );
+        await waitFor("processes", () =>
+          ["leader.pid", "child.pid", "other.pid"].every(hasPidFile)
+        );
+        const leader = readPid("leader.pid");
+        const child = readPid("child.pid");
+        const other = readPid("other.pid");
+        expect([leader, child, other].every(procAlive)).toBe(true);
+
+        // The adapter's exact command, under the shell the exec may use.
+        const r = await run(shell, sessionKillCommand(sid));
+
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: TERM pgs=");
+        expect(r.out).toContain("sbox-kill: KILL pgs=");
+        expect(r.ms).toBeLessThan(6000);
+        await waitFor(
+          "kill",
+          () => !procAlive(leader) && !procAlive(child),
+          2000
+        );
+        expect(procAlive(other)).toBe(true);
+      }, 20_000);
+
+      it(`${shell}: a command that exits on TERM is not sent KILL`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-2`;
+        startInSession(
+          sid,
+          `echo $$ > ${pidFile("leader.pid")}; exec sleep 600`
+        );
+        await waitFor("leader", () => hasPidFile("leader.pid"));
+        const leader = readPid("leader.pid");
+        const r = await run(shell, sessionKillCommand(sid));
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: gone after TERM");
+        expect(r.out).not.toContain("sbox-kill: KILL");
+        expect(r.ms).toBeLessThan(2000);
+        await waitFor("kill", () => !procAlive(leader), 2000);
+      }, 20_000);
+
+      it(`${shell}: a KILL request skips the grace; nothing to do is a clean no-op`, async (ctx) => {
+        if (shell === "zsh" && !hasZsh) {
+          ctx.skip("zsh is not installed");
+          return;
+        }
+        const sid = `sbox-${shell}-3`;
+        startInSession(
+          sid,
+          `trap "" TERM; echo $$ > ${pidFile("leader.pid")}; exec sleep 600`
+        );
+        await waitFor("leader", () => hasPidFile("leader.pid"));
+        const leader = readPid("leader.pid");
+        const r = await run(shell, sessionKillCommand(sid, "KILL"));
+        expect(r.code).toBe(0);
+        expect(r.out).toContain("sbox-kill: KILL pgs=");
+        expect(r.ms).toBeLessThan(1500);
+        await waitFor("kill", () => !procAlive(leader), 2000);
+        const again = await run(shell, sessionKillCommand(sid));
+        expect(again.code).toBe(0);
+        expect(again.out).toContain("sbox-kill: no process holds session");
+      }, 20_000);
+    }
+  }
+);
 
 describe("daytona: conformance (offline, fake SDK)", () => {
   let warn: ReturnType<typeof vi.spyOn>;
